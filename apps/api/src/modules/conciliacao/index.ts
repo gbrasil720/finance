@@ -15,6 +15,11 @@ import { JANELA, sugerir } from "./sugerir";
 
 // Reading the queue: any member. Importing and reconciling: conciliacao.
 const conciliar = can({ conciliacao: ["executar"] });
+// Posting a new movement is also a lançamento.
+const conciliarELancar = can({
+  conciliacao: ["executar"],
+  lancamento: ["criar"],
+});
 
 const dia = z.iso.date("Data inválida");
 const LIMITE = 1_000_000_000_000;
@@ -246,7 +251,7 @@ const confirmar = conciliar
   });
 
 /** Creates the movement a bank line has no match for (fees, interest). */
-const lancar = conciliar
+const lancar = conciliarELancar
   .input(
     z.object({
       linhaId: z.uuid(),
