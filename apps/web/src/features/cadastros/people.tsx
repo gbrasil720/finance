@@ -16,6 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Retry, useAction } from "@/features/company/common";
 import { client } from "@/utils/orpc";
+import { Importer } from "./importer";
 import { api, Footer, Inactive, Modal, type Props, useRefresh } from "./shared";
 
 type Person = Awaited<ReturnType<typeof api.pessoa.listar>>[number];
@@ -53,6 +54,7 @@ export function People({ company, edit }: Props) {
         <Inactive value={all} change={setAll} />
         {edit && (
           <div className="flex flex-wrap gap-2">
+            <Importer refresh={refresh} />
             <Button onClick={() => setCurrent(null)}>Novo cadastro</Button>
           </div>
         )}
