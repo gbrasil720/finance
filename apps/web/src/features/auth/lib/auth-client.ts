@@ -1,4 +1,9 @@
+import { ac, roles } from "@gestor-financeiro/auth/permissions";
 import { env } from "@gestor-financeiro/env/web";
+import {
+  organizationClient,
+  twoFactorClient,
+} from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 
 function getServerUrl(url: string) {
@@ -31,6 +36,25 @@ function getServerUrl(url: string) {
   return `http://localhost:3000${normalized}`;
 }
 export const authClient = createAuthClient({
+  plugins: [
+    organizationClient({
+      ac,
+      roles,
+      schema: {
+        organization: {
+          additionalFields: {
+            cnpj: { type: "string", required: true },
+            regimeTributario: { type: "string", required: true },
+          },
+        },
+      },
+    }),
+    twoFactorClient({
+      onTwoFactorRedirect() {
+        window.location.assign(`/verificar${window.location.search}`);
+      },
+    }),
+  ],
   // better-auth derives its route-matching base from this URL's path, so the
   // public auth path must equal the server-side mount (/api/auth everywhere)
   baseURL: new URL("/api/auth", getServerUrl(env.VITE_SERVER_URL)).toString(),
