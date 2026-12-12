@@ -24,15 +24,30 @@ export function log(
   });
 }
 
+/** Postgres error code, also when drizzle wraps the driver error. */
+export function pgCode(e: unknown) {
+  return (
+    (e as { cause?: { code?: string } }).cause?.code ??
+    (e as { code?: string }).code
+  );
+}
+
 /** Unique-index violations become a readable CONFLICT. */
 export async function unico<T>(query: Promise<T>, message: string) {
   try {
     return await query;
   } catch (e) {
-    const code =
-      (e as { code?: string; cause?: { code?: string } }).cause?.code ??
-      (e as { code?: string }).code;
-    if (code === "23505") throw new ORPCError("CONFLICT", { message });
+    if (pgCode(e) === "23505") throw new ORPCError("CONFLICT", { message });
+    throw e;
+  }
+}
+
+/** Foreign-key violations become a readable BAD_REQUEST. */
+export async function referencia<T>(query: Promise<T>, message: string) {
+  try {
+    return await query;
+  } catch (e) {
+    if (pgCode(e) === "23503") throw new ORPCError("BAD_REQUEST", { message });
     throw e;
   }
 }
