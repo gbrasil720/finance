@@ -1,4 +1,10 @@
 import { hasPermission } from "@gestor-financeiro/auth/permissions";
+import { Button } from "@gestor-financeiro/ui/components/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@gestor-financeiro/ui/components/tooltip";
 import { getRouteApi, Link, Outlet } from "@tanstack/react-router";
 import {
   ArrowDownLeft,
@@ -17,6 +23,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import type { ComponentType } from "react";
 import { useRef, useState } from "react";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { activate, Brand, unwrap, useAction } from "./common";
@@ -26,6 +33,36 @@ export function Shell() {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const action = useAction();
+  function item(
+    label: string,
+    Icon: ComponentType,
+    to?:
+      | "/dashboard"
+      | "/configuracoes/empresa"
+      | "/configuracoes/usuarios"
+      | "/configuracoes/auditoria",
+  ) {
+    if (active && to)
+      return (
+        <Link onClick={() => setOpen(false)} to={to}>
+          <Icon />
+          {label}
+        </Link>
+      );
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<span className="block" />}>
+          <Button disabled variant="ghost">
+            <Icon />
+            {label}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {active ? "Em breve" : "Crie uma empresa para continuar"}
+        </TooltipContent>
+      </Tooltip>
+    );
+  }
   return (
     <div className="workspace layout">
       <aside
@@ -72,48 +109,19 @@ export function Shell() {
             Nova empresa
           </Link>
           {action.feedback}
-          {active && (
-            <nav aria-label="Principal">
-              <Link onClick={() => setOpen(false)} to="/dashboard">
-                <LayoutDashboard />
-                Visão geral
-              </Link>
-              <button type="button" disabled>
-                <Folder />
-                Cadastros
-              </button>
-              <button type="button" disabled>
-                <Landmark />
-                Contas bancárias
-              </button>
-              <button type="button" disabled>
-                <ArrowUpRight />
-                Contas a pagar
-              </button>
-              <button type="button" disabled>
-                <ArrowDownLeft />
-                Contas a receber
-              </button>
-              <small>Configurações</small>
-              <Link onClick={() => setOpen(false)} to="/configuracoes/empresa">
-                <Building2 />
-                Empresa
-              </Link>
-              <Link onClick={() => setOpen(false)} to="/configuracoes/usuarios">
-                <Users />
-                Usuários
-              </Link>
-              {hasPermission(role, { auditoria: ["ver"] }) && (
-                <Link
-                  onClick={() => setOpen(false)}
-                  to="/configuracoes/auditoria"
-                >
-                  <History />
-                  Auditoria
-                </Link>
-              )}
-            </nav>
-          )}
+          <nav aria-label="Principal">
+            {!active && <p className="hint">Crie uma empresa para continuar</p>}
+            {item("Visão geral", LayoutDashboard, "/dashboard")}
+            {item("Cadastros", Folder)}
+            {item("Contas bancárias", Landmark)}
+            {item("Contas a pagar", ArrowUpRight)}
+            {item("Contas a receber", ArrowDownLeft)}
+            <small>Configurações</small>
+            {item("Empresa", Building2, "/configuracoes/empresa")}
+            {item("Usuários", Users, "/configuracoes/usuarios")}
+            {(!active || hasPermission(role, { auditoria: ["ver"] })) &&
+              item("Auditoria", History, "/configuracoes/auditoria")}
+          </nav>
           <details>
             <summary>
               <CircleUserRound />

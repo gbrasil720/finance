@@ -70,7 +70,11 @@
   color: #963008;
   font-weight: 600;
 }
-.workspace aside button:disabled {
+.workspace aside nav button:disabled {
+  justify-content: flex-start;
+  opacity: 1;
+  padding-inline: 12px;
+  font-size: inherit;
   color: #76766d;
 }
 .workspace nav {
@@ -473,9 +477,7 @@
     margin: 0;
     padding: 6px 0;
   }
-  .workspace nav :is(small, button:disabled) {
-    display: none;
-  }
+
   .workspace details {
     padding: 4px 0 0;
   }
