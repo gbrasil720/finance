@@ -38,3 +38,4 @@ export const Audit = glyph(
 export const NewCompany = glyph(
   "M3 21V6l10-3v8M3 21h7M7 9h2m-2 4h2m8-1v10m-5-5h10",
 );
+export const Reconcile = glyph("M3 5h10M3 12h6M3 19h10M12 12l3 3 6-7");

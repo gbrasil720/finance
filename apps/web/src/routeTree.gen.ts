@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as SuccessRouteImport } from './routes/success'
 import { Route as VerificarRouteImport } from './routes/verificar'
 import { Route as AuthCadastrosRouteImport } from './routes/_auth/cadastros'
+import { Route as AuthConciliacaoRouteImport } from './routes/_auth/conciliacao'
 import { Route as AuthContasRouteImport } from './routes/_auth/contas'
 import { Route as AuthContasAPagarRouteImport } from './routes/_auth/contas-a-pagar'
 import { Route as AuthContasAReceberRouteImport } from './routes/_auth/contas-a-receber'
@@ -53,6 +54,11 @@ const VerificarRoute = VerificarRouteImport.update({
 const AuthCadastrosRoute = AuthCadastrosRouteImport.update({
   id: '/cadastros',
   path: '/cadastros',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const AuthConciliacaoRoute = AuthConciliacaoRouteImport.update({
+  id: '/conciliacao',
+  path: '/conciliacao',
   getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthContasRoute = AuthContasRouteImport.update({
@@ -116,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
   '/cadastros': typeof AuthCadastrosRoute
+  '/conciliacao': typeof AuthConciliacaoRoute
   '/contas': typeof AuthContasRoute
   '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/contas-a-receber': typeof AuthContasAReceberRoute
@@ -133,6 +140,7 @@ export interface FileRoutesByTo {
   '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
   '/cadastros': typeof AuthCadastrosRoute
+  '/conciliacao': typeof AuthConciliacaoRoute
   '/contas': typeof AuthContasRoute
   '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/contas-a-receber': typeof AuthContasAReceberRoute
@@ -152,6 +160,7 @@ export interface FileRoutesById {
   '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
   '/_auth/cadastros': typeof AuthCadastrosRoute
+  '/_auth/conciliacao': typeof AuthConciliacaoRoute
   '/_auth/contas': typeof AuthContasRoute
   '/_auth/contas-a-pagar': typeof AuthContasAPagarRoute
   '/_auth/contas-a-receber': typeof AuthContasAReceberRoute
@@ -171,6 +180,7 @@ export interface FileRouteTypes {
     | '/success'
     | '/verificar'
     | '/cadastros'
+    | '/conciliacao'
     | '/contas'
     | '/contas-a-pagar'
     | '/contas-a-receber'
@@ -188,6 +198,7 @@ export interface FileRouteTypes {
     | '/success'
     | '/verificar'
     | '/cadastros'
+    | '/conciliacao'
     | '/contas'
     | '/contas-a-pagar'
     | '/contas-a-receber'
@@ -206,6 +217,7 @@ export interface FileRouteTypes {
     | '/success'
     | '/verificar'
     | '/_auth/cadastros'
+    | '/_auth/conciliacao'
     | '/_auth/contas'
     | '/_auth/contas-a-pagar'
     | '/_auth/contas-a-receber'
@@ -269,6 +281,13 @@ declare module '@tanstack/react-router' {
       path: '/cadastros'
       fullPath: '/cadastros'
       preLoaderRoute: typeof AuthCadastrosRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/conciliacao': {
+      id: '/_auth/conciliacao'
+      path: '/conciliacao'
+      fullPath: '/conciliacao'
+      preLoaderRoute: typeof AuthConciliacaoRouteImport
       parentRoute: typeof AuthRouteRoute
     }
     '/_auth/contas': {
@@ -346,6 +365,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthRouteRouteChildren {
   AuthCadastrosRoute: typeof AuthCadastrosRoute
+  AuthConciliacaoRoute: typeof AuthConciliacaoRoute
   AuthContasRoute: typeof AuthContasRoute
   AuthContasAPagarRoute: typeof AuthContasAPagarRoute
   AuthContasAReceberRoute: typeof AuthContasAReceberRoute
@@ -359,6 +379,7 @@ interface AuthRouteRouteChildren {
 
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthCadastrosRoute: AuthCadastrosRoute,
+  AuthConciliacaoRoute: AuthConciliacaoRoute,
   AuthContasRoute: AuthContasRoute,
   AuthContasAPagarRoute: AuthContasAPagarRoute,
   AuthContasAReceberRoute: AuthContasAReceberRoute,

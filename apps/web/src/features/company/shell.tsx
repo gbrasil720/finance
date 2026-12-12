@@ -42,6 +42,7 @@ import {
   Overview,
   Payable,
   Receivable,
+  Reconcile,
   Records,
 } from "./icons";
 export const workspace = getRouteApi("/_auth");
@@ -64,6 +65,7 @@ export function Shell() {
       | "/dashboard"
       | "/cadastros"
       | "/contas"
+      | "/conciliacao"
       | "/contas-a-pagar"
       | "/contas-a-receber"
       | "/configuracoes/empresa"
@@ -119,6 +121,7 @@ export function Shell() {
         {item("Visão geral", Overview, "/dashboard")}
         {item("Cadastros", Records, "/cadastros")}
         {item("Contas bancárias", Bank, "/contas")}
+        {item("Conciliação", Reconcile, "/conciliacao")}
         {item("Contas a pagar", Payable, "/contas-a-pagar")}
         {item("Contas a receber", Receivable, "/contas-a-receber")}
         <small>Configurações</small>
