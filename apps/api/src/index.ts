@@ -16,7 +16,11 @@ export const publicProcedure = o.use(async ({ next }) => {
   try {
     return await next();
   } catch (e) {
-    if (e instanceof ORPCError && e.cause instanceof ValidationError) {
+    if (
+      e instanceof ORPCError &&
+      e.code === "BAD_REQUEST" &&
+      e.cause instanceof ValidationError
+    ) {
       throw new ORPCError(e.code, {
         status: e.status,
         message: e.cause.issues[0]?.message ?? e.message,
