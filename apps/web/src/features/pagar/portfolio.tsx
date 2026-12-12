@@ -16,14 +16,10 @@ const ranges = [
 ] as const;
 
 function days(value: number | null | undefined) {
-  return value == null
-    ? "—"
-    : value.toLocaleString("pt-BR", {
-        style: "unit",
-        unit: "day",
-        unitDisplay: "long",
-        maximumFractionDigits: 1,
-      });
+  if (value == null) return "—";
+  // Intl's pt-BR plural rules say "0 dia"; Brazilians write "0 dias".
+  const n = value.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  return `${n} ${n === "1" ? "dia" : "dias"}`;
 }
 
 export function Portfolio({ company, companyName, write }: Props) {
