@@ -241,7 +241,7 @@ export function Payables(props: Props) {
                     </strong>
                     <p>
                       {[
-                        row.fornecedor,
+                        row.pessoa,
                         row.categoria,
                         row.documento &&
                           (/^\d{44,48}$/.test(row.documento)

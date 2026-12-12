@@ -244,7 +244,7 @@ const movimentoModule = {
               : eq(movimento.id, alvo.id),
           )
           .returning(),
-        "Este movimento é o pagamento de uma conta: estorne o pagamento em Contas a pagar",
+        "Este movimento é a baixa de uma conta: estorne a baixa em Contas a pagar ou a receber",
       );
       await log(context, "excluir", "movimento", alvo.id, removidos);
       return { removidos: removidos.length };
