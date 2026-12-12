@@ -55,7 +55,10 @@ function Upload({
             </div>
           </div>
           {result.duplicadas > 0 && (
-            <p>Linhas com CPF/CNPJ já cadastrado foram ignoradas.</p>
+            <p>
+              Linhas já cadastradas foram ignoradas (mesmo CPF/CNPJ ou, sem
+              documento, mesmo nome).
+            </p>
           )}
           {!result.duplicadas && !result.erros.length && (
             <strong>Todos os cadastros foram importados com sucesso.</strong>
@@ -152,18 +155,20 @@ function Upload({
 }
 
 function Preview({ rows }: { rows: ReturnType<typeof parseCsv> }) {
-  const invalid = rows.filter(
-    (row) => !row.nome || !(row.cliente || row.fornecedor),
-  ).length;
+  // Spreadsheet line numbers: data row index + 2 (header is line 1).
+  const invalid = rows.flatMap((row, i) =>
+    !row.nome || !(row.cliente || row.fornecedor) ? [i + 2] : [],
+  );
   return (
     <section className="import-panel grid gap-2">
       <strong>
         Prévia · {rows.length} {rows.length === 1 ? "registro" : "registros"}
       </strong>
-      {invalid > 0 && (
+      {invalid.length > 0 && (
         <div className="import-reason" role="status">
-          Linhas com nome ausente ou tipo inválido: {invalid}. Corrija o CSV e
-          selecione o arquivo novamente ou prossiga com a importação parcial.
+          {invalid.length === 1 ? "Linha" : "Linhas"} com nome ausente ou tipo
+          inválido: {invalid.join(", ")}. Corrija o CSV e selecione o arquivo
+          novamente ou prossiga com a importação parcial.
         </div>
       )}
       <div className="scroll import-preview">
