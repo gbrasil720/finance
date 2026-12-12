@@ -11,7 +11,13 @@ import { client } from "@/utils/orpc";
 import { Retry, UserError, useAction } from "../company/common";
 import { Footer, Modal } from "../company/modal";
 import { cents, type DialogProps, Money } from "../tesouraria/shared";
-import { api, type Bill, decimal, useRefresh } from "./shared";
+import {
+  type Bill,
+  billConfig,
+  decimal,
+  type Natureza,
+  useRefresh,
+} from "./shared";
 
 // Native barcode reader (Chrome, Edge, Android); ZXing elsewhere (Safari,
 // Firefox), loaded only when needed. Boletos use ITF.
@@ -116,11 +122,13 @@ function Preview({
 }
 export function BillForm({
   company,
+  natureza,
   close,
   bill,
-}: { bill?: Bill } & DialogProps) {
+}: { natureza: Natureza; bill?: Bill } & DialogProps) {
   const { busy, feedback, run } = useAction();
-  const refresh = useRefresh(company);
+  const refresh = useRefresh(company, natureza);
+  const { api, role, person } = billConfig[natureza];
   const [raw, amount] = useState(bill ? decimal(bill.valor) : "");
   const [vencimento, due] = useState(bill?.vencimento ?? "");
   const [documento, document] = useState(bill?.documento ?? "");
@@ -140,11 +148,11 @@ export function BillForm({
   const [times, count] = useState("2");
   const vezes = Number(times);
   const options = useQuery({
-    queryKey: ["cadastros", company, "pagar", bill?.id],
+    queryKey: ["cadastros", company, natureza, bill?.id],
     queryFn: async () => {
       const input = { incluirInativos: !!bill };
       const [people, accounts, centers, banks] = await Promise.all([
-        client.cadastros.pessoa.listar({ ...input, papel: "fornecedor" }),
+        client.cadastros.pessoa.listar({ ...input, papel: role }),
         client.cadastros.conta.listar(input),
         client.cadastros.centroCusto.listar(input),
         client.tesouraria.conta.listar(input),
@@ -156,7 +164,7 @@ export function BillForm({
     <Modal
       busy={busy}
       close={close}
-      title={bill ? "Editar conta a pagar" : "Nova conta a pagar"}
+      title={`${bill ? "Editar" : "Nova"} conta a ${natureza}`}
     >
       {options.isError ? (
         <Retry />
@@ -197,42 +205,44 @@ export function BillForm({
             });
           }}
         >
-          <div className="flex items-end gap-2">
-            <Label className="flex-1">
-              Código do boleto
-              <Input
-                placeholder="Cole a linha digitável ou o código de barras"
-                value={codigo}
-                onChange={(e) => read(e.target.value)}
+          {natureza === "pagar" && (
+            <div className="flex items-end gap-2">
+              <Label className="flex-1">
+                Código do boleto
+                <Input
+                  placeholder="Cole a linha digitável ou o código de barras"
+                  value={codigo}
+                  onChange={(e) => read(e.target.value)}
+                />
+              </Label>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => picker.current?.click()}
+              >
+                <ScanLine />
+                Escanear
+              </Button>
+              <input
+                ref={picker}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  const text = await scan(file).catch(() => null);
+                  if (text) read(text);
+                  else {
+                    code("");
+                    error(true);
+                  }
+                }}
               />
-            </Label>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => picker.current?.click()}
-            >
-              <ScanLine />
-              Escanear
-            </Button>
-            <input
-              ref={picker}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              hidden
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (!file) return;
-                const text = await scan(file).catch(() => null);
-                if (text) read(text);
-                else {
-                  code("");
-                  error(true);
-                }
-              }}
-            />
-          </div>
+            </div>
+          )}
           {invalid && (
             <p role="alert">
               Código não lido ou inválido. Tente outra foto, com o código de
@@ -249,7 +259,7 @@ export function BillForm({
             />
           </Label>
           <Choice
-            label="Fornecedor"
+            label={person}
             name="pessoaId"
             initial={bill?.pessoaId}
             options={options.data.people}

@@ -11,7 +11,13 @@ import { iso, Money } from "../tesouraria/shared";
 import { ActionDialog, isOpen, Menu, type Operation } from "./actions";
 import { BillForm } from "./form";
 import { ApprovalLimit } from "./settings";
-import { api, type Bill, type Props, total } from "./shared";
+import {
+  type Bill,
+  billConfig,
+  type Natureza,
+  type Props,
+  total,
+} from "./shared";
 import "./pagar.css";
 
 const filters = {
@@ -20,40 +26,44 @@ const filters = {
   canceladas: "Canceladas",
   todas: "Todas",
 };
-const badges = {
-  vencida: <Badge variant="destructive">Vencida</Badge>,
-  hoje: (
-    <Badge variant="secondary" className="bg-amber-100 text-amber-900">
-      Vence hoje
-    </Badge>
-  ),
-  a_vencer: <Badge variant="secondary">A vencer</Badge>,
-  aprovacao: <Badge variant="outline">Aguardando aprovação</Badge>,
-  paga: (
-    <Badge variant="secondary" className="bg-emerald-100 text-emerald-800">
-      Paga
-    </Badge>
-  ),
-  cancelada: (
-    <Badge variant="secondary" className="text-muted-foreground">
-      Cancelada
-    </Badge>
-  ),
+const badges = (receiving: boolean) => {
+  return {
+    vencida: <Badge variant="destructive">Vencida</Badge>,
+    hoje: (
+      <Badge variant="secondary" className="bg-amber-100 text-amber-900">
+        Vence hoje
+      </Badge>
+    ),
+    a_vencer: <Badge variant="secondary">A vencer</Badge>,
+    aprovacao: <Badge variant="outline">Aguardando aprovação</Badge>,
+    paga: (
+      <Badge variant="secondary" className="bg-emerald-100 text-emerald-800">
+        {receiving ? "Recebida" : "Paga"}
+      </Badge>
+    ),
+    cancelada: (
+      <Badge variant="secondary" className="text-muted-foreground">
+        Cancelada
+      </Badge>
+    ),
+  };
 };
-function Summary({ rows }: { rows: Bill[] }) {
+function Summary({ rows, natureza }: { rows: Bill[]; natureza: Natureza }) {
   const date = new Date();
   const today = iso(date);
   date.setDate(date.getDate() + 7);
   const end = iso(date);
-  const groups = [
+  const groups: [string, Bill[]][] = [
     ["Vencidas", rows.filter((r) => r.vencimento < today)],
     ["Vencem hoje", rows.filter((r) => r.vencimento === today)],
     [
       "Próximos 7 dias",
       rows.filter((r) => r.vencimento > today && r.vencimento <= end),
     ],
-    ["Aguardando aprovação", rows.filter((r) => r.status === "aprovacao")],
-  ] as const;
+    natureza === "receber"
+      ? ["Total a receber", rows]
+      : ["Aguardando aprovação", rows.filter((r) => r.status === "aprovacao")],
+  ];
   return (
     <div className="pay-summary">
       {groups.map(([label, bills]) => (
@@ -70,8 +80,11 @@ function Summary({ rows }: { rows: Bill[] }) {
     </div>
   );
 }
-export function Payables(props: Props) {
-  const { company } = props;
+export function Bills(props: Props) {
+  const { company, natureza } = props;
+  const { api, action, role } = billConfig[natureza];
+  const receiving = natureza === "receber";
+  const statuses = badges(receiving);
   const [current, setCurrent] = useState<Bill | null>();
   const [situacao, filter] = useState<keyof typeof filters>("abertas");
   const [de, from] = useState("");
@@ -80,7 +93,7 @@ export function Payables(props: Props) {
   function list(status: keyof typeof filters) {
     const input = { situacao: status, de, ate, busca };
     return {
-      queryKey: ["pagar", company, "lista", input],
+      queryKey: [natureza, company, "lista", input],
       queryFn: () => api.listar(input),
       enabled: !invalid,
     };
@@ -102,10 +115,11 @@ export function Payables(props: Props) {
   return (
     <>
       <div className="line">
-        <h1>Contas a pagar</h1>
+        <h1>Contas a {natureza}</h1>
         {operation && (
           <ActionDialog
             company={company}
+            natureza={natureza}
             operation={operation}
             close={() => {
               start(undefined);
@@ -114,7 +128,9 @@ export function Payables(props: Props) {
           />
         )}
         <div className="flex flex-wrap gap-2">
-          <ApprovalLimit company={company} admin={props.admin} />
+          {!receiving && (
+            <ApprovalLimit company={company} admin={props.admin} />
+          )}
           {props.write && (
             <Button onClick={() => setCurrent(null)}>Nova conta</Button>
           )}
@@ -122,12 +138,13 @@ export function Payables(props: Props) {
         {current !== undefined && (
           <BillForm
             company={company}
+            natureza={natureza}
             bill={current ?? undefined}
             close={() => setCurrent(undefined)}
           />
         )}
       </div>
-      {open.data && <Summary rows={open.data} />}
+      {open.data && <Summary natureza={natureza} rows={open.data} />}
       <Card className="panel pay-filters">
         <div className="flex flex-wrap gap-2">
           {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => (
@@ -140,7 +157,7 @@ export function Payables(props: Props) {
                 filter(key);
               }}
             >
-              {filters[key]}
+              {receiving && key === "pagas" ? "Recebidas" : filters[key]}
             </Button>
           ))}
         </div>
@@ -149,7 +166,7 @@ export function Payables(props: Props) {
             Buscar
             <Input
               type="search"
-              placeholder="Descrição, fornecedor ou documento"
+              placeholder={`Descrição, ${role} ou documento`}
               maxLength={100}
               value={busca}
               onChange={(e) => {
@@ -244,7 +261,7 @@ export function Payables(props: Props) {
                         row.pessoa,
                         row.categoria,
                         row.documento &&
-                          (/^\d{44,48}$/.test(row.documento)
+                          (!receiving && /^\d{44,48}$/.test(row.documento)
                             ? `Boleto …${row.documento.slice(-6)}`
                             : `Doc. ${row.documento}`),
                       ]
@@ -252,7 +269,7 @@ export function Payables(props: Props) {
                         .join(" · ")}
                     </p>
                   </div>
-                  {badges[row.status]}
+                  {statuses[row.status]}
                   <strong>
                     <Money value={row.valor} />
                   </strong>
@@ -288,9 +305,9 @@ export function Payables(props: Props) {
               {props.write && (
                 <Button
                   disabled={!!pending.length}
-                  onClick={() => start({ kind: "Pagar", rows: selected })}
+                  onClick={() => start({ kind: action, rows: selected })}
                 >
-                  Pagar
+                  {action}
                 </Button>
               )}
             </Card>
