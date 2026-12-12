@@ -63,6 +63,7 @@ export function Shell() {
     to?:
       | "/dashboard"
       | "/cadastros"
+      | "/contas"
       | "/configuracoes/empresa"
       | "/configuracoes/usuarios"
       | "/configuracoes/auditoria",
@@ -115,7 +116,7 @@ export function Shell() {
         {!active && <p className="hint">Crie uma empresa para continuar</p>}
         {item("Visão geral", Overview, "/dashboard")}
         {item("Cadastros", Records, "/cadastros")}
-        {item("Contas bancárias", Bank)}
+        {item("Contas bancárias", Bank, "/contas")}
         {item("Contas a pagar", Payable)}
         {item("Contas a receber", Receivable)}
         <small>Configurações</small>

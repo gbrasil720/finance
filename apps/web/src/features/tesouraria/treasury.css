@@ -1,0 +1,99 @@
+.workspace .panel:is(.treasury-summary, .treasury-account) {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.workspace .panel.treasury-summary {
+  background: #faf2e7;
+  border-color: #ecdac5;
+}
+.workspace .panel.treasury-account {
+  margin-top: 12px;
+  padding-block: 20px;
+  gap: 12px 24px;
+}
+.treasury-account > div:first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.treasury-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.treasury-actions:empty {
+  display: none;
+}
+@media (max-width: 600px) {
+  .treasury-actions {
+    width: 100%;
+  }
+  .treasury-actions > * {
+    flex: 1 1 auto;
+  }
+  .workspace .panel.treasury-account {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .treasury-account > div:first-child {
+    flex: auto;
+  }
+}
+.period-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 12px;
+  max-width: 420px;
+}
+.period-fields label,
+.workspace.modal label {
+  min-width: 0;
+}
+.ledger .balance-label {
+  display: none;
+}
+.workspace .ledger :is(th, td):last-child {
+  padding-right: 0;
+}
+.workspace .ledger :is(th, td) {
+  padding-left: 0;
+  white-space: normal;
+}
+@container (max-width: 620px) {
+  .workspace .ledger tbody tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+  .workspace .ledger td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .workspace .ledger td:nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-weight: 550;
+  }
+  .workspace .ledger td:nth-child(3) {
+    grid-column: 2;
+    grid-row: 1;
+    font-weight: 600;
+  }
+  .workspace .ledger td:nth-child(4) {
+    grid-column: 1;
+    grid-row: 3;
+    text-align: left;
+    font-size: 13px;
+  }
+  .workspace .ledger td:nth-child(5) {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .ledger .balance-label {
+    display: block;
+    color: #67685f;
+  }
+}
