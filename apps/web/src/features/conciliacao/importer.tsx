@@ -1,10 +1,9 @@
 import { type LinhaOfx, lerOfx } from "@gestor-financeiro/auth/ofx";
 import { Button } from "@gestor-financeiro/ui/components/button";
-import { Input } from "@gestor-financeiro/ui/components/input";
-import { Label } from "@gestor-financeiro/ui/components/label";
 import { CircleCheck, Copy, Upload } from "lucide-react";
 import { useState } from "react";
 import { UserError, useAction } from "../company/common";
+import { FileDrop } from "../company/file-drop";
 import { Modal } from "../company/modal";
 import { Money } from "../tesouraria/shared";
 import { Mapping, preview, type Sheet, statement } from "./csv";
@@ -77,20 +76,16 @@ function FileDialog(props: Context & { close: () => void }) {
           </div>
         ) : (
           <>
-            <Label>
-              Arquivo OFX ou CSV · até 5.000 linhas
-              <Input
-                type="file"
-                accept=".ofx,.csv"
-                disabled={action.busy}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  setRows([]);
-                  setSheet(undefined);
-                  if (file) action.run(() => read(file));
-                }}
-              />
-            </Label>
+            <FileDrop
+              accept=".ofx,.csv"
+              hint="Extrato OFX ou CSV do banco · até 5.000 linhas"
+              disabled={action.busy}
+              onFile={(file) => {
+                setRows([]);
+                setSheet(undefined);
+                action.run(() => read(file));
+              }}
+            />
             {sheet && <Mapping sheet={sheet} change={setSheet} />}
             {errors.length > 0 && (
               <div role="status" className="import-reason">
