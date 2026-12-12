@@ -10,6 +10,7 @@ import { Retry } from "../company/common";
 import { iso, Money } from "../tesouraria/shared";
 import { ActionDialog, isOpen, Menu, type Operation } from "./actions";
 import { BillForm } from "./form";
+import { ApprovalLimit } from "./settings";
 import { api, type Bill, type Props, total } from "./shared";
 import "./pagar.css";
 
@@ -112,9 +113,12 @@ export function Payables(props: Props) {
             }}
           />
         )}
-        {props.write && (
-          <Button onClick={() => setCurrent(null)}>Nova conta</Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <ApprovalLimit company={company} admin={props.admin} />
+          {props.write && (
+            <Button onClick={() => setCurrent(null)}>Nova conta</Button>
+          )}
+        </div>
         {current !== undefined && (
           <BillForm
             company={company}
