@@ -15,6 +15,7 @@ import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 const app = new Hono();
 
@@ -58,7 +59,7 @@ app.post("/api/payments/abacatepay/webhook", async (c) => {
 
   const rawBody = await c.req.text();
   const result = await processAbacatePayWebhook(rawBody, signature);
-  return c.json(result.body, result.status);
+  return c.json(result.body, result.status as ContentfulStatusCode);
 });
 
 app.get("/api/payments/abacatepay/checkout/:checkoutId", async (c) => {

@@ -40,13 +40,12 @@ This project uses PostgreSQL with Drizzle ORM.
 pnpm run db:push
 ```
 
-
-
 ## AbacatePay Setup
 
 This project includes a sample hosted-checkout integration for AbacatePay.
 
 1. Configure these variables in `apps/server/.env`:
+
 - `ABACATEPAY_API_KEY`: your AbacatePay API key for server-to-server checkout creation
 - `ABACATEPAY_WEBHOOK_SECRET`: shared secret used in the webhook URL query string
 - `ABACATEPAY_PUBLIC_KEY`: public key used to verify `X-Webhook-Signature`
@@ -68,15 +67,13 @@ pnpm run build
 5. Start the app and trigger the sample hosted checkout from the generated UI.
 
 6. Configure this webhook URL in AbacatePay:
-`http://localhost:3000/api/payments/abacatepay/webhook?webhookSecret=YOUR_WEBHOOK_SECRET`
+   `http://localhost:3000/api/payments/abacatepay/webhook?webhookSecret=YOUR_WEBHOOK_SECRET`
 
 7. After payment, verify the success page and status endpoint reflect the locally stored checkout state instead of trusting the redirect alone.
 
 ### Production note
 
 The scaffold keeps a placeholder `prod_your_product_id` in `packages/payments/src/lib/abacatepay.ts`. Replace that hardcoded product ID in code before using this integration for real transactions.
-
-
 
 ## Resend Setup
 
@@ -100,7 +97,6 @@ await sendEmail({
 
 See the [Node.js guide](https://resend.com/docs/send-with-nodejs).
 
-
 ## AraraHQ Setup
 
 This project includes the official [AraraHQ Node SDK](https://docs.ararahq.com/sdks/node) for WhatsApp messaging.
@@ -123,7 +119,6 @@ await arara.listTemplates();
 ```
 
 The package also exposes template creation and template-status helpers. See the [official SDK docs](https://docs.ararahq.com/sdks/node).
-
 
 Then, run the development server:
 
@@ -153,13 +148,12 @@ npx shadcn@latest add accordion dialog popover sheet table -c packages/ui
 Import shared components like this:
 
 ```tsx
-import { Button } from "@gestor-financeiro/ui/components/button"
+import { Button } from "@gestor-financeiro/ui/components/button";
 ```
 
 ### Add app-specific blocks
 
 If you want to add app-specific blocks instead of shared primitives, run the shadcn CLI from `apps/web`.
-
 
 ## Deployment
 
@@ -179,8 +173,6 @@ For more details, see the guide on [Deploying with Docker Compose](https://www.k
 ## Git Hooks and Formatting
 
 - Run checks: `pnpm run check`
-
-
 
 ## Project Structure
 

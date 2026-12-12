@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { createDb, db } from "./index";
+import { db } from "./index";
 import {
   abacatePayCheckout,
   abacatePayWebhookEvent,

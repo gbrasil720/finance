@@ -61,11 +61,12 @@ function HomeComponent() {
         </section>
         <section className="rounded-lg border p-4">
           <h2 className="mb-2 font-medium">Hosted Checkout</h2>
-          <p className="mb-4 text-muted-foreground text-sm">
+          <p className="text-muted-foreground mb-4 text-sm">
             Launch a sample AbacatePay checkout without requiring sign-in.
           </p>
           <button
-            className="rounded-md border px-4 py-2 font-medium text-sm"
+            type="button"
+            className="rounded-md border px-4 py-2 text-sm font-medium"
             onClick={openCheckout}
           >
             Open Checkout
