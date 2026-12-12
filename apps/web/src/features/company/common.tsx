@@ -1,6 +1,7 @@
 import { Alert } from "@gestor-financeiro/ui/components/alert";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
+import { ORPCError } from "@orpc/client";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -78,6 +79,17 @@ export function friendlyError(error: unknown): string | undefined {
   if (e.status === 429) return messages.TOO_MANY_REQUESTS;
   // Our own server errors are already written in Portuguese.
   if (e.message && /[ãçéêíóõú]|inválid|não /i.test(e.message)) return e.message;
+  // Server validation and business errors carry a custom message; oRPC's
+  // defaults ("Bad Request", "Conflict") just restate the code.
+  // Better-Auth errors are English: only trust our oRPC errors here.
+  if (
+    error instanceof ORPCError &&
+    e.status &&
+    e.status < 500 &&
+    e.message &&
+    e.code !== e.message.toUpperCase().replace(/ /g, "_")
+  )
+    return e.message;
   return undefined;
 }
 
