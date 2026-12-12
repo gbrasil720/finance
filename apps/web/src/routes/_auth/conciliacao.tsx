@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { Retry } from "@/features/company/common";
+import { Importer } from "@/features/conciliacao/importer";
 import { api } from "@/features/tesouraria/shared";
 export const Route = createFileRoute("/_auth/conciliacao")({
   validateSearch: z.object({ conta: z.uuid().optional().catch(undefined) }),
@@ -42,6 +43,14 @@ function Accounts() {
               ))}
             </Select>
           </div>
+          {write && (
+            <Importer
+              key={account.id}
+              company={active.id}
+              contaId={account.id}
+              write={write}
+            />
+          )}
           <p>
             {write
               ? "Compare o extrato com os movimentos da conta."
