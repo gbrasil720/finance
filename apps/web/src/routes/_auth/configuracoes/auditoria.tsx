@@ -68,7 +68,7 @@ function Audit() {
   return (
     <>
       <h1>Auditoria</h1>
-      <section className="panel">
+      <section className="panel" aria-busy={query.isFetching}>
         {query.isPending
           ? "Carregando histórico…"
           : !rows.length && !query.isError
@@ -96,7 +96,7 @@ function Audit() {
             variant="outline"
             onClick={() => query.fetchNextPage()}
           >
-            Carregar mais
+            {query.isFetching ? "Carregando…" : "Carregar mais"}
           </Button>
         )}
       </section>
