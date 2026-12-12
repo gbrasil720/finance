@@ -1,0 +1,32 @@
+.workspace .record-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin-top: 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.workspace .record-links a {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  font-size: 14px;
+  font-weight: 550;
+  color: #67685f;
+  border-bottom: 2px solid transparent;
+}
+.workspace .record-links a:is(:hover, [aria-current="page"]) {
+  color: var(--ink);
+  border-color: #af400e;
+}
+@container (max-width: 620px) {
+  .workspace .records tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .workspace .record-links {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+  }
+}

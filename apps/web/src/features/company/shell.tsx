@@ -62,6 +62,7 @@ export function Shell() {
     Icon: ComponentType,
     to?:
       | "/dashboard"
+      | "/cadastros"
       | "/configuracoes/empresa"
       | "/configuracoes/usuarios"
       | "/configuracoes/auditoria",
@@ -113,7 +114,7 @@ export function Shell() {
       <nav aria-label="Principal">
         {!active && <p className="hint">Crie uma empresa para continuar</p>}
         {item("Visão geral", Overview, "/dashboard")}
-        {item("Cadastros", Records)}
+        {item("Cadastros", Records, "/cadastros")}
         {item("Contas bancárias", Bank)}
         {item("Contas a pagar", Payable)}
         {item("Contas a receber", Receivable)}
