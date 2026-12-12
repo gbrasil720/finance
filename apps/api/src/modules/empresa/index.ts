@@ -6,9 +6,25 @@ import { desc, eq, lt } from "drizzle-orm";
 import { z } from "zod";
 import { can, protectedProcedure } from "../../index";
 
+// ponytail: in-memory, per instance; move to Redis/Postgres if we scale out.
+const lookups = new Map<string, number[]>();
+function allowLookup(userId: string, limit = 10, windowMs = 60_000) {
+  const now = Date.now();
+  const recent = (lookups.get(userId) ?? []).filter((t) => now - t < windowMs);
+  if (recent.length >= limit) return false;
+  recent.push(now);
+  lookups.set(userId, recent);
+  return true;
+}
+
 const consultarCnpj = protectedProcedure
-  .input(z.object({ cnpj: z.string() }))
-  .handler(async ({ input }) => {
+  .input(z.object({ cnpj: z.string().max(32) }))
+  .handler(async ({ context, input }) => {
+    if (!allowLookup(context.session.user.id)) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        message: "Muitas consultas. Aguarde um minuto.",
+      });
+    }
     if (!isValidCnpj(input.cnpj)) {
       throw new ORPCError("BAD_REQUEST", { message: "CNPJ inválido" });
     }
