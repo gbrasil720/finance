@@ -13,6 +13,7 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -91,6 +92,9 @@ export const rpcHandler = new RPCHandler(appRouter, {
     }),
   ],
 });
+
+// 2 MB covers a 1.000-row spreadsheet import; anything bigger is refused unread.
+app.use("/*", bodyLimit({ maxSize: 2 * 1024 * 1024 }));
 
 app.use("/*", async (c, next) => {
   const context = await createContext({ context: c });
