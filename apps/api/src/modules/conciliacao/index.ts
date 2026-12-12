@@ -137,15 +137,23 @@ const pendentes = orgProcedure
       )
       .orderBy(asc(extratoLinha.data), asc(extratoLinha.createdAt))
       .limit(2000);
-    const [first] = linhas;
-    const last = linhas.at(-1);
+    // Movements without a bank line, over the whole imported period: a
+    // receipt recorded in the system but missing from the bank shows here
+    // even when every bank line is handled.
+    const [periodo] = await context.tx
+      .select({
+        de: sql<string | null>`min(${extratoLinha.data})`,
+        ate: sql<string | null>`max(${extratoLinha.data})`,
+      })
+      .from(extratoLinha)
+      .where(eq(extratoLinha.contaId, input.contaId));
     const movimentos =
-      first && last
+      periodo?.de && periodo.ate
         ? await semPar(
             context.tx,
             input.contaId,
-            somarDias(first.data, -JANELA),
-            somarDias(last.data, JANELA),
+            somarDias(periodo.de, -JANELA),
+            somarDias(periodo.ate, JANELA),
           )
         : [];
     const [contagem] = await context.tx

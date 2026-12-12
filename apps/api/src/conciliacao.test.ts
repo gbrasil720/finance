@@ -198,6 +198,15 @@ describe.skipIf(!url)("conciliação bancária", () => {
     );
     expect(banco?.saldo).toBe(-31_200 + 50_000 - 4_590);
 
+    // With every bank line handled, a system movement missing from the bank
+    // still shows up.
+    const pixId = p.linhas[0]?.id;
+    await call(c().ignorar, { linhaId: pixId }, admin);
+    p = await call<Pendentes>(c().pendentes, { contaId }, admin);
+    expect(p.linhas).toEqual([]);
+    expect(p.movimentos.map((m) => m.descricao)).toEqual(["Venda balcão"]);
+    await call(c().desfazer, { linhaId: pixId }, admin);
+
     // Deleting a reconciled movement sends its line back to the queue.
     await call(
       mod.appRouter.tesouraria.movimento.excluir,
