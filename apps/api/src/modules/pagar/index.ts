@@ -251,7 +251,6 @@ const atualizar = editar
     const t = achou(atual);
     exigirAberta(t);
     const limite = await limiteAprovacao(context.tx);
-    const mudouValor = input.dados.valor !== t.valor;
     const d = input.dados;
     const [row] = await referencia(
       context.tx
@@ -266,12 +265,10 @@ const atualizar = editar
           contaFinanceiraId: d.contaFinanceiraId ?? null,
           documento: d.documento ?? null,
           observacao: d.observacao ?? null,
-          // A new amount needs a new approval.
-          ...(mudouValor && {
-            requerAprovacao: limite !== null && d.valor >= limite,
-            aprovadoEm: null,
-            aprovadoPor: null,
-          }),
+          // Any edit voids the approval: supplier or boleto could be swapped.
+          requerAprovacao: limite !== null && d.valor >= limite,
+          aprovadoEm: null,
+          aprovadoPor: null,
         })
         .where(eq(titulo.id, t.id))
         .returning(),

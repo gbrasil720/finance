@@ -218,20 +218,26 @@ describe.skipIf(!url)("contas a pagar", () => {
     const pagas = await call<Titulo[]>(p().listar, { situacao: "pagas" }, fin);
     expect(pagas.map((t) => t.id)).toEqual([grande?.id]);
 
-    // Editing the amount asks for a new approval.
+    // Any edit of an approved título asks for a new approval.
     const [nova] = await call<Titulo[]>(
       p().criar,
       { descricao: "Reforma", valor: 700_000, vencimento: "2027-03-01" },
       fin,
     );
     await call(p().aprovar, { ids: [nova?.id] }, admin);
+    const { id: outroFornecedor } = await call<{ id: string }>(
+      mod.appRouter.cadastros.pessoa.criar,
+      { nome: "Outro fornecedor", fornecedor: true },
+      admin,
+    );
     await call(
       p().atualizar,
       {
         id: nova?.id,
         dados: {
           descricao: "Reforma",
-          valor: 800_000,
+          pessoaId: outroFornecedor,
+          valor: 700_000,
           vencimento: "2027-03-01",
         },
       },
