@@ -1,0 +1,35 @@
+import { env } from "@gestor-financeiro/env/server";
+import { Resend } from "resend";
+
+export const resend = new Resend(env.RESEND_API_KEY);
+
+export type SendEmailInput = {
+  to: string | string[];
+  subject: string;
+  html: string;
+  from?: string;
+  replyTo?: string | string[];
+  /** Unique key to prevent duplicate sends (expires after 24h on Resend). */
+  idempotencyKey?: string;
+};
+
+/**
+ * Send a transactional email via Resend.
+ */
+export async function sendEmail(input: SendEmailInput) {
+  const from = input.from ?? env.RESEND_FROM_EMAIL;
+
+  const { data, error } = await resend.emails.send(
+    {
+      from,
+      ...input,
+    },
+    input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
+  );
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data;
+}

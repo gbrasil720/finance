@@ -1,0 +1,20 @@
+{
+  "name": "@gestor-financeiro/arara",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    },
+    "./*": {
+      "default": "./src/*.ts"
+    }
+  },
+  "scripts": {},
+  "devDependencies": {
+    "typescript": "catalog:",
+    "@gestor-financeiro/config": "workspace:*"
+  },
+  "dependencies": {
+    "@ararahq/sdk": "^1.8.1"
+  }
+}

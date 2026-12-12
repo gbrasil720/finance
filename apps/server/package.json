@@ -1,0 +1,37 @@
+{
+  "name": "server",
+  "main": "src/index.ts",
+  "type": "module",
+  "scripts": {
+    "build": "tsdown",
+    "check-types": "tsc -b",
+    "compile": "bun build --compile --minify --sourcemap --bytecode ./src/index.ts --outfile server",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.mjs"
+  },
+  "dependencies": {
+    "dotenv": "catalog:",
+    "zod": "catalog:",
+    "@gestor-financeiro/env": "workspace:*",
+    "@gestor-financeiro/api": "workspace:*",
+    "@gestor-financeiro/auth": "workspace:*",
+    "@gestor-financeiro/db": "workspace:*",
+    "@gestor-financeiro/payments": "workspace:*",
+    "@gestor-financeiro/email": "workspace:*",
+    "@gestor-financeiro/arara": "workspace:*",
+    "hono": "catalog:",
+    "@hono/node-server": "^2.0.8",
+    "@orpc/server": "catalog:",
+    "@orpc/openapi": "catalog:",
+    "@orpc/zod": "catalog:",
+    "better-auth": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "tsdown": "0.22.0",
+    "unrun": "^0.3.1",
+    "@gestor-financeiro/config": "workspace:*",
+    "tsx": "^4.22.5",
+    "@types/node": "catalog:"
+  }
+}

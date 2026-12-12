@@ -1,0 +1,23 @@
+{
+  "name": "@gestor-financeiro/email",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    },
+    "./*": {
+      "default": "./src/*.ts"
+    }
+  },
+  "scripts": {},
+  "devDependencies": {
+    "typescript": "catalog:",
+    "@gestor-financeiro/config": "workspace:*"
+  },
+  "dependencies": {
+    "dotenv": "catalog:",
+    "zod": "catalog:",
+    "resend": "^6.19.0",
+    "@gestor-financeiro/env": "workspace:*"
+  }
+}

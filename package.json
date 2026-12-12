@@ -1,0 +1,49 @@
+{
+  "name": "gestor-financeiro",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "check-types": "turbo run check-types",
+    "dev:web": "turbo run dev -F web",
+    "dev:server": "turbo run dev -F server",
+    "db:push": "turbo run db:push -F @gestor-financeiro/db",
+    "db:studio": "turbo run db:studio -F @gestor-financeiro/db",
+    "db:generate": "turbo run db:generate -F @gestor-financeiro/db",
+    "db:migrate": "turbo run db:migrate -F @gestor-financeiro/db",
+    "db:start": "docker compose up -d postgres",
+    "db:watch": "docker compose up postgres",
+    "db:stop": "docker compose stop postgres",
+    "db:down": "docker compose down postgres",
+    "docker:build": "docker compose build",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "check": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "dotenv": "catalog:",
+    "zod": "catalog:",
+    "@gestor-financeiro/env": "workspace:*"
+  },
+  "devDependencies": {
+    "turbo": "^2.10.2",
+    "typescript": "catalog:",
+    "@types/node": "catalog:",
+    "@gestor-financeiro/config": "workspace:*",
+    "@kubojs/config": "0.7.2",
+    "@biomejs/biome": "^2.5.2",
+    "lefthook": "^2.1.9",
+    "vitest": "^4.1.10",
+    "@playwright/test": "^1.62.1"
+  },
+  "packageManager": "pnpm@12.29.0"
+}

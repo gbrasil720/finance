@@ -1,0 +1,3 @@
+{
+  "extends": "@gestor-financeiro/config/tsconfig.base.json"
+}
