@@ -1,0 +1,302 @@
+import { Badge } from "@gestor-financeiro/ui/components/badge";
+import { Button } from "@gestor-financeiro/ui/components/button";
+import { Card } from "@gestor-financeiro/ui/components/card";
+import { Checkbox } from "@gestor-financeiro/ui/components/checkbox";
+import { Input } from "@gestor-financeiro/ui/components/input";
+import { Label } from "@gestor-financeiro/ui/components/label";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Retry } from "../company/common";
+import { iso, Money } from "../tesouraria/shared";
+import { ActionDialog, isOpen, Menu, type Operation } from "./actions";
+import { BillForm } from "./form";
+import { ApprovalLimit } from "./settings";
+import { api, type Bill, type Props, total } from "./shared";
+import "./pagar.css";
+
+const filters = {
+  abertas: "Abertas",
+  pagas: "Pagas",
+  canceladas: "Canceladas",
+  todas: "Todas",
+};
+const badges = {
+  vencida: <Badge variant="destructive">Vencida</Badge>,
+  hoje: (
+    <Badge variant="secondary" className="bg-amber-100 text-amber-900">
+      Vence hoje
+    </Badge>
+  ),
+  a_vencer: <Badge variant="secondary">A vencer</Badge>,
+  aprovacao: <Badge variant="outline">Aguardando aprovação</Badge>,
+  paga: (
+    <Badge variant="secondary" className="bg-emerald-100 text-emerald-800">
+      Paga
+    </Badge>
+  ),
+  cancelada: (
+    <Badge variant="secondary" className="text-muted-foreground">
+      Cancelada
+    </Badge>
+  ),
+};
+function Summary({ rows }: { rows: Bill[] }) {
+  const date = new Date();
+  const today = iso(date);
+  date.setDate(date.getDate() + 7);
+  const end = iso(date);
+  const groups = [
+    ["Vencidas", rows.filter((r) => r.vencimento < today)],
+    ["Vencem hoje", rows.filter((r) => r.vencimento === today)],
+    [
+      "Próximos 7 dias",
+      rows.filter((r) => r.vencimento > today && r.vencimento <= end),
+    ],
+    ["Aguardando aprovação", rows.filter((r) => r.status === "aprovacao")],
+  ] as const;
+  return (
+    <div className="pay-summary">
+      {groups.map(([label, bills]) => (
+        <Card className="panel" key={label}>
+          <div className="line">
+            {label}
+            <Badge variant="outline">{bills.length}</Badge>
+          </div>
+          <strong className="text-xl">
+            <Money value={total(bills)} />
+          </strong>
+        </Card>
+      ))}
+    </div>
+  );
+}
+export function Payables(props: Props) {
+  const { company } = props;
+  const [current, setCurrent] = useState<Bill | null>();
+  const [situacao, filter] = useState<keyof typeof filters>("abertas");
+  const [de, from] = useState("");
+  const [ate, to] = useState("");
+  const [busca, search] = useState("");
+  function list(status: keyof typeof filters) {
+    const input = { situacao: status, de, ate, busca };
+    return {
+      queryKey: ["pagar", company, "lista", input],
+      queryFn: () => api.listar(input),
+      enabled: !invalid,
+    };
+  }
+  const invalid = !!ate && de > ate;
+  const open = useQuery(list("abertas"));
+  const query = useQuery(list(situacao));
+  const [operation, start] = useState<Operation>();
+  const [ids, select] = useState<string[]>([]);
+  const selected =
+    query.data?.filter((row) => ids.includes(row.id) && isOpen(row)) ?? [];
+  const pending = selected.filter((row) => row.status === "aprovacao");
+  const days = new Map<string, Bill[]>();
+  for (const bill of query.data ?? []) {
+    const group = days.get(bill.vencimento) ?? [];
+    group.push(bill);
+    days.set(bill.vencimento, group);
+  }
+  return (
+    <>
+      <div className="line">
+        <h1>Contas a pagar</h1>
+        {operation && (
+          <ActionDialog
+            company={company}
+            operation={operation}
+            close={() => {
+              start(undefined);
+              select([]);
+            }}
+          />
+        )}
+        <div className="flex flex-wrap gap-2">
+          <ApprovalLimit company={company} admin={props.admin} />
+          {props.write && (
+            <Button onClick={() => setCurrent(null)}>Nova conta</Button>
+          )}
+        </div>
+        {current !== undefined && (
+          <BillForm
+            company={company}
+            bill={current ?? undefined}
+            close={() => setCurrent(undefined)}
+          />
+        )}
+      </div>
+      {open.data && <Summary rows={open.data} />}
+      <Card className="panel pay-filters">
+        <div className="flex flex-wrap gap-2">
+          {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => (
+            <Button
+              key={key}
+              aria-pressed={key === situacao}
+              variant={key === situacao ? "default" : "outline"}
+              onClick={() => {
+                select([]);
+                filter(key);
+              }}
+            >
+              {filters[key]}
+            </Button>
+          ))}
+        </div>
+        <div className="pay-fields">
+          <Label>
+            Buscar
+            <Input
+              type="search"
+              placeholder="Descrição, fornecedor ou documento"
+              maxLength={100}
+              value={busca}
+              onChange={(e) => {
+                select([]);
+                search(e.target.value);
+              }}
+            />
+          </Label>
+          <Label>
+            De
+            <Input
+              type="date"
+              value={de}
+              onChange={(e) => {
+                select([]);
+                from(e.target.value);
+              }}
+            />
+          </Label>
+          <Label>
+            Até
+            <Input
+              type="date"
+              value={ate}
+              onChange={(e) => {
+                select([]);
+                to(e.target.value);
+              }}
+            />
+          </Label>
+        </div>
+      </Card>
+      {invalid ? (
+        <p role="alert">A data inicial deve ser anterior ou igual à final.</p>
+      ) : query.isError || open.isError ? (
+        <Retry />
+      ) : query.isPending || open.isPending ? (
+        <p>Carregando contas…</p>
+      ) : (
+        <>
+          {(query.data.length === 1000 || open.data.length === 1000) && (
+            <p>
+              Resultados limitados a 1.000 contas por consulta. Refine os
+              filtros para conferir os totais.
+            </p>
+          )}
+          {!days.size && (
+            <Card className="panel empty">
+              <h2>Nenhuma conta encontrada</h2>
+              <p>Experimente outra situação ou altere os filtros.</p>
+            </Card>
+          )}
+          {Array.from(days, ([day, rows]) => (
+            <section key={day} className="pay-day">
+              <div className="line">
+                <h2>
+                  <time dateTime={day}>
+                    {day.split("-").reverse().join("/")}
+                  </time>
+                </h2>
+                <strong>
+                  <Money value={total(rows)} />
+                </strong>
+              </div>
+              {rows.map((row) => (
+                <Card className="panel pay-row" key={row.id}>
+                  {isOpen(row) &&
+                    (row.status === "aprovacao"
+                      ? props.approve
+                      : props.write) && (
+                      <Checkbox
+                        aria-label={`Selecionar ${row.descricao}`}
+                        checked={ids.includes(row.id)}
+                        disabled={ids.length >= 200 && !ids.includes(row.id)}
+                        onCheckedChange={(checked) =>
+                          select((prev) =>
+                            checked
+                              ? [...prev, row.id]
+                              : prev.filter((id) => id !== row.id),
+                          )
+                        }
+                      />
+                    )}
+                  <div className="pay-info">
+                    <strong>
+                      {row.descricao}
+                      {row.parcelas > 1 &&
+                        ` · Parcela ${row.parcela}/${row.parcelas}`}
+                    </strong>
+                    <p>
+                      {[
+                        row.fornecedor,
+                        row.categoria,
+                        row.documento &&
+                          (/^\d{44,48}$/.test(row.documento)
+                            ? `Boleto …${row.documento.slice(-6)}`
+                            : `Doc. ${row.documento}`),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                  {badges[row.status]}
+                  <strong>
+                    <Money value={row.valor} />
+                  </strong>
+                  <Menu
+                    rights={props}
+                    row={row}
+                    edit={() => setCurrent(row)}
+                    start={start}
+                  />
+                </Card>
+              ))}
+            </section>
+          ))}
+          {selected.length > 0 && (
+            <Card className="panel pay-bar">
+              <strong>
+                {selected.length}{" "}
+                {selected.length === 1 ? "selecionada" : "selecionadas"} ·{" "}
+                <Money value={total(selected)} />
+              </strong>
+              {selected.length === 200 && <span>Limite de 200 contas</span>}
+              <Button variant="ghost" onClick={() => select([])}>
+                Limpar
+              </Button>
+              {props.approve && pending.length > 0 && (
+                <Button
+                  variant="outline"
+                  onClick={() => start({ kind: "Aprovar", rows: pending })}
+                >
+                  Aprovar ({pending.length})
+                </Button>
+              )}
+              {props.write && (
+                <Button
+                  disabled={!!pending.length}
+                  onClick={() => start({ kind: "Pagar", rows: selected })}
+                >
+                  Pagar
+                </Button>
+              )}
+            </Card>
+          )}
+        </>
+      )}
+    </>
+  );
+}

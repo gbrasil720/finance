@@ -8,7 +8,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { can, orgProcedure } from "../../index";
-import { achou, log, unico } from "../helpers";
+import { achou, log, referencia, unico } from "../helpers";
 
 // Leitura: qualquer membro. Contas: cadastro:editar. Movimentos: lancamento:criar.
 const editarConta = can({ cadastro: ["editar"] });
@@ -47,7 +47,7 @@ const saldo = sql<number>`(conta_financeira.saldo_inicial + coalesce((
 ), 0))::bigint`.mapWith(Number);
 
 /** Loads an account through RLS: another company's id is simply not found. */
-async function contaAtiva(tx: Tx, id: string, data: string) {
+export async function contaAtiva(tx: Tx, id: string, data: string) {
   const [c] = await tx
     .select()
     .from(contaFinanceira)
@@ -235,14 +235,17 @@ const movimentoModule = {
         .from(movimento)
         .where(eq(movimento.id, input.id));
       const alvo = achou(m);
-      const removidos = await context.tx
-        .delete(movimento)
-        .where(
-          alvo.transferenciaId
-            ? eq(movimento.transferenciaId, alvo.transferenciaId)
-            : eq(movimento.id, alvo.id),
-        )
-        .returning();
+      const removidos = await referencia(
+        context.tx
+          .delete(movimento)
+          .where(
+            alvo.transferenciaId
+              ? eq(movimento.transferenciaId, alvo.transferenciaId)
+              : eq(movimento.id, alvo.id),
+          )
+          .returning(),
+        "Este movimento é o pagamento de uma conta: estorne o pagamento em Contas a pagar",
+      );
       await log(context, "excluir", "movimento", alvo.id, removidos);
       return { removidos: removidos.length };
     }),

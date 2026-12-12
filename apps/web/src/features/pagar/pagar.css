@@ -1,0 +1,82 @@
+.pay-summary,
+.pay-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+}
+.pay-summary,
+.pay-day,
+.pay-filters {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.workspace .pay-summary .panel,
+.workspace .panel.pay-row,
+.workspace .panel.pay-filters {
+  padding: 18px;
+  gap: 12px;
+}
+.workspace .pay-summary .panel:first-child {
+  background: #faf2e7;
+  border-color: #ecdac5;
+}
+.pay-summary .line {
+  font-size: 14px;
+}
+.pay-fields label {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pay-day {
+  margin-top: 28px;
+}
+.workspace .panel.pay-row {
+  flex-flow: row wrap;
+  align-items: center;
+  margin-top: 10px;
+}
+.pay-info {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.pay-info p {
+  font-size: 14px;
+}
+@media (max-width: 600px) {
+  .pay-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .workspace .pay-summary .panel {
+    padding: 12px;
+    margin: 0;
+    justify-content: space-between;
+  }
+  .pay-summary strong {
+    font-size: 16px;
+  }
+  .pay-info {
+    flex-basis: calc(100% - 40px);
+  }
+  .workspace .panel.pay-row {
+    justify-content: space-between;
+  }
+}
+.workspace .panel.pay-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  box-shadow: 0 4px 24px #25261b20;
+}
+.pay-bar strong {
+  margin-right: auto;
+}
+.workspace.modal:has(.pay-fields),
+.workspace.modal .pay-description {
+  overflow-wrap: anywhere;
+}
