@@ -10,6 +10,7 @@ import { useState } from "react";
 import { Retry, useAction } from "../company/common";
 import { Footer, Modal } from "../company/modal";
 import { Money } from "../tesouraria/shared";
+import { Bulk } from "./bulk";
 import {
   api,
   type Context,
@@ -130,6 +131,9 @@ function Board(props: Context & { data: Pending }) {
   return (
     <>
       {!launch && action.feedback}
+      {write && !selected && (
+        <Bulk {...props} lines={linhas} disabled={action.busy} />
+      )}
       <div className="rec-board">
         <section>
           <h2>

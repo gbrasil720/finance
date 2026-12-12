@@ -44,7 +44,7 @@
 .rec-board h2 svg {
   width: 19px;
 }
-.workspace .rec-board .panel {
+.workspace .rec-board .panel[data-slot] {
   margin-top: 12px;
 }
 .rec-suggestion {
