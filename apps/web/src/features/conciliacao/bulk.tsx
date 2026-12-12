@@ -2,26 +2,8 @@ import { Button } from "@gestor-financeiro/ui/components/button";
 import { useState } from "react";
 import { useAction } from "../company/common";
 import { Modal } from "../company/modal";
+import { plan } from "./plan";
 import { api, type Context, type Line, useSync } from "./shared";
-export function plan(lines: Line[]) {
-  const winners = new Map<string, { linhaId: string; score: number }>();
-  let count = 0;
-  for (const line of lines) {
-    const top = line.sugestoes[0];
-    if (!top) continue;
-    count++;
-    const current = winners.get(top.id);
-    if (!current || current.score < top.score)
-      winners.set(top.id, { linhaId: line.id, score: top.score });
-  }
-  return {
-    pairs: Array.from(winners, ([movimentoId, { linhaId }]) => ({
-      movimentoId,
-      linhaId,
-    })),
-    conflicts: count - winners.size,
-  };
-}
 export function Bulk(props: Context & { lines: Line[]; disabled: boolean }) {
   const [open, set] = useState(false);
   const action = useAction();
