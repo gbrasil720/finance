@@ -1,0 +1,40 @@
+function glyph(path: string) {
+  return function LedgerIcon() {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d={path} />
+      </svg>
+    );
+  };
+}
+export const Overview = glyph("M3 20h18M5 16l1-5m4 5 2-10m3 10 3-13");
+export const Records = glyph(
+  "M3 8V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v1M3 9h19l-2 10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2L3 9Zm5 4h6",
+);
+export const Bank = glyph("M2 8l10-5 10 5H2Zm5 3-1 6m7-6-1 6m7-6-1 6M3 21h18");
+const wallet =
+  "M10 6H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6M3 11h5m-1 6h4";
+export const Payable = glyph(wallet + "M12 12l9-9m-6 0h6v6");
+export const Receivable = glyph(wallet + "M21 3l-9 9m0-6v6h6");
+export const CompanyIcon = glyph(
+  "M2 21h20M4 21V6l10-3v18m0-12 6 2v10M8 9h2m-2 4h2m-2 8v-4h2v4",
+);
+export const Members = glyph(
+  "M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 20l.5-2a5 5 0 0 1 5-3.5h1a5 5 0 0 1 5 3.5l.5 2m2-16a4 4 0 0 1 0 8m1 3a6 6 0 0 1 5 5",
+);
+export const Audit = glyph(
+  "M9 20H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2M7 7h6m-6 4h3m12 5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0Zm-5.5-3v3l2 1.5",
+);
+export const NewCompany = glyph(
+  "M3 21V6l10-3v8M3 21h7M7 9h2m-2 4h2m8-1v10m-5-5h10",
+);

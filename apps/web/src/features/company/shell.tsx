@@ -22,26 +22,28 @@ import {
 } from "@gestor-financeiro/ui/components/tooltip";
 import { getRouteApi, Link, Outlet } from "@tanstack/react-router";
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  Building2,
   ChevronDown,
   CircleUserRound,
-  Folder,
-  History,
-  Landmark,
-  LayoutDashboard,
   LogOut,
   Menu,
-  Plus,
   ShieldCheck,
-  Users,
   X,
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { useEffect, useState } from "react";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { activate, Brand, unwrap, useAction } from "./common";
+import {
+  Audit,
+  Bank,
+  CompanyIcon,
+  Members,
+  NewCompany,
+  Overview,
+  Payable,
+  Receivable,
+  Records,
+} from "./icons";
 export const workspace = getRouteApi("/_auth");
 export function Shell() {
   const { active, companies, user, role } = workspace.useRouteContext();
@@ -104,22 +106,22 @@ export function Shell() {
         </Select>
       )}
       <Link onClick={() => setOpen(false)} to="/onboarding/empresa">
-        <Plus />
+        <NewCompany />
         Nova empresa
       </Link>
       {action.feedback}
       <nav aria-label="Principal">
         {!active && <p className="hint">Crie uma empresa para continuar</p>}
-        {item("Visão geral", LayoutDashboard, "/dashboard")}
-        {item("Cadastros", Folder)}
-        {item("Contas bancárias", Landmark)}
-        {item("Contas a pagar", ArrowUpRight)}
-        {item("Contas a receber", ArrowDownLeft)}
+        {item("Visão geral", Overview, "/dashboard")}
+        {item("Cadastros", Records)}
+        {item("Contas bancárias", Bank)}
+        {item("Contas a pagar", Payable)}
+        {item("Contas a receber", Receivable)}
         <small>Configurações</small>
-        {item("Empresa", Building2, "/configuracoes/empresa")}
-        {item("Usuários", Users, "/configuracoes/usuarios")}
+        {item("Empresa", CompanyIcon, "/configuracoes/empresa")}
+        {item("Usuários", Members, "/configuracoes/usuarios")}
         {(!active || hasPermission(role, { auditoria: ["ver"] })) &&
-          item("Auditoria", History, "/configuracoes/auditoria")}
+          item("Auditoria", Audit, "/configuracoes/auditoria")}
       </nav>
       <div className="account">
         <Separator />
