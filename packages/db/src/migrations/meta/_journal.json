@@ -50,6 +50,20 @@
       "when": 1797116133420,
       "tag": "0006_tesouraria_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797117048554,
+      "tag": "0007_modulo4_pagar",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797117049225,
+      "tag": "0008_pagar_grants",
+      "breakpoints": true
     }
   ]
 }

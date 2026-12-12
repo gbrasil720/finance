@@ -4,6 +4,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -38,6 +39,8 @@ export const pessoa = pgTable(
     uniqueIndex("pessoa_org_documento_uidx")
       .on(t.organizationId, t.documento)
       .where(sql`${t.documento} is not null`),
+    // Target of composite FKs from other modules.
+    unique("pessoa_org_id_uq").on(t.organizationId, t.id),
     tenantPolicy(),
   ],
 ).enableRLS();
@@ -52,6 +55,8 @@ export const conta = pgTable(
   },
   (t) => [
     uniqueIndex("conta_org_codigo_uidx").on(t.organizationId, t.codigo),
+    // Target of composite FKs from other modules.
+    unique("conta_org_id_uq").on(t.organizationId, t.id),
     tenantPolicy(),
   ],
 ).enableRLS();
@@ -61,6 +66,8 @@ export const centroCusto = pgTable(
   { ...base, nome: text("nome").notNull() },
   (t) => [
     uniqueIndex("centro_custo_org_nome_uidx").on(t.organizationId, t.nome),
+    // Target of composite FKs from other modules.
+    unique("centro_custo_org_id_uq").on(t.organizationId, t.id),
     tenantPolicy(),
   ],
 ).enableRLS();

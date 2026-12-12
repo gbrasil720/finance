@@ -85,6 +85,7 @@ export const movimento = pgTable(
     check("movimento_valor_nao_zero", sql`${t.valor} <> 0`),
     index("movimento_conta_data_idx").on(t.contaId, t.data),
     index("movimento_transferencia_idx").on(t.transferenciaId),
+    unique("movimento_org_id_uq").on(t.organizationId, t.id),
     tenantPolicy(),
   ],
 ).enableRLS();
