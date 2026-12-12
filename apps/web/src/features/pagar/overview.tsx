@@ -243,7 +243,10 @@ export function Payables(props: Props) {
                       {[
                         row.fornecedor,
                         row.categoria,
-                        row.documento && `Doc. ${row.documento}`,
+                        row.documento &&
+                          (/^\d{44,48}$/.test(row.documento)
+                            ? `Boleto …${row.documento.slice(-6)}`
+                            : `Doc. ${row.documento}`),
                       ]
                         .filter(Boolean)
                         .join(" · ")}
