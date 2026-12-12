@@ -112,7 +112,9 @@ export function People({ company, edit }: Props) {
                     {p.nome}{" "}
                     {!p.ativo && <Badge variant="secondary">Inativo</Badge>}
                   </TableCell>
-                  <TableCell>{format(p.documento) || "—"}</TableCell>
+                  <TableCell data-label="Documento" data-empty={!p.documento}>
+                    {format(p.documento) || "—"}
+                  </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {p.cliente && <Badge variant="secondary">Cliente</Badge>}
@@ -121,13 +123,19 @@ export function People({ company, edit }: Props) {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="wrap-anywhere">
-                    <div>{p.email}</div>
-                    {p.telefone || (!p.email && "—")}
+                  <TableCell
+                    data-label="Contato"
+                    data-empty={!p.email && !p.telefone}
+                    className="wrap-anywhere"
+                  >
+                    <div>
+                      <div>{p.email}</div>
+                      {p.telefone || (!p.email && "—")}
+                    </div>
                   </TableCell>
                   {edit && (
                     <TableCell>
-                      <div className="flex flex-wrap">
+                      <div className="record-actions flex flex-wrap">
                         <Button variant="ghost" onClick={() => setCurrent(p)}>
                           Editar
                         </Button>

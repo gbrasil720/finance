@@ -55,7 +55,7 @@ export function Lists({
         <p>Nenhum cadastro encontrado.</p>
       ) : (
         rows.map((row) => (
-          <div key={row.id} className="line">
+          <div key={row.id} className="line record-item">
             <span
               className="min-w-0 wrap-anywhere"
               style={
@@ -75,7 +75,7 @@ export function Lists({
               {!row.ativo && <Badge variant="secondary">Inativo</Badge>}
             </span>
             {edit && (
-              <div className="flex flex-wrap">
+              <div className="record-actions flex flex-wrap">
                 <Button variant="ghost" onClick={() => setCurrent(row)}>
                   Renomear
                 </Button>
