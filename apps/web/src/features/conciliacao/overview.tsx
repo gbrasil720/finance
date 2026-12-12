@@ -11,6 +11,8 @@ import { Retry, useAction } from "../company/common";
 import { Footer, Modal } from "../company/modal";
 import { Money } from "../tesouraria/shared";
 import { Bulk } from "./bulk";
+import { Entry } from "./entry";
+import { History } from "./history";
 import {
   api,
   type Context,
@@ -20,25 +22,9 @@ import {
   useSync,
 } from "./shared";
 import "./reconcile.css";
-export function Entry({
-  row,
-}: {
-  row: Pick<Line, "data" | "descricao" | "valor">;
-}) {
-  return (
-    <div className="rec-entry">
-      <div>
-        <time dateTime={row.data}>
-          {row.data.split("-").reverse().join("/")}
-        </time>
-        <strong className="block">{row.descricao}</strong>
-      </div>
-      <Money flow value={row.valor} />
-    </div>
-  );
-}
 export function Overview(props: Context) {
   const { company, contaId, write } = props;
+  const [history, showHistory] = useState(false);
   const query = useQuery({
     queryKey: ["conciliacao", company, contaId, "pendentes"],
     queryFn: () => api.pendentes({ contaId }),
@@ -72,7 +58,29 @@ export function Overview(props: Context) {
         {linhas.length === 2000 &&
           " Exibindo e somando apenas as primeiras 2.000 pendências."}
       </p>
-      {linhas.length ? (
+      <div
+        className="rec-actions mt-6"
+        role="group"
+        aria-label="Visão da conta"
+      >
+        <Button
+          aria-pressed={!history}
+          variant={history ? "ghost" : "secondary"}
+          onClick={() => showHistory(false)}
+        >
+          Pendências
+        </Button>
+        <Button
+          aria-pressed={history}
+          variant={history ? "secondary" : "ghost"}
+          onClick={() => showHistory(true)}
+        >
+          Histórico
+        </Button>
+      </div>
+      {history ? (
+        <History {...props} />
+      ) : linhas.length ? (
         <Board {...props} data={query.data} />
       ) : (
         <Card className="panel empty">
