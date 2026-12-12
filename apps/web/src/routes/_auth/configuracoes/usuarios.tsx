@@ -5,8 +5,7 @@ import {
 } from "@gestor-financeiro/auth/permissions";
 import {
   AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
+  AlertDialogClose,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogTitle,
@@ -74,11 +73,7 @@ function Users() {
     <Dialog open={open} onOpenChange={setOpen}>
       <div className="line">
         <h1>Usuários</h1>
-        {invite && (
-          <DialogTrigger asChild>
-            <Button>Convidar</Button>
-          </DialogTrigger>
-        )}
+        {invite && <DialogTrigger render={<Button />}>Convidar</DialogTrigger>}
       </div>
       {action.feedback}
       <Card className="panel">
@@ -142,14 +137,12 @@ function Users() {
                         <TableCell className="member-action">
                           {m.userId !== user.id && (
                             <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button
-                                  disabled={action.busy}
-                                  variant="destructive"
-                                  aria-label={`Remover ${m.user.name}`}
-                                >
-                                  Remover
-                                </Button>
+                              <AlertDialogTrigger
+                                disabled={action.busy}
+                                aria-label={`Remover ${m.user.name}`}
+                                render={<Button variant="destructive" />}
+                              >
+                                Remover
                               </AlertDialogTrigger>
                               <AlertDialogContent className="workspace modal">
                                 <AlertDialogTitle>
@@ -160,31 +153,31 @@ function Users() {
                                   empresa.
                                 </AlertDialogDescription>
                                 <div className="line">
-                                  <AlertDialogCancel asChild>
-                                    <Button variant="outline">Cancelar</Button>
-                                  </AlertDialogCancel>
-                                  <AlertDialogAction asChild>
-                                    <Button
-                                      variant="destructive"
-                                      onClick={() => {
-                                        action.run(async () => {
-                                          unwrap(
-                                            await org.removeMember({
-                                              memberIdOrEmail: m.id,
-                                            }),
-                                          );
-                                          if (
-                                            offset &&
-                                            members.data.members.length === 1
-                                          )
-                                            page(offset - 25);
-                                          else await members.refetch();
-                                        });
-                                      }}
-                                    >
-                                      Remover
-                                    </Button>
-                                  </AlertDialogAction>
+                                  <AlertDialogClose
+                                    render={<Button variant="outline" />}
+                                  >
+                                    Cancelar
+                                  </AlertDialogClose>
+                                  <AlertDialogClose
+                                    render={<Button variant="destructive" />}
+                                    onClick={() => {
+                                      action.run(async () => {
+                                        unwrap(
+                                          await org.removeMember({
+                                            memberIdOrEmail: m.id,
+                                          }),
+                                        );
+                                        if (
+                                          offset &&
+                                          members.data.members.length === 1
+                                        )
+                                          page(offset - 25);
+                                        else await members.refetch();
+                                      });
+                                    }}
+                                  >
+                                    Remover
+                                  </AlertDialogClose>
                                 </div>
                               </AlertDialogContent>
                             </AlertDialog>
