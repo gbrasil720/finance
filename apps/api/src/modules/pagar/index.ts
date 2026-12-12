@@ -1,0 +1,431 @@
+import {
+  centroCusto,
+  conta,
+  pessoa,
+} from "@gestor-financeiro/db/schema/cadastros";
+import { configFinanceira, titulo } from "@gestor-financeiro/db/schema/pagar";
+import {
+  contaFinanceira,
+  movimento,
+} from "@gestor-financeiro/db/schema/tesouraria";
+import type { Tx } from "@gestor-financeiro/db/tenant";
+import { ORPCError } from "@orpc/server";
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  type SQL,
+} from "drizzle-orm";
+import { z } from "zod";
+import { can, orgProcedure } from "../../index";
+import { achou, log, referencia } from "../helpers";
+import { contaAtiva } from "../tesouraria";
+
+// Leitura: qualquer membro. Lançar e pagar: lancamento:criar. Editar,
+// cancelar e estornar: lancamento:editar. Aprovar: pagamento:aprovar.
+const lancar = can({ lancamento: ["criar"] });
+const editar = can({ lancamento: ["editar"] });
+const aprovar = can({ pagamento: ["aprovar"] });
+
+const LIMITE = 1_000_000_000_000;
+const valor = z
+  .number()
+  .int("Valor em centavos")
+  .positive("Informe um valor maior que zero")
+  .max(LIMITE, "Valor alto demais");
+const dia = z.iso.date("Data inválida");
+const opcional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(
+    (v) => (v === "" || v === null ? undefined : v),
+    schema.optional(),
+  );
+const ids = z.array(z.uuid()).min(1, "Selecione ao menos uma conta").max(200);
+
+const dados = z.object({
+  descricao: z.string().trim().min(1, "Informe a descrição").max(200),
+  pessoaId: opcional(z.uuid()),
+  valor,
+  vencimento: dia,
+  competencia: opcional(dia),
+  contaId: opcional(z.uuid()),
+  centroCustoId: opcional(z.uuid()),
+  contaFinanceiraId: opcional(z.uuid()),
+  documento: opcional(z.string().trim().max(60)),
+  observacao: opcional(z.string().trim().max(1000)),
+});
+const cadastroInvalido =
+  "Fornecedor, categoria, centro de custo ou conta não encontrado";
+
+/** Today in Brazil, as YYYY-MM-DD. */
+export function hojeBR(agora = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+  }).format(agora);
+}
+
+/** Same day n months later, clamped to the month's last day (31/01 + 1 = 28/02). */
+export function somarMeses(data: string, n: number) {
+  const [y, m, d] = data.split("-").map(Number) as [number, number, number];
+  const ultimo = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, ultimo)))
+    .toISOString()
+    .slice(0, 10);
+}
+
+export type Status =
+  | "cancelada"
+  | "paga"
+  | "aprovacao"
+  | "vencida"
+  | "hoje"
+  | "a_vencer";
+export function statusDe(
+  t: Pick<
+    typeof titulo.$inferSelect,
+    "canceladoEm" | "pagoEm" | "requerAprovacao" | "aprovadoEm" | "vencimento"
+  >,
+  hoje: string,
+): Status {
+  if (t.canceladoEm) return "cancelada";
+  if (t.pagoEm) return "paga";
+  if (t.requerAprovacao && !t.aprovadoEm) return "aprovacao";
+  if (t.vencimento < hoje) return "vencida";
+  return t.vencimento === hoje ? "hoje" : "a_vencer";
+}
+
+async function limiteAprovacao(tx: Tx) {
+  const [c] = await tx.select().from(configFinanceira).limit(1);
+  return c?.limiteAprovacao ?? null;
+}
+
+/** Loads títulos a pagar under RLS and row locks, failing if any is missing. */
+async function travar(tx: Tx, lista: string[]) {
+  const rows = await tx
+    .select()
+    .from(titulo)
+    .where(and(inArray(titulo.id, lista), eq(titulo.natureza, "pagar")))
+    .for("update");
+  if (rows.length !== new Set(lista).size) achou(undefined);
+  return rows;
+}
+
+function exigirAberta(t: typeof titulo.$inferSelect) {
+  if (t.canceladoEm)
+    throw new ORPCError("BAD_REQUEST", {
+      message: `"${t.descricao}" está cancelada`,
+    });
+  if (t.pagoEm)
+    throw new ORPCError("BAD_REQUEST", {
+      message: `"${t.descricao}" já foi paga`,
+    });
+}
+
+const listar = orgProcedure
+  .input(
+    z.object({
+      situacao: z
+        .enum(["abertas", "pagas", "canceladas", "todas"])
+        .default("abertas"),
+      de: opcional(dia),
+      ate: opcional(dia),
+      busca: z.string().max(100).optional(),
+    }),
+  )
+  .handler(async ({ context, input }) => {
+    const where: SQL[] = [eq(titulo.natureza, "pagar")];
+    if (input.situacao === "abertas")
+      where.push(isNull(titulo.pagoEm), isNull(titulo.canceladoEm));
+    if (input.situacao === "pagas") where.push(isNotNull(titulo.pagoEm));
+    if (input.situacao === "canceladas")
+      where.push(isNotNull(titulo.canceladoEm));
+    if (input.de) where.push(gte(titulo.vencimento, input.de));
+    if (input.ate) where.push(lte(titulo.vencimento, input.ate));
+    if (input.busca?.trim()) {
+      const termo = `%${input.busca.trim().replace(/[%_\\]/g, "\\$&")}%`;
+      where.push(
+        or(
+          ilike(titulo.descricao, termo),
+          ilike(pessoa.nome, termo),
+          ilike(titulo.documento, termo),
+        ) as SQL,
+      );
+    }
+    const hoje = hojeBR();
+    // ponytail: fixed cap; paginate when a company passes 1.000 open títulos.
+    const rows = await context.tx
+      .select({
+        titulo,
+        fornecedor: pessoa.nome,
+        categoria: conta.nome,
+        categoriaCodigo: conta.codigo,
+        centroCusto: centroCusto.nome,
+        contaFinanceira: contaFinanceira.nome,
+      })
+      .from(titulo)
+      .leftJoin(pessoa, eq(pessoa.id, titulo.pessoaId))
+      .leftJoin(conta, eq(conta.id, titulo.contaId))
+      .leftJoin(centroCusto, eq(centroCusto.id, titulo.centroCustoId))
+      .leftJoin(
+        contaFinanceira,
+        eq(contaFinanceira.id, titulo.contaFinanceiraId),
+      )
+      .where(and(...where))
+      .orderBy(asc(titulo.vencimento), asc(titulo.createdAt))
+      .limit(1000);
+    return rows.map(({ titulo: t, ...nomes }) => ({
+      ...t,
+      ...nomes,
+      status: statusDe(t, hoje),
+    }));
+  });
+
+const criar = lancar
+  .input(
+    dados.extend({
+      repetir: z
+        .object({
+          modo: z.enum(["parcelado", "recorrente"]),
+          vezes: z
+            .number()
+            .int()
+            .min(2, "Mínimo de 2 vezes")
+            .max(120, "Máximo de 120 vezes"),
+        })
+        .optional(),
+    }),
+  )
+  .handler(async ({ context, input: { repetir, ...base } }) => {
+    const limite = await limiteAprovacao(context.tx);
+    // Approval looks at the whole purchase, not each installment.
+    const requerAprovacao = limite !== null && base.valor >= limite;
+    const vezes = repetir?.vezes ?? 1;
+    const parcelado = repetir?.modo === "parcelado";
+    const grupoId = vezes > 1 ? crypto.randomUUID() : null;
+    // Installments split the total; the first one takes the remainder.
+    const parte = parcelado ? Math.floor(base.valor / vezes) : base.valor;
+    const linhas = Array.from({ length: vezes }, (_, i) => ({
+      ...base,
+      organizationId: context.organizationId,
+      natureza: "pagar" as const,
+      valor: parcelado && i === 0 ? base.valor - parte * (vezes - 1) : parte,
+      vencimento: somarMeses(base.vencimento, i),
+      competencia:
+        base.competencia && !parcelado
+          ? somarMeses(base.competencia, i)
+          : base.competencia,
+      grupoId,
+      parcela: i + 1,
+      parcelas: vezes,
+      requerAprovacao,
+      userId: context.session.user.id,
+    }));
+    if (parcelado && parte < 1) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Valor pequeno demais para tantas parcelas",
+      });
+    }
+    const criados = await referencia(
+      context.tx.insert(titulo).values(linhas).returning(),
+      cadastroInvalido,
+    );
+    await log(context, "criar", "titulo", criados[0]?.id ?? "", {
+      descricao: base.descricao,
+      valor: base.valor,
+      vezes,
+      modo: repetir?.modo,
+    });
+    return criados;
+  });
+
+const atualizar = editar
+  .input(z.object({ id: z.uuid(), dados }))
+  .handler(async ({ context, input }) => {
+    const [atual] = await travar(context.tx, [input.id]);
+    const t = achou(atual);
+    exigirAberta(t);
+    const limite = await limiteAprovacao(context.tx);
+    const mudouValor = input.dados.valor !== t.valor;
+    const d = input.dados;
+    const [row] = await referencia(
+      context.tx
+        .update(titulo)
+        .set({
+          ...d,
+          // A full edit clears optional fields left empty.
+          pessoaId: d.pessoaId ?? null,
+          competencia: d.competencia ?? null,
+          contaId: d.contaId ?? null,
+          centroCustoId: d.centroCustoId ?? null,
+          contaFinanceiraId: d.contaFinanceiraId ?? null,
+          documento: d.documento ?? null,
+          observacao: d.observacao ?? null,
+          // A new amount needs a new approval.
+          ...(mudouValor && {
+            requerAprovacao: limite !== null && d.valor >= limite,
+            aprovadoEm: null,
+            aprovadoPor: null,
+          }),
+        })
+        .where(eq(titulo.id, t.id))
+        .returning(),
+      cadastroInvalido,
+    );
+    await log(context, "atualizar", "titulo", t.id, input.dados);
+    return achou(row);
+  });
+
+const aprovarTitulos = aprovar
+  .input(z.object({ ids }))
+  .handler(async ({ context, input }) => {
+    const rows = await travar(context.tx, input.ids);
+    for (const t of rows) {
+      exigirAberta(t);
+      if (!t.requerAprovacao || t.aprovadoEm) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `"${t.descricao}" não aguarda aprovação`,
+        });
+      }
+    }
+    await context.tx
+      .update(titulo)
+      .set({ aprovadoEm: new Date(), aprovadoPor: context.session.user.id })
+      .where(inArray(titulo.id, input.ids));
+    await log(context, "aprovar", "titulo", input.ids[0] ?? "", {
+      ids: input.ids,
+    });
+    return { aprovadas: rows.length };
+  });
+
+/** Batch payment: each título becomes a saída in the chosen account. */
+const pagar = lancar
+  .input(z.object({ ids, contaFinanceiraId: z.uuid(), data: dia }))
+  .handler(async ({ context, input }) => {
+    const contaPg = await contaAtiva(
+      context.tx,
+      input.contaFinanceiraId,
+      input.data,
+    );
+    const rows = await travar(context.tx, input.ids);
+    for (const t of rows) {
+      exigirAberta(t);
+      if (t.requerAprovacao && !t.aprovadoEm) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `"${t.descricao}" aguarda aprovação`,
+        });
+      }
+    }
+    let total = 0;
+    for (const t of rows) {
+      const parcela = t.parcelas > 1 ? ` (${t.parcela}/${t.parcelas})` : "";
+      const [m] = await context.tx
+        .insert(movimento)
+        .values({
+          organizationId: context.organizationId,
+          contaId: contaPg.id,
+          data: input.data,
+          valor: -t.valor,
+          descricao: `Pagamento: ${t.descricao}${parcela}`.slice(0, 200),
+          userId: context.session.user.id,
+        })
+        .returning({ id: movimento.id });
+      await context.tx
+        .update(titulo)
+        .set({
+          pagoEm: input.data,
+          movimentoId: m?.id,
+          contaFinanceiraId: contaPg.id,
+        })
+        .where(eq(titulo.id, t.id));
+      total += t.valor;
+    }
+    await log(context, "pagar", "titulo", input.ids[0] ?? "", {
+      ids: input.ids,
+      conta: contaPg.nome,
+      data: input.data,
+      total,
+    });
+    return { pagas: rows.length, total };
+  });
+
+/** Undoes a payment: the título reopens and its movement is removed. */
+const estornar = editar
+  .input(z.object({ id: z.uuid() }))
+  .handler(async ({ context, input }) => {
+    const [atual] = await travar(context.tx, [input.id]);
+    const t = achou(atual);
+    if (!t.pagoEm || !t.movimentoId) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `"${t.descricao}" não está paga`,
+      });
+    }
+    await context.tx
+      .update(titulo)
+      .set({ pagoEm: null, movimentoId: null })
+      .where(eq(titulo.id, t.id));
+    await context.tx.delete(movimento).where(eq(movimento.id, t.movimentoId));
+    await log(context, "estornar", "titulo", t.id, {
+      pagoEm: t.pagoEm,
+      valor: t.valor,
+    });
+    return { ok: true };
+  });
+
+const cancelar = editar
+  .input(z.object({ id: z.uuid() }))
+  .handler(async ({ context, input }) => {
+    const [atual] = await travar(context.tx, [input.id]);
+    const t = achou(atual);
+    exigirAberta(t);
+    await context.tx
+      .update(titulo)
+      .set({ canceladoEm: new Date() })
+      .where(eq(titulo.id, t.id));
+    await log(context, "cancelar", "titulo", t.id, {
+      descricao: t.descricao,
+      valor: t.valor,
+    });
+    return { ok: true };
+  });
+
+const config = {
+  obter: orgProcedure.handler(async ({ context }) => ({
+    limiteAprovacao: await limiteAprovacao(context.tx),
+  })),
+  definir: can({ organization: ["update"] })
+    .input(z.object({ limiteAprovacao: valor.nullable() }))
+    .handler(async ({ context, input }) => {
+      await context.tx
+        .insert(configFinanceira)
+        .values({ organizationId: context.organizationId, ...input })
+        .onConflictDoUpdate({
+          target: configFinanceira.organizationId,
+          set: input,
+        });
+      await log(
+        context,
+        "definir-limite",
+        "config",
+        context.organizationId,
+        input,
+      );
+      return input;
+    }),
+};
+
+export const pagarModule = {
+  listar,
+  criar,
+  atualizar,
+  aprovar: aprovarTitulos,
+  pagar,
+  estornar,
+  cancelar,
+  config,
+};
