@@ -18,7 +18,7 @@ function Security() {
   return (
     <>
       <h1>Segurança</h1>
-      <section className="panel narrow">
+      <section className="panel settings">
         <h2>Verificação em duas etapas</h2>
         {setup ? (
           verified ? (

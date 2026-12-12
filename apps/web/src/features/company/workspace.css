@@ -146,7 +146,8 @@
   gap: 20px;
   min-width: 0;
 }
-.workspace .narrow {
+.workspace .settings > :is(fieldset, form, p, button, .codes) {
+  width: 100%;
   max-width: 620px;
 }
 .workspace .empty {

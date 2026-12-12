@@ -58,7 +58,7 @@ export function Company({ create = false }: { create?: boolean }) {
     <>
       <h1>{create ? "Nova empresa" : "Dados da empresa"}</h1>
       <form
-        className="panel narrow"
+        className="panel settings"
         onSubmit={(e) => {
           e.preventDefault();
           if (!valid || !edit) return;
