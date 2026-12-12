@@ -24,6 +24,7 @@ import {
   Money,
   api as treasury,
 } from "../tesouraria/shared";
+import { reminders } from "./reminders";
 import {
   type Bill,
   billConfig,
@@ -59,6 +60,17 @@ export function Menu({
   if (pending && rights.approve) actions.push("Aprovar");
   if (open && rights.edit) actions.push("Cancelar");
   if (row.status === "paga" && rights.edit) actions.push("Estornar");
+  const links =
+    rights.write && rights.natureza === "receber" && row.status === "vencida"
+      ? reminders({
+          company: rights.companyName,
+          email: row.pessoaEmail,
+          telefone: row.pessoaTelefone,
+          descricao: row.descricao,
+          valor: row.valor,
+          vencimento: row.vencimento,
+        })
+      : [];
   if (!actions.length) return null;
   return (
     <DropdownMenu>
@@ -79,6 +91,11 @@ export function Menu({
             onClick={() => start({ kind, rows: [row] })}
           >
             {kind}
+          </DropdownMenuItem>
+        ))}
+        {links.map(({ label, ...link }) => (
+          <DropdownMenuItem key={label} render={<a {...link}>{label}</a>}>
+            {label}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
