@@ -34,7 +34,7 @@
 #workspace-menu {
   flex: 1;
 }
-.workspace aside button.menu-toggle {
+.workspace .sidebar-header button.menu-toggle {
   display: none;
   width: auto;
   gap: 6px;
@@ -209,6 +209,12 @@
   justify-content: space-between;
   gap: 10px;
 }
+.workspace time {
+  font-variant-numeric: tabular-nums;
+}
+.workspace .line:has(time) > div {
+  flex: 1 1 260px;
+}
 .workspace .line + .line {
   border-top: 1px solid var(--rule);
   padding-top: 16px;
@@ -233,13 +239,13 @@
   text-align: right;
   padding-right: 0;
 }
-.workspace .member-action button {
+.workspace td.member-action button {
   color: #962f18;
   background: #fff7f4;
   border-color: #e5b9ae;
   padding-inline: 14px;
 }
-.workspace .member-action button:hover {
+.workspace td.member-action button:hover {
   background: #ffe6de;
 }
 .workspace td select {
@@ -300,7 +306,7 @@
   .workspace .member-action:empty {
     display: none;
   }
-  .workspace .member-action button {
+  .workspace td.member-action button {
     padding-inline: 10px;
   }
 }
@@ -336,6 +342,66 @@
 .workspace.center section {
   width: min(100%, 440px);
 }
+.workspace.center .panel {
+  box-shadow: 0 12px 36px #503b2210;
+  gap: 16px;
+  padding: clamp(22px, 4vw, 36px);
+}
+.workspace.center .panel a,
+.workspace .switch-mode strong {
+  color: #973509;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.workspace .switch-mode {
+  font-weight: 400;
+  padding-inline: 0;
+}
+.workspace .switch-mode:hover,
+.workspace button.bg-background:hover {
+  background: #f7f6f1;
+}
+.workspace .panel :is(input, select):disabled {
+  background: #f6f5f1;
+  opacity: 1;
+}
+.workspace input::placeholder {
+  color: #73736b;
+}
+.workspace .hint {
+  font-weight: 400;
+  font-size: 13px;
+  color: #67685f;
+}
+.workspace .panel .intro {
+  margin-top: -12px;
+  text-wrap: pretty;
+}
+.workspace .password-field {
+  display: block;
+  position: relative;
+  margin-top: 7px;
+}
+.workspace .password-field input {
+  padding-right: 48px;
+}
+.workspace .password-field .reveal-password {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: #67685f;
+  border-radius: 8px;
+}
+.workspace input[inputmode="numeric"][name="code"] {
+  font-size: 20px;
+  letter-spacing: 0.25em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .workspace.center .gf-brand {
   justify-content: center;
 }
@@ -355,9 +421,17 @@
   flex: 1;
   background: var(--rule);
 }
+.workspace .panel > svg[role="img"] {
+  align-self: center;
+  max-width: 100%;
+  height: auto;
+}
 .workspace .codes {
+  border-radius: 10px;
+  text-align: center;
+  font-size: 14px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   gap: 10px;
   background: #faf9f5;
   padding: 16px;
@@ -384,7 +458,7 @@
     margin: 0;
     font-size: 17px;
   }
-  .workspace aside button.menu-toggle {
+  .workspace .sidebar-header button.menu-toggle {
     display: flex;
     padding-inline: 8px;
   }

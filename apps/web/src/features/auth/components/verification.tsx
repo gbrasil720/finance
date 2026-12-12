@@ -25,6 +25,7 @@ export function Verification({ onVerified }: { onVerified?: () => void }) {
         <Input
           key={String(backup)}
           name="code"
+          maxLength={backup ? undefined : 6}
           autoComplete="one-time-code"
           required
           inputMode={backup ? "text" : "numeric"}
@@ -33,10 +34,15 @@ export function Verification({ onVerified }: { onVerified?: () => void }) {
       </label>
       {action.feedback}
       <Button type="submit" disabled={action.busy}>
-        Confirmar código
+        {action.busy ? "Verificando…" : "Confirmar código"}
       </Button>
       {!onVerified && (
-        <Button type="button" variant="ghost" onClick={() => set(!backup)}>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={action.busy}
+          onClick={() => set(!backup)}
+        >
           {backup ? "Usar aplicativo" : "Usar código de recuperação"}
         </Button>
       )}

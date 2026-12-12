@@ -39,7 +39,11 @@ function Invite() {
         Você recebeu um convite de {invite.inviterEmail} para participar como{" "}
         {profiles[invite.role as RoleName]?.[0] ?? invite.role}.
       </p>
-      <p>{invite.email}</p>
+      <p>
+        Conta convidada
+        <br />
+        <strong>{invite.email}</strong>
+      </p>
       {action.feedback}
       <Button
         disabled={action.busy}

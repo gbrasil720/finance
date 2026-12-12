@@ -39,7 +39,13 @@ function Security() {
           ) : (
             <>
               <p>Escaneie o QR Code com seu aplicativo autenticador.</p>
-              <QRCodeSVG value={setup.totpURI} size={188} marginSize={4} />
+              <QRCodeSVG
+                role="img"
+                title="QR Code para configurar o aplicativo autenticador"
+                value={setup.totpURI}
+                size={188}
+                marginSize={4}
+              />
               <Verification onVerified={() => finish(true)} />
             </>
           )

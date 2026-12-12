@@ -1,6 +1,7 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { createFileRoute } from "@tanstack/react-router";
+import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { authClient } from "@/features/auth/lib/auth-client";
 import {
@@ -12,6 +13,7 @@ import {
 export const Route = createFileRoute("/login")({ component: Login });
 function Login() {
   const [signup, toggle] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [sentTo, setSentTo] = useState("");
   const action = useAction();
   const callbackURL = location.origin + destination();
@@ -26,6 +28,11 @@ function Login() {
     );
   return (
     <Center title={signup ? "Criar conta" : "Entrar na sua conta"}>
+      <p className="intro">
+        {signup
+          ? "Use seu e-mail de trabalho para cadastrar sua empresa ou aceitar um convite."
+          : "Acesse o financeiro da sua empresa."}
+      </p>
       <Button
         variant="outline"
         disabled={action.busy}
@@ -92,32 +99,54 @@ function Login() {
         )}
         <label>
           E-mail
-          <Input name="email" type="email" required autoComplete="email" />
-        </label>
-        <label>
-          Senha
           <Input
-            name="password"
-            autoComplete={signup ? "new-password" : "current-password"}
-            type="password"
+            placeholder="nome@empresa.com.br"
+            name="email"
+            type="email"
             required
-            minLength={8}
-            placeholder={signup ? "Pelo menos 8 caracteres" : ""}
+            autoComplete="email"
           />
         </label>
+        <div>
+          <label htmlFor="password">Senha</label>
+          <span className="password-field">
+            <Input
+              id="password"
+              name="password"
+              autoComplete={signup ? "new-password" : "current-password"}
+              type={visible ? "text" : "password"}
+              required
+              minLength={8}
+              placeholder={signup ? "Pelo menos 8 caracteres" : ""}
+            />
+            <button
+              className="reveal-password"
+              type="button"
+              aria-label={visible ? "Ocultar senha" : "Mostrar senha"}
+              onClick={() => setVisible(!visible)}
+            >
+              {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </span>
+        </div>
         {action.feedback}
         <Button type="submit" disabled={action.busy}>
-          {signup ? "Criar conta" : "Entrar"}
+          {action.busy ? "Aguarde…" : signup ? "Criar conta" : "Entrar"}
         </Button>
       </form>
       <Button
         variant="ghost"
+        className="switch-mode"
         disabled={action.busy}
-        onClick={() => toggle(!signup)}
+        onClick={() => {
+          setVisible(false);
+          toggle(!signup);
+        }}
       >
-        {signup
-          ? "Já tenho conta. Entrar"
-          : "Ainda não tenho conta. Criar conta"}
+        <span>
+          {signup ? "Já tenho conta. " : "Ainda não tenho conta. "}
+          <strong>{signup ? "Entrar" : "Criar conta"}</strong>
+        </span>
       </Button>
     </Center>
   );

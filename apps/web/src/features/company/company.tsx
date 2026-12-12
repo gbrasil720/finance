@@ -76,6 +76,12 @@ export function Company({ create = false }: { create?: boolean }) {
           }, "Não foi possível salvar. Confira o CNPJ e os dados da empresa.");
         }}
       >
+        {create && (
+          <p>
+            Informe o CNPJ para buscar os dados da empresa. Confira as
+            informações antes de salvar.
+          </p>
+        )}
         {!edit && <p>Somente administradores podem alterar estes dados.</p>}
         <fieldset disabled={!edit || action.busy}>
           <label>
@@ -83,6 +89,7 @@ export function Company({ create = false }: { create?: boolean }) {
             <Input
               required
               inputMode="numeric"
+              aria-invalid={cnpj.length === 14 && !valid}
               placeholder="00.000.000/0000-00"
               value={mask(cnpj)}
               onChange={(e) => {
@@ -102,6 +109,7 @@ export function Company({ create = false }: { create?: boolean }) {
             Nome da empresa
             <Input
               required
+              placeholder="Ex.: Alfa Comércio"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -116,6 +124,10 @@ export function Company({ create = false }: { create?: boolean }) {
                 value={slug ?? slugify(name)}
                 onChange={(e) => setSlug(e.target.value)}
               />
+              <span className="hint">
+                Gerado a partir do nome. Use letras minúsculas, números e
+                hífens.
+              </span>
             </label>
           )}
           <label>
@@ -135,7 +147,11 @@ export function Company({ create = false }: { create?: boolean }) {
           {action.feedback}
           {edit && (
             <Button type="submit" disabled={!valid || !name.trim()}>
-              {create ? "Criar empresa" : "Salvar alterações"}
+              {action.busy
+                ? "Salvando…"
+                : create
+                  ? "Criar empresa"
+                  : "Salvar alterações"}
             </Button>
           )}
         </fieldset>
