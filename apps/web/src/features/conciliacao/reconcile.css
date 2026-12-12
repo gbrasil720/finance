@@ -3,8 +3,7 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.rec-summary,
-.rec-board {
+.rec-summary {
   display: grid;
   gap: 14px;
   margin: 24px 0 10px;
@@ -19,12 +18,10 @@
   gap: 4px;
   font-size: clamp(18px, 2vw, 24px);
 }
-.workspace .rec-summary .panel:first-child,
-.workspace .reconcile [data-selected="true"] {
+.workspace .rec-summary .panel:first-child {
   background: #faf2e7;
   border-color: #ecdac5;
 }
-.rec-board h2,
 .rec-actions,
 .rec-entry {
   display: flex;
@@ -41,40 +38,130 @@
 .rec-entry > span {
   font-weight: 600;
 }
-.rec-board h2 svg {
-  width: 19px;
-}
-.workspace .rec-board .panel[data-slot] {
-  margin-top: 12px;
-}
-.rec-suggestion {
-  background: var(--sidebar);
-  border-radius: 12px;
-  padding: 12px;
-}
-.rec-suggestion .rec-actions {
-  margin-top: 10px;
-}
-.rec-actions [role="combobox"] {
-  flex: 1 1 130px;
-  min-width: 0;
-  max-width: 100%;
-}
-.reconcile [data-muted="true"] {
-  opacity: 0.55;
-}
 @container (min-width: 740px) {
   .rec-summary {
     grid-template-columns: repeat(3, 1fr) 1.6fr;
   }
-  .rec-board {
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: 22px;
-  }
 }
-@container (max-width: 739px) {
-  .rec-board {
+.rec-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  font-size: 14px;
+  color: #67685f;
+}
+.rec-steps li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 30px;
+  flex: 1 1 200px;
+}
+.rec-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -1px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 12%, white);
+}
+.rec-steps strong {
+  color: var(--ink);
+}
+.rec-group {
+  margin-top: 28px;
+}
+.rec-group > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rec-group > header > div:first-child {
+  flex: 1 1 280px;
+}
+.rec-group h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rec-group h2 svg {
+  width: 19px;
+}
+.rec-group > header p {
+  margin-top: 4px;
+}
+.workspace .rec-group .panel[data-slot] {
+  margin-top: 12px;
+}
+.workspace .reconcile .rec-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 16px;
+}
+.reconcile .rec-pair > div:not(footer) {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sidebar);
+}
+.reconcile .rec-pair > svg {
+  width: 18px;
+  color: #9a988d;
+}
+.rec-pair > footer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rec-pair > footer p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.reconcile .rec-pair > footer p svg {
+  width: 16px;
+  color: #2f7d4f;
+}
+.rec-pair small {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 11px;
+}
+.rec-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+.rec-option > .rec-entry {
+  flex: 1 1 220px;
+}
+@container (max-width: 560px) {
+  .workspace .reconcile .rec-pair {
     grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
+  }
+  .reconcile .rec-pair > svg {
+    transform: rotate(90deg);
+    justify-self: center;
   }
 }

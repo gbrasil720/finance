@@ -3,9 +3,16 @@ import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { Label } from "@gestor-financeiro/ui/components/label";
-import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, CircleCheck, Landmark, Link2 } from "lucide-react";
+import {
+  ArrowLeftRight,
+  BookOpen,
+  Check,
+  CircleCheck,
+  Landmark,
+  Link2,
+  Plus,
+} from "lucide-react";
 import { useState } from "react";
 import { Retry, useAction } from "../company/common";
 import { Footer, Modal } from "../company/modal";
@@ -37,7 +44,7 @@ export function Overview(props: Context) {
     <section className="reconcile">
       <div className="rec-summary">
         {Object.entries({
-          Pendentes: linhas.length,
+          "Para revisar": linhas.length,
           Conciliadas: conciliadas,
           Ignoradas: ignoradas,
         }).map(([label, count]) => (
@@ -54,10 +61,26 @@ export function Overview(props: Context) {
         </Card>
       </div>
       <p>
-        Diferença = total pendente no banco menos movimentos sem par no período.
+        Diferença = o que falta no banco menos o que falta no sistema. Quando
+        tudo estiver conciliado, ela fica zerada.
         {linhas.length === 2000 &&
           " Exibindo e somando apenas as primeiras 2.000 pendências."}
       </p>
+      {imported && !history && (
+        <ol className="rec-steps">
+          <li>
+            <strong>Confirme</strong> os pares que encontramos com o mesmo
+            valor.
+          </li>
+          <li>
+            <strong>Resolva</strong> o que está só no banco: crie no sistema,
+            vincule ou ignore.
+          </li>
+          <li>
+            <strong>Confira</strong> o que está só no sistema.
+          </li>
+        </ol>
+      )}
       <div
         className="rec-actions mt-6"
         role="group"
@@ -106,22 +129,27 @@ export function Overview(props: Context) {
     </section>
   );
 }
+const days = (a: string, b: string) =>
+  Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+function reason(line: Line, match: { data: string }) {
+  const d = days(line.data, match.data);
+  return `Mesmo valor · ${d ? `${d} ${d === 1 ? "dia" : "dias"} de diferença` : "mesma data"}`;
+}
 function Board(props: Context & { data: Pending }) {
   const {
     write,
     data: { linhas, movimentos },
   } = props;
-  const [id, select] = useState<string>();
+  const [link, setLink] = useState<Line>();
   const [launch, setLaunch] = useState<Line>();
-  const selected = linhas.find((l) => l.id === id);
   const action = useAction();
   const sync = useSync(props);
   function apply(fn: () => Promise<unknown>, balance = false) {
     return action.run(async () => {
       await fn();
-      select(undefined);
       await sync(balance);
       setLaunch(undefined);
+      setLink(undefined);
     });
   }
   function match(line: Line, movimentoId: string) {
@@ -129,122 +157,159 @@ function Board(props: Context & { data: Pending }) {
       api.conciliar({ pares: [{ linhaId: line.id, movimentoId }] }),
     );
   }
-  const ordered = selected
-    ? [...movimentos].sort(
-        (a, b) =>
-          Number(b.valor === selected.valor) -
-          Number(a.valor === selected.valor),
-      )
-    : movimentos;
+  const found = linhas.filter((l) => l.sugestoes.length);
+  const bankOnly = linhas.filter((l) => !l.sugestoes.length);
+  const suggested = new Set(
+    linhas.flatMap((l) => l.sugestoes.map((s) => s.id)),
+  );
+  const systemOnly = movimentos.filter((m) => !suggested.has(m.id));
+  const options = link
+    ? movimentos
+        .filter((m) => m.valor === link.valor)
+        .sort((a, b) => days(a.data, link.data) - days(b.data, link.data))
+    : [];
   return (
     <>
-      {!launch && action.feedback}
-      {write && !selected && (
-        <Bulk {...props} lines={linhas} disabled={action.busy} />
+      {!launch && !link && action.feedback}
+      {!!found.length && (
+        <section className="rec-group">
+          <header>
+            <div>
+              <h2>
+                <Link2 />
+                Encontramos no sistema <Badge>{found.length}</Badge>
+              </h2>
+              <p>
+                Mesmo valor no banco e no sistema. Confira e confirme para
+                conciliar.
+              </p>
+            </div>
+            {write && <Bulk {...props} lines={found} disabled={action.busy} />}
+          </header>
+          {found.map((line) => (
+            <Pair
+              key={line.id}
+              line={line}
+              write={write}
+              busy={action.busy}
+              match={match}
+              other={() => setLink(line)}
+            />
+          ))}
+        </section>
       )}
-      <div className="rec-board">
-        <section>
-          <h2>
-            <Landmark />
-            Extrato do banco <Badge variant="secondary">{linhas.length}</Badge>
-          </h2>
-          {!linhas.length && (
-            <p className="mt-3" role="status">
-              Todas as linhas do banco foram tratadas. Confira os movimentos do
-              sistema que não aparecem no extrato.
-            </p>
-          )}
-          {(selected ? [selected] : linhas).map((line) => (
-            <Card key={line.id} className="panel" data-selected={!!selected}>
+      {!!bankOnly.length && (
+        <section className="rec-group">
+          <header>
+            <div>
+              <h2>
+                <Landmark />
+                Só no banco <Badge variant="secondary">{bankOnly.length}</Badge>
+              </h2>
+              <p>
+                Não encontramos estes lançamentos no sistema. Crie o lançamento,
+                vincule a um movimento existente ou ignore.
+              </p>
+            </div>
+          </header>
+          {bankOnly.map((line) => (
+            <Card key={line.id} className="panel">
               <Entry row={line} />
-              {selected ? (
-                <Button
-                  variant="outline"
-                  disabled={action.busy}
-                  onClick={() => select(undefined)}
-                >
-                  Cancelar seleção
-                </Button>
-              ) : (
-                <>
-                  <Suggestion
-                    line={line}
-                    write={write}
-                    busy={action.busy}
-                    match={match}
-                  />
-                  {write && (
-                    <div className="rec-actions">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={action.busy}
-                        onClick={() => select(line.id)}
-                      >
-                        <Link2 />
-                        Escolher par
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={action.busy}
-                        onClick={() => setLaunch(line)}
-                      >
-                        Lançar no sistema
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={action.busy}
-                        onClick={() =>
-                          apply(() => api.ignorar({ linhaId: line.id }))
-                        }
-                      >
-                        Ignorar
-                      </Button>
-                    </div>
-                  )}
-                </>
+              {write && (
+                <div className="rec-actions">
+                  <Button
+                    size="sm"
+                    disabled={action.busy}
+                    onClick={() => setLaunch(line)}
+                  >
+                    <Plus />
+                    Criar no sistema
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={action.busy}
+                    onClick={() => setLink(line)}
+                  >
+                    <Link2 />
+                    Vincular manualmente
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={action.busy}
+                    onClick={() =>
+                      apply(() => api.ignorar({ linhaId: line.id }))
+                    }
+                  >
+                    Ignorar
+                  </Button>
+                </div>
               )}
             </Card>
           ))}
         </section>
-        <section>
-          <h2>
-            <BookOpen />
-            No sistema <Badge variant="secondary">{movimentos.length}</Badge>
-          </h2>
-          <p className="mt-3" role="status">
-            {!ordered.length
-              ? "Nenhum movimento sem par no período."
-              : selected
-                ? ordered[0]?.valor === selected.valor
-                  ? "Escolha um movimento com o mesmo valor e sinal. Os demais estão desativados."
-                  : "Nenhum movimento tem o mesmo valor e sinal da linha selecionada."
-                : "Movimentos sem par no período."}
-          </p>
-          {ordered.map((row) => (
-            <Card
-              key={row.id}
-              className="panel"
-              data-muted={!!selected && selected.valor !== row.valor}
-            >
+      )}
+      {!linhas.length && (
+        <p className="mt-6" role="status">
+          Todas as linhas do banco foram tratadas.
+        </p>
+      )}
+      {!!systemOnly.length && (
+        <section className="rec-group">
+          <header>
+            <div>
+              <h2>
+                <BookOpen />
+                Só no sistema{" "}
+                <Badge variant="secondary">{systemOnly.length}</Badge>
+              </h2>
+              <p>
+                Lançados no sistema neste período, mas fora do extrato. Confira
+                se o banco ainda vai processar ou se foram lançados na conta
+                errada.
+              </p>
+            </div>
+          </header>
+          {systemOnly.map((row) => (
+            <Card key={row.id} className="panel">
               <Entry row={row} />
-              {write && selected && (
-                <Button
-                  disabled={action.busy || selected.valor !== row.valor}
-                  onClick={() => match(selected, row.id)}
-                >
-                  Conciliar com esta linha
-                </Button>
-              )}
             </Card>
           ))}
         </section>
-      </div>
+      )}
+      {write && link && (
+        <Modal
+          title="Vincular manualmente"
+          busy={action.busy}
+          close={() => setLink(undefined)}
+        >
+          <div className="grid gap-4">
+            <Entry row={link} />
+            <p>
+              {options.length
+                ? "Escolha o movimento do sistema que corresponde a esta linha. Só aparecem movimentos com o mesmo valor."
+                : "Nenhum movimento do sistema tem este valor. Use “Criar no sistema”."}
+            </p>
+            {options.map((row) => (
+              <div key={row.id} className="rec-option">
+                <Entry row={row} />
+                <Button
+                  size="sm"
+                  disabled={action.busy}
+                  onClick={() => match(link, row.id)}
+                >
+                  Vincular
+                </Button>
+              </div>
+            ))}
+            {action.feedback}
+          </div>
+        </Modal>
+      )}
       {write && launch && (
         <Modal
-          title="Lançar no sistema"
+          title="Criar no sistema"
           busy={action.busy}
           close={() => setLaunch(undefined)}
         >
@@ -266,8 +331,8 @@ function Board(props: Context & { data: Pending }) {
           >
             <Entry row={launch} />
             <p>
-              O lançamento atualizará o saldo da conta e ficará conciliado com
-              esta linha.
+              Cria um movimento na conta com este valor e data, já conciliado
+              com a linha do banco.
             </p>
             <Label>
               Descrição
@@ -279,58 +344,60 @@ function Board(props: Context & { data: Pending }) {
               />
             </Label>
             {action.feedback}
-            <Footer busy={action.busy} label="Lançar e conciliar" />
+            <Footer busy={action.busy} label="Criar e conciliar" />
           </form>
         </Modal>
       )}
     </>
   );
 }
-function Suggestion({
+function Pair({
   line,
   write,
   busy,
   match,
+  other,
 }: {
   line: Line;
   write: boolean;
   busy: boolean;
   match: (line: Line, id: string) => void;
+  other: () => void;
 }) {
-  const [id, set] = useState<string>();
-  const best = line.sugestoes.find((s) => s.id === id) ?? line.sugestoes[0];
-  if (!best) return <p>Sem sugestão de par</p>;
+  const best = line.sugestoes[0];
+  if (!best) return null;
   return (
-    <div className="rec-suggestion">
-      <p>
-        Sugestão: {best.descricao} ·{" "}
-        {best.data.slice(5).split("-").reverse().join("/")} ·{" "}
-        <Money flow value={best.valor} />
-      </p>
-      {write && (
-        <div className="rec-actions">
-          {line.sugestoes.length > 1 && (
-            <Select
-              aria-label="Outras sugestões"
-              value={best.id}
-              onValueChange={set}
+    <Card className="panel rec-pair">
+      <div>
+        <small>Banco</small>
+        <Entry row={line} />
+      </div>
+      <ArrowLeftRight aria-hidden />
+      <div>
+        <small>Sistema</small>
+        <Entry row={best} />
+      </div>
+      <footer>
+        <p>
+          <CircleCheck />
+          {reason(line, best)}
+        </p>
+        {write && (
+          <div className="rec-actions">
+            <Button size="sm" variant="ghost" disabled={busy} onClick={other}>
+              {line.sugestoes.length > 1 ? "Escolher outro" : "Não é este"}
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => match(line, best.id)}
             >
-              {line.sugestoes.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.data.split("-").reverse().join("/")} · {s.descricao}
-                </SelectItem>
-              ))}
-            </Select>
-          )}
-          <Button
-            size="sm"
-            disabled={busy}
-            onClick={() => match(line, best.id)}
-          >
-            Conciliar
-          </Button>
-        </div>
-      )}
-    </div>
+              <Check />
+              Confirmar
+            </Button>
+          </div>
+        )}
+      </footer>
+    </Card>
   );
 }

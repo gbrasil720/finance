@@ -1,4 +1,5 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
+import { CheckCheck } from "lucide-react";
 import { useState } from "react";
 import { useAction } from "../company/common";
 import { Modal } from "../company/modal";
@@ -11,29 +12,25 @@ export function Bulk(props: Context & { lines: Line[]; disabled: boolean }) {
   const { pairs, conflicts } = plan(props.lines);
   if (!pairs.length) return null;
   return (
-    <div className="line mt-5">
-      <Button
-        variant="outline"
-        className="h-auto max-w-full whitespace-normal"
-        disabled={props.disabled}
-        onClick={() => set(true)}
-      >
-        Conciliar todas as sugestões
+    <div>
+      <Button disabled={props.disabled} onClick={() => set(true)}>
+        <CheckCheck />
+        Confirmar todos ({pairs.length})
       </Button>
       {open && (
         <Modal
-          title="Confirmar sugestões"
+          title="Confirmar todos"
           busy={action.busy}
           close={() => set(false)}
         >
           <p>
-            Serão conciliadas <strong>{pairs.length}</strong> linhas usando a
-            primeira sugestão de cada uma.
+            Vamos conciliar <strong>{pairs.length}</strong> linhas do banco com
+            os movimentos encontrados no sistema.
           </p>
           {!!conflicts && (
             <p>
-              Linhas em conflito que continuarão pendentes: {conflicts}. Para
-              cada movimento repetido, vale a sugestão com maior pontuação.
+              {conflicts} linhas apontam para um movimento já usado por outra e
+              ficarão para você decidir.
             </p>
           )}
           {action.feedback}
@@ -59,7 +56,7 @@ export function Bulk(props: Context & { lines: Line[]; disabled: boolean }) {
                 }, "Não foi possível concluir todas as conciliações. Confira as pendências atualizadas.")
               }
             >
-              Conciliar {pairs.length}
+              Confirmar {pairs.length}
             </Button>
           </div>
         </Modal>
