@@ -1,5 +1,7 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
+import { Card } from "@gestor-financeiro/ui/components/card";
 import { Input } from "@gestor-financeiro/ui/components/input";
+import { Label } from "@gestor-financeiro/ui/components/label";
 import { createFileRoute } from "@tanstack/react-router";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
@@ -18,7 +20,7 @@ function Security() {
   return (
     <>
       <h1>Segurança</h1>
-      <section className="panel settings">
+      <Card className="panel settings">
         <h2>Verificação em duas etapas</h2>
         {setup ? (
           verified ? (
@@ -73,7 +75,7 @@ function Security() {
                 }, "Não foi possível alterar a verificação. Confira sua senha.");
               }}
             >
-              <label>
+              <Label>
                 Senha atual
                 <Input
                   type="password"
@@ -81,7 +83,7 @@ function Security() {
                   name="password"
                   required
                 />
-              </label>
+              </Label>
               {action.feedback}
               <Button disabled={action.busy} type="submit">
                 {enabled ? "Desativar" : "Ativar"} verificação
@@ -89,7 +91,7 @@ function Security() {
             </form>
           </>
         )}
-      </section>
+      </Card>
     </>
   );
 }

@@ -3,26 +3,55 @@ import {
   type RoleName,
   roleNames,
 } from "@gestor-financeiro/auth/permissions";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@gestor-financeiro/ui/components/alert-dialog";
+import { Badge } from "@gestor-financeiro/ui/components/badge";
 import { Button } from "@gestor-financeiro/ui/components/button";
+import { Card } from "@gestor-financeiro/ui/components/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@gestor-financeiro/ui/components/dialog";
 import { Input } from "@gestor-financeiro/ui/components/input";
+import { Label } from "@gestor-financeiro/ui/components/label";
+import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
+import { Skeleton } from "@gestor-financeiro/ui/components/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@gestor-financeiro/ui/components/table";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { org, Retry, unwrap, useAction } from "@/features/company/common";
 import { profiles } from "@/features/company/profiles";
 export const Route = createFileRoute("/_auth/configuracoes/usuarios")({
   component: Users,
 });
 const options = roleNames.map((r) => (
-  <option key={r} value={r}>
+  <SelectItem key={r} value={r}>
     {profiles[r][0]}
-  </option>
+  </SelectItem>
 ));
 function Users() {
   const { active, user, role } = Route.useRouteContext();
   const manage = hasPermission(role, { member: ["update", "delete"] });
   const invite = hasPermission(role, { invitation: ["create", "cancel"] });
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const [profile, select] = useState<RoleName>("leitor");
   const [offset, page] = useState(0);
   const action = useAction();
@@ -42,47 +71,51 @@ function Users() {
       (i) => i.status === "pending" && new Date(i.expiresAt) > new Date(),
     ) ?? [];
   return (
-    <>
+    <Dialog open={open} onOpenChange={setOpen}>
       <div className="line">
         <h1>Usuários</h1>
         {invite && (
-          <Button onClick={() => dialog.current?.showModal()}>Convidar</Button>
+          <DialogTrigger asChild>
+            <Button>Convidar</Button>
+          </DialogTrigger>
         )}
       </div>
       {action.feedback}
-      <section className="panel">
+      <Card className="panel">
         <h2>Membros da empresa</h2>
         {members.isError ? (
           <Retry />
         ) : members.isPending ? (
-          <p role="status">Carregando membros…</p>
+          <Skeleton className="h-24" aria-label="Carregando membros…" />
         ) : (
           <>
             <div className="scroll">
-              <table aria-label="Membros da empresa">
-                <thead>
-                  <tr>
-                    <th>Nome e e-mail</th>
-                    <th>Perfil</th>
-                    <th>Entrada</th>
-                    {manage && <th className="member-action">Ações</th>}
-                  </tr>
-                </thead>
-                <tbody>
+              <Table aria-label="Membros da empresa">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Nome e e-mail</TableHead>
+                    <TableHead>Perfil</TableHead>
+                    <TableHead>Entrada</TableHead>
+                    {manage && (
+                      <TableHead className="member-action">Ações</TableHead>
+                    )}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {members.data.members.map((m) => (
-                    <tr key={m.id}>
-                      <td>
+                    <TableRow key={m.id}>
+                      <TableCell>
                         <b>{m.user.name}</b>
                         <p>{m.user.email}</p>
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         {manage && m.userId !== user.id ? (
-                          <select
+                          <Select
                             disabled={action.busy}
                             aria-label={`Perfil de ${m.user.email}`}
                             value={m.role}
-                            onChange={(e) => {
-                              const role = e.target.value as RoleName;
+                            onValueChange={(value) => {
+                              const role = value as RoleName;
                               action.run(async () => {
                                 unwrap(
                                   await org.updateMemberRole({
@@ -95,49 +128,73 @@ function Users() {
                             }}
                           >
                             {options}
-                          </select>
+                          </Select>
                         ) : (
-                          (profiles[m.role as RoleName]?.[0] ?? m.role)
+                          <Badge variant="secondary" className="rounded-full">
+                            {profiles[m.role as RoleName]?.[0] ?? m.role}
+                          </Badge>
                         )}
-                      </td>
-                      <td className="joined">
+                      </TableCell>
+                      <TableCell className="joined">
                         {new Date(m.createdAt).toLocaleDateString("pt-BR")}
-                      </td>
+                      </TableCell>
                       {manage && (
-                        <td className="member-action">
+                        <TableCell className="member-action">
                           {m.userId !== user.id && (
-                            <Button
-                              disabled={action.busy}
-                              variant="destructive"
-                              aria-label={`Remover ${m.user.name}`}
-                              onClick={() => {
-                                if (
-                                  confirm(`Remover ${m.user.email} da empresa?`)
-                                )
-                                  action.run(async () => {
-                                    unwrap(
-                                      await org.removeMember({
-                                        memberIdOrEmail: m.id,
-                                      }),
-                                    );
-                                    if (
-                                      offset &&
-                                      members.data.members.length === 1
-                                    )
-                                      page(offset - 25);
-                                    else await members.refetch();
-                                  });
-                              }}
-                            >
-                              Remover
-                            </Button>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  disabled={action.busy}
+                                  variant="destructive"
+                                  aria-label={`Remover ${m.user.name}`}
+                                >
+                                  Remover
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent className="workspace modal">
+                                <AlertDialogTitle>
+                                  Remover membro?
+                                </AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  {m.user.email} perderá o acesso a esta
+                                  empresa.
+                                </AlertDialogDescription>
+                                <div className="line">
+                                  <AlertDialogCancel asChild>
+                                    <Button variant="outline">Cancelar</Button>
+                                  </AlertDialogCancel>
+                                  <AlertDialogAction asChild>
+                                    <Button
+                                      variant="destructive"
+                                      onClick={() => {
+                                        action.run(async () => {
+                                          unwrap(
+                                            await org.removeMember({
+                                              memberIdOrEmail: m.id,
+                                            }),
+                                          );
+                                          if (
+                                            offset &&
+                                            members.data.members.length === 1
+                                          )
+                                            page(offset - 25);
+                                          else await members.refetch();
+                                        });
+                                      }}
+                                    >
+                                      Remover
+                                    </Button>
+                                  </AlertDialogAction>
+                                </div>
+                              </AlertDialogContent>
+                            </AlertDialog>
                           )}
-                        </td>
+                        </TableCell>
                       )}
-                    </tr>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
             <div className="line pagination">
               {offset > 0 && (
@@ -153,15 +210,15 @@ function Users() {
             </div>
           </>
         )}
-      </section>
+      </Card>
       {invite && (
         <>
-          <section className="panel">
+          <Card className="panel">
             <h2>Convites pendentes</h2>
             {invitations.isError ? (
               <Retry />
             ) : invitations.isPending ? (
-              <p role="status">Carregando convites…</p>
+              <Skeleton className="h-24" aria-label="Carregando convites…" />
             ) : pending.length ? (
               pending.map((i) => (
                 <div key={i.id} className="line">
@@ -188,25 +245,24 @@ function Users() {
             ) : (
               <p>Nenhum convite pendente.</p>
             )}
-          </section>
-          <dialog ref={dialog} aria-labelledby="invite-title">
+          </Card>
+          <DialogContent className="workspace modal">
             <form
-              className="panel"
               onSubmit={(e) => {
                 e.preventDefault();
                 const form = e.currentTarget;
                 const email = String(new FormData(form).get("email"));
                 send.run(async () => {
                   unwrap(await org.inviteMember({ email, role: profile }));
-                  dialog.current?.close();
+                  setOpen(false);
                   form.reset();
                   select("leitor");
                   await invitations.refetch();
                 }, "Não foi possível enviar o convite. Confira se o e-mail já está na lista.");
               }}
             >
-              <h2 id="invite-title">Convidar para a empresa</h2>
-              <label>
+              <DialogTitle>Convidar para a empresa</DialogTitle>
+              <Label>
                 E-mail
                 <Input
                   placeholder="nome@empresa.com.br"
@@ -214,23 +270,26 @@ function Users() {
                   type="email"
                   required
                 />
-              </label>
-              <label>
+              </Label>
+              <Label>
                 Perfil de acesso
-                <select
+                <Select
                   value={profile}
-                  onChange={(e) => select(e.target.value as RoleName)}
+                  aria-label="Perfil de acesso"
+                  onValueChange={(value) => select(value as RoleName)}
                 >
                   {options}
-                </select>
-              </label>
-              <p aria-live="polite">{profiles[profile][1]}</p>
+                </Select>
+              </Label>
+              <DialogDescription aria-live="polite">
+                {profiles[profile][1]}
+              </DialogDescription>
               {send.feedback}
               <div className="line">
                 <Button
                   variant="ghost"
                   type="button"
-                  onClick={() => dialog.current?.close()}
+                  onClick={() => setOpen(false)}
                 >
                   Voltar
                 </Button>
@@ -239,9 +298,9 @@ function Users() {
                 </Button>
               </div>
             </form>
-          </dialog>
+          </DialogContent>
         </>
       )}
-    </>
+    </Dialog>
   );
 }

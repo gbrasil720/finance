@@ -3,6 +3,8 @@ import {
   type RoleName,
 } from "@gestor-financeiro/auth/permissions";
 import { Button } from "@gestor-financeiro/ui/components/button";
+import { Card } from "@gestor-financeiro/ui/components/card";
+import { Skeleton } from "@gestor-financeiro/ui/components/skeleton";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Retry } from "@/features/company/common";
@@ -68,27 +70,29 @@ function Audit() {
   return (
     <>
       <h1>Auditoria</h1>
-      <section className="panel" aria-busy={query.isFetching}>
-        {query.isPending
-          ? "Carregando histórico…"
-          : !rows.length && !query.isError
-            ? "Nenhuma atividade registrada."
-            : rows.map((r) => {
-                const [title, detail] = describe(r);
-                return (
-                  <div className="line" key={r.id}>
-                    <div>
-                      <b>{title}</b>
-                      {detail && <p>{detail}</p>}
-                      <p>
-                        por {r.userName ?? "Sistema"}
-                        {r.userEmail ? ` (${r.userEmail})` : ""}
-                      </p>
-                    </div>
-                    <time>{new Date(r.createdAt).toLocaleString("pt-BR")}</time>
-                  </div>
-                );
-              })}
+      <Card className="panel" aria-busy={query.isFetching}>
+        {query.isPending ? (
+          <Skeleton className="h-28" aria-label="Carregando histórico…" />
+        ) : !rows.length && !query.isError ? (
+          "Nenhuma atividade registrada."
+        ) : (
+          rows.map((r) => {
+            const [title, detail] = describe(r);
+            return (
+              <div className="line" key={r.id}>
+                <div>
+                  <b>{title}</b>
+                  {detail && <p>{detail}</p>}
+                  <p>
+                    por {r.userName ?? "Sistema"}
+                    {r.userEmail ? ` (${r.userEmail})` : ""}
+                  </p>
+                </div>
+                <time>{new Date(r.createdAt).toLocaleString("pt-BR")}</time>
+              </div>
+            );
+          })
+        )}
         {query.isError && <Retry />}
         {query.hasNextPage && (
           <Button
@@ -99,7 +103,7 @@ function Audit() {
             {query.isFetching ? "Carregando…" : "Carregar mais"}
           </Button>
         )}
-      </section>
+      </Card>
     </>
   );
 }

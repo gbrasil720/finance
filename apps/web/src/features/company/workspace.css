@@ -1,9 +1,9 @@
 .workspace {
-  --orange: #ee5a20;
-  --rule: #e5e3db;
-  --ink: #22231e;
+  --orange: var(--sidebar-primary);
+  --rule: var(--border);
+  --ink: var(--foreground);
   min-height: 100svh;
-  background: #faf9f5;
+  background: var(--background);
   color: var(--ink);
   color-scheme: light;
   font:
@@ -17,7 +17,7 @@
   grid-template-columns: 264px minmax(0, 1fr);
 }
 .workspace aside {
-  background: #f3f2ec;
+  background: var(--sidebar);
   border-right: 1px solid var(--rule);
   position: sticky;
   top: 0;
@@ -26,12 +26,12 @@
   padding: 28px 20px 20px;
 }
 .workspace aside,
-#workspace-menu {
+.workspace-menu {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-#workspace-menu {
+.workspace-menu {
   flex: 1;
 }
 .workspace .sidebar-header button.menu-toggle {
@@ -43,8 +43,7 @@
   margin: 0 auto 22px;
   font-size: 20px;
 }
-.workspace aside :is(a:not(.gf-brand), button),
-.workspace summary {
+.workspace-menu :is(a, button:not([role="combobox"])) {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -54,28 +53,21 @@
   font-weight: 500;
   text-align: left;
 }
-.workspace aside svg {
+.workspace :is(aside, .workspace-menu) svg {
   width: 18px;
   height: 18px;
   flex: none;
 }
-.workspace :is(button, summary, select):not(:disabled) {
+.workspace button:not(:disabled) {
   cursor: pointer;
 }
-.workspace aside :is(a:not(.gf-brand), summary, button:enabled):hover {
+.workspace-menu :is(a, button:enabled):hover {
   background: #ebe9df;
 }
-.workspace aside a.active {
+.workspace-menu a.active {
   background: #ffeadc;
   color: #963008;
   font-weight: 600;
-}
-.workspace aside nav button:disabled {
-  justify-content: flex-start;
-  opacity: 1;
-  padding-inline: 12px;
-  font-size: inherit;
-  color: #76766d;
 }
 .workspace nav {
   border-top: 1px solid #dedcd2;
@@ -94,19 +86,32 @@
 .workspace nav small {
   margin: 30px 12px 8px;
 }
-.workspace details {
+.workspace-menu .account {
   margin-top: auto;
-  border-top: 1px solid #dedcd2;
-  padding-top: 12px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
-.workspace summary::-webkit-details-marker {
-  display: none;
+.workspace-menu :is(nav, .account) button {
+  justify-content: flex-start;
+  font-size: inherit;
+  padding-inline: 12px;
 }
-.workspace summary svg:last-child {
-  margin-left: auto;
+.workspace-menu nav button:disabled {
+  opacity: 1;
+  color: #76766d;
 }
-.workspace details[open] summary svg:last-child {
-  transform: rotate(180deg);
+.workspace.drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  width: min(90vw, 330px);
+  padding: 16px;
+  background: var(--sidebar);
 }
 .workspace.layout main {
   width: min(100%, 1140px);
@@ -137,6 +142,8 @@
   margin: 8px 0;
 }
 .workspace .panel {
+  font: inherit;
+  overflow: visible;
   background: white;
   border: 1px solid var(--rule);
   border-radius: 18px;
@@ -150,7 +157,7 @@
   gap: 20px;
   min-width: 0;
 }
-.workspace .settings > :is(fieldset, form, p, button, .codes) {
+.workspace .settings > :is(form, p, button, .codes) {
   width: 100%;
   max-width: 620px;
 }
@@ -166,7 +173,7 @@
   font-size: 14px;
   font-weight: 550;
 }
-.workspace :is(input, select) {
+.workspace :is(input, [data-slot="select-trigger"]) {
   width: 100%;
   min-width: 0;
   height: 44px;
@@ -238,6 +245,7 @@
   border-bottom: 1px solid var(--rule);
 }
 .workspace td {
+  white-space: normal;
   vertical-align: middle;
 }
 .workspace .member-action {
@@ -253,7 +261,7 @@
 .workspace td.member-action button:hover {
   background: #ffe6de;
 }
-.workspace td select {
+.workspace td [data-slot="select-trigger"] {
   min-width: 155px;
 }
 .workspace .pagination:empty {
@@ -304,7 +312,7 @@
   .workspace .joined::before {
     content: "Entrada em ";
   }
-  .workspace td select {
+  .workspace td [data-slot="select-trigger"] {
     min-width: 0;
     padding-inline: 6px;
   }
@@ -325,17 +333,21 @@
   font-weight: 500;
   color: #67685f;
 }
-.workspace dialog {
-  margin: auto;
+.workspace.modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 50;
+  display: grid;
+  gap: 20px;
+  min-height: 0;
+  max-height: 90dvh;
+  overflow: auto;
   width: min(92%, 460px);
   border-radius: 18px;
-  color: inherit;
-}
-.workspace dialog::backdrop {
-  background: #22231e66;
-}
-.workspace dialog .panel {
-  margin: 0;
+  background: white;
+  padding: clamp(20px, 3vw, 36px);
 }
 .workspace.center {
   display: grid;
@@ -366,7 +378,7 @@
 .workspace button.bg-background:hover {
   background: #f7f6f1;
 }
-.workspace .panel :is(input, select):disabled {
+.workspace .panel :is(input, [data-slot="select-trigger"]):disabled {
   background: #f6f5f1;
   opacity: 1;
 }
@@ -392,6 +404,7 @@
 }
 .workspace .password-field .reveal-password {
   position: absolute;
+  padding: 0;
   right: 0;
   top: 0;
   width: 44px;
@@ -419,9 +432,8 @@
   align-items: center;
   gap: 12px;
 }
-.workspace .separator:before,
-.workspace .separator:after {
-  content: "";
+.workspace .separator [data-slot="separator"] {
+  width: auto;
   height: 1px;
   flex: 1;
   background: var(--rule);
@@ -438,7 +450,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   gap: 10px;
-  background: #faf9f5;
+  background: var(--background);
   padding: 16px;
 }
 @media (max-width: 800px) {
@@ -467,10 +479,10 @@
     display: flex;
     padding-inline: 8px;
   }
-  #workspace-menu[data-open="false"] {
+  aside > .workspace-menu {
     display: none;
   }
-  #workspace-menu {
+  .drawer .workspace-menu {
     padding-top: 12px;
   }
   .workspace nav {
@@ -478,10 +490,7 @@
     padding: 6px 0;
   }
 
-  .workspace details {
-    padding: 4px 0 0;
-  }
-  .workspace :is(input, select) {
+  .workspace :is(input, [data-slot="select-trigger"]) {
     font-size: 16px;
   }
   .workspace.layout main {

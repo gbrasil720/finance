@@ -1,3 +1,4 @@
+import { Button } from "@gestor-financeiro/ui/components/button";
 import { ChartSpline, TrendingUp } from "lucide-react";
 import { useState } from "react";
 
@@ -41,14 +42,15 @@ export function CashPreview() {
         </h2>
         <div className="gf-tabs" role="group" aria-label="Período da projeção">
           {[30, 60, 90].map((period) => (
-            <button
+            <Button
+              variant="ghost"
               key={period}
               type="button"
               aria-pressed={days === period}
               onClick={() => setDays(period)}
             >
               {period} dias
-            </button>
+            </Button>
           ))}
         </div>
       </div>

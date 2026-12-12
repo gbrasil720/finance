@@ -1,4 +1,6 @@
+import { Alert } from "@gestor-financeiro/ui/components/alert";
 import { Button } from "@gestor-financeiro/ui/components/button";
+import { Card } from "@gestor-financeiro/ui/components/card";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { authClient } from "@/features/auth/lib/auth-client";
@@ -105,7 +107,11 @@ export function useAction() {
       set(false);
     }
   }
-  return { busy, run, feedback: error && <p role="alert">{error}</p> };
+  return {
+    busy,
+    run,
+    feedback: error && <Alert variant="destructive">{error}</Alert>,
+  };
 }
 export function Brand() {
   return (
@@ -130,22 +136,22 @@ export function Center({
     <main className="workspace center">
       <section>
         <Brand />
-        <div className="panel">
+        <Card className="panel">
           <h1>{title}</h1>
           {children}
-        </div>
+        </Card>
       </section>
     </main>
   );
 }
 export function Retry() {
   return (
-    <div role="alert">
+    <Alert variant="destructive">
       Não foi possível carregar os dados.{" "}
       <Button variant="outline" onClick={() => location.reload()}>
         Tentar novamente
       </Button>
-    </div>
+    </Alert>
   );
 }
 export async function activate(organizationId: string) {

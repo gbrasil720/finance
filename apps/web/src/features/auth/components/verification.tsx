@@ -1,5 +1,6 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Input } from "@gestor-financeiro/ui/components/input";
+import { Label } from "@gestor-financeiro/ui/components/label";
 import { useState } from "react";
 import { destination, unwrap, useAction } from "@/features/company/common";
 import { authClient } from "../lib/auth-client";
@@ -20,7 +21,7 @@ export function Verification({ onVerified }: { onVerified?: () => void }) {
         }, "Código inválido ou expirado. Tente novamente.");
       }}
     >
-      <label>
+      <Label>
         {backup ? "Código de recuperação" : "Código de 6 dígitos do aplicativo"}
         <Input
           key={String(backup)}
@@ -31,7 +32,7 @@ export function Verification({ onVerified }: { onVerified?: () => void }) {
           inputMode={backup ? "text" : "numeric"}
           pattern={backup ? undefined : "[0-9]{6}"}
         />
-      </label>
+      </Label>
       {action.feedback}
       <Button type="submit" disabled={action.busy}>
         {action.busy ? "Verificando…" : "Confirmar código"}

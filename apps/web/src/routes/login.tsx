@@ -1,5 +1,7 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Input } from "@gestor-financeiro/ui/components/input";
+import { Label } from "@gestor-financeiro/ui/components/label";
+import { Separator } from "@gestor-financeiro/ui/components/separator";
 import { createFileRoute } from "@tanstack/react-router";
 import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
@@ -49,7 +51,11 @@ function Login() {
       >
         Continuar com Google
       </Button>
-      <p className="separator">ou use seu e-mail</p>
+      <div className="separator text-muted-foreground text-sm">
+        <Separator />
+        ou use seu e-mail
+        <Separator />
+      </div>
       <form
         key={String(signup)}
         onSubmit={(e) => {
@@ -92,12 +98,12 @@ function Login() {
         }}
       >
         {signup && (
-          <label>
+          <Label>
             Nome
             <Input name="name" required autoComplete="name" />
-          </label>
+          </Label>
         )}
-        <label>
+        <Label>
           E-mail
           <Input
             placeholder="nome@empresa.com.br"
@@ -106,9 +112,9 @@ function Login() {
             required
             autoComplete="email"
           />
-        </label>
+        </Label>
         <div>
-          <label htmlFor="password">Senha</label>
+          <Label htmlFor="password">Senha</Label>
           <span className="password-field">
             <Input
               id="password"
@@ -119,14 +125,15 @@ function Login() {
               minLength={8}
               placeholder={signup ? "Pelo menos 8 caracteres" : ""}
             />
-            <button
+            <Button
+              variant="ghost"
               className="reveal-password"
               type="button"
               aria-label={visible ? "Ocultar senha" : "Mostrar senha"}
               onClick={() => setVisible(!visible)}
             >
               {visible ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
+            </Button>
           </span>
         </div>
         {action.feedback}
