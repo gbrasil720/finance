@@ -4,6 +4,7 @@ import { Card } from "@gestor-financeiro/ui/components/card";
 import { Checkbox } from "@gestor-financeiro/ui/components/checkbox";
 import { Label } from "@gestor-financeiro/ui/components/label";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Retry } from "../company/common";
 import { AccountForm } from "./account";
@@ -107,6 +108,13 @@ export function Overview({
               <Money value={row.saldo} />
             </strong>
             <div className="treasury-actions">
+              <Button
+                nativeButton={false}
+                variant="outline"
+                render={<Link to="/contas" search={{ conta: row.id }} />}
+              >
+                Ver extrato
+              </Button>
               {edit && (
                 <Button variant="ghost" onClick={() => setCurrent(row)}>
                   Editar
