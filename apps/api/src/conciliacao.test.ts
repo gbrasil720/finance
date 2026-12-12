@@ -36,7 +36,7 @@ const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("conciliação bancária", () => {
   let mod: Awaited<ReturnType<typeof loadApp>>;
-  const run = `c${Date.now()}`;
+  const run = `bc${Date.now()}`;
   let admin: Headers;
   let leitor: Headers;
   let outra: Headers;
