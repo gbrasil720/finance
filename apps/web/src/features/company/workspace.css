@@ -214,17 +214,101 @@
   padding-top: 16px;
 }
 .workspace .scroll {
-  overflow-x: auto;
+  container-type: inline-size;
 }
 .workspace table {
   width: 100%;
   text-align: left;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   font-size: 14px;
 }
 .workspace :is(th, td) {
   padding: 14px 16px 14px 0;
   border-bottom: 1px solid var(--rule);
+}
+.workspace td {
+  vertical-align: middle;
+}
+.workspace .member-action {
+  text-align: right;
+  padding-right: 0;
+}
+.workspace .member-action button {
+  color: #962f18;
+  background: #fff7f4;
+  border-color: #e5b9ae;
+  padding-inline: 14px;
+}
+.workspace .member-action button:hover {
+  background: #ffe6de;
+}
+.workspace td select {
+  min-width: 155px;
+}
+.workspace .pagination:empty {
+  display: none;
+}
+.workspace .joined {
+  white-space: nowrap;
+}
+.workspace tbody tr:last-child td {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+@container (max-width: 620px) {
+  .workspace :is(table, tbody) {
+    display: block;
+  }
+  .workspace thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .workspace tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    align-items: center;
+    padding-block: 16px;
+    border-top: 1px solid var(--rule);
+  }
+  .workspace tbody tr:last-child {
+    padding-bottom: 0;
+  }
+  .workspace tbody td {
+    padding: 0;
+    border: 0;
+  }
+  .workspace td:first-child,
+  .workspace .joined {
+    grid-column: 1 / -1;
+  }
+  .workspace .joined {
+    grid-row: 2;
+    color: #67685f;
+    font-size: 13px;
+  }
+  .workspace .joined::before {
+    content: "Entrada em ";
+  }
+  .workspace td select {
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  .workspace .member-action:empty {
+    display: none;
+  }
+  .workspace .member-action button {
+    padding-inline: 10px;
+  }
+}
+@container (max-width: 275px) {
+  .workspace .member-action {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
 }
 .workspace th {
   font-weight: 500;

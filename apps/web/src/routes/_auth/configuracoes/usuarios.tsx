@@ -55,17 +55,17 @@ function Users() {
         {members.isError ? (
           <Retry />
         ) : members.isPending ? (
-          "Carregando membros…"
+          <p role="status">Carregando membros…</p>
         ) : (
           <>
             <div className="scroll">
-              <table>
+              <table aria-label="Membros da empresa">
                 <thead>
                   <tr>
                     <th>Nome e e-mail</th>
                     <th>Perfil</th>
                     <th>Entrada</th>
-                    {manage && <th>Ações</th>}
+                    {manage && <th className="member-action">Ações</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -100,15 +100,16 @@ function Users() {
                           (profiles[m.role as RoleName]?.[0] ?? m.role)
                         )}
                       </td>
-                      <td>
+                      <td className="joined">
                         {new Date(m.createdAt).toLocaleDateString("pt-BR")}
                       </td>
                       {manage && (
-                        <td>
+                        <td className="member-action">
                           {m.userId !== user.id && (
                             <Button
                               disabled={action.busy}
-                              variant="ghost"
+                              variant="destructive"
+                              aria-label={`Remover ${m.user.name}`}
                               onClick={() => {
                                 if (
                                   confirm(`Remover ${m.user.email} da empresa?`)
@@ -138,7 +139,7 @@ function Users() {
                 </tbody>
               </table>
             </div>
-            <div className="line">
+            <div className="line pagination">
               {offset > 0 && (
                 <Button variant="outline" onClick={() => page(offset - 25)}>
                   Anterior
@@ -160,7 +161,7 @@ function Users() {
             {invitations.isError ? (
               <Retry />
             ) : invitations.isPending ? (
-              "Carregando convites…"
+              <p role="status">Carregando convites…</p>
             ) : pending.length ? (
               pending.map((i) => (
                 <div key={i.id} className="line">
@@ -207,7 +208,12 @@ function Users() {
               <h2 id="invite-title">Convidar para a empresa</h2>
               <label>
                 E-mail
-                <Input name="email" type="email" required />
+                <Input
+                  placeholder="nome@empresa.com.br"
+                  name="email"
+                  type="email"
+                  required
+                />
               </label>
               <label>
                 Perfil de acesso
@@ -229,7 +235,7 @@ function Users() {
                   Voltar
                 </Button>
                 <Button type="submit" disabled={send.busy}>
-                  Enviar convite
+                  {send.busy ? "Enviando…" : "Enviar convite"}
                 </Button>
               </div>
             </form>
