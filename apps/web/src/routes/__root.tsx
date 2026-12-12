@@ -1,7 +1,4 @@
-import type { AppRouterClient } from "@gestor-financeiro/api/routers/index";
 import { Toaster } from "@gestor-financeiro/ui/components/sonner";
-import { createORPCClient } from "@orpc/client";
-import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import {
@@ -11,10 +8,9 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
-import { useState } from "react";
 import Header from "@/components/header";
 import { ThemeProvider } from "@/components/theme-provider";
-import { link, type orpc } from "@/utils/orpc";
+import type { orpc } from "@/utils/orpc";
 import "../index.css";
 
 export interface RouterAppContext {
@@ -27,11 +23,11 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
   head: () => ({
     meta: [
       {
-        title: "gestor-financeiro",
+        title: "Gestor Financeiro",
       },
       {
         name: "description",
-        content: "gestor-financeiro is a web application",
+        content: "Gestão financeira para empresas",
       },
     ],
     links: [
@@ -44,22 +40,20 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 });
 
 function RootComponent() {
-  const landing = useRouterState({
-    select: (state) => state.location.pathname === "/",
+  const standalone = useRouterState({
+    select: (state) => state.location.pathname !== "/success",
   });
-  const [client] = useState<AppRouterClient>(() => createORPCClient(link));
-  const [orpcUtils] = useState(() => createTanstackQueryUtils(client));
 
   return (
     <>
       <HeadContent />
       <ThemeProvider
         attribute="class"
-        defaultTheme="dark"
+        defaultTheme="light"
         disableTransitionOnChange
         storageKey="vite-ui-theme"
       >
-        {landing ? (
+        {standalone ? (
           <Outlet />
         ) : (
           <div className="grid h-svh grid-rows-[auto_1fr]">
@@ -69,7 +63,7 @@ function RootComponent() {
         )}
         <Toaster richColors />
       </ThemeProvider>
-      {!landing && (
+      {import.meta.env.DEV && !standalone && (
         <>
           <TanStackRouterDevtools position="bottom-left" />
           <ReactQueryDevtools position="bottom" buttonPosition="bottom-right" />

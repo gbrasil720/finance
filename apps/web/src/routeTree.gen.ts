@@ -13,7 +13,14 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthRouteRouteImport } from './routes/_auth/route'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SuccessRouteImport } from './routes/success'
+import { Route as VerificarRouteImport } from './routes/verificar'
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
+import { Route as ConviteIdRouteImport } from './routes/convite/$id'
+import { Route as AuthConfiguracoesAuditoriaRouteImport } from './routes/_auth/configuracoes/auditoria'
+import { Route as AuthConfiguracoesEmpresaRouteImport } from './routes/_auth/configuracoes/empresa'
+import { Route as AuthConfiguracoesSegurancaRouteImport } from './routes/_auth/configuracoes/seguranca'
+import { Route as AuthConfiguracoesUsuariosRouteImport } from './routes/_auth/configuracoes/usuarios'
+import { Route as AuthOnboardingEmpresaRouteImport } from './routes/_auth/onboarding/empresa'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,9 +41,48 @@ const SuccessRoute = SuccessRouteImport.update({
   path: '/success',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VerificarRoute = VerificarRouteImport.update({
+  id: '/verificar',
+  path: '/verificar',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthDashboardRoute = AuthDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const ConviteIdRoute = ConviteIdRouteImport.update({
+  id: '/convite/$id',
+  path: '/convite/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthConfiguracoesAuditoriaRoute =
+  AuthConfiguracoesAuditoriaRouteImport.update({
+    id: '/configuracoes/auditoria',
+    path: '/configuracoes/auditoria',
+    getParentRoute: () => AuthRouteRoute,
+  } as any)
+const AuthConfiguracoesEmpresaRoute =
+  AuthConfiguracoesEmpresaRouteImport.update({
+    id: '/configuracoes/empresa',
+    path: '/configuracoes/empresa',
+    getParentRoute: () => AuthRouteRoute,
+  } as any)
+const AuthConfiguracoesSegurancaRoute =
+  AuthConfiguracoesSegurancaRouteImport.update({
+    id: '/configuracoes/seguranca',
+    path: '/configuracoes/seguranca',
+    getParentRoute: () => AuthRouteRoute,
+  } as any)
+const AuthConfiguracoesUsuariosRoute =
+  AuthConfiguracoesUsuariosRouteImport.update({
+    id: '/configuracoes/usuarios',
+    path: '/configuracoes/usuarios',
+    getParentRoute: () => AuthRouteRoute,
+  } as any)
+const AuthOnboardingEmpresaRoute = AuthOnboardingEmpresaRouteImport.update({
+  id: '/onboarding/empresa',
+  path: '/onboarding/empresa',
   getParentRoute: () => AuthRouteRoute,
 } as any)
 
@@ -44,13 +90,27 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/success': typeof SuccessRoute
+  '/verificar': typeof VerificarRoute
   '/dashboard': typeof AuthDashboardRoute
+  '/convite/$id': typeof ConviteIdRoute
+  '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
+  '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
+  '/configuracoes/seguranca': typeof AuthConfiguracoesSegurancaRoute
+  '/configuracoes/usuarios': typeof AuthConfiguracoesUsuariosRoute
+  '/onboarding/empresa': typeof AuthOnboardingEmpresaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/success': typeof SuccessRoute
+  '/verificar': typeof VerificarRoute
   '/dashboard': typeof AuthDashboardRoute
+  '/convite/$id': typeof ConviteIdRoute
+  '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
+  '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
+  '/configuracoes/seguranca': typeof AuthConfiguracoesSegurancaRoute
+  '/configuracoes/usuarios': typeof AuthConfiguracoesUsuariosRoute
+  '/onboarding/empresa': typeof AuthOnboardingEmpresaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -58,14 +118,56 @@ export interface FileRoutesById {
   '/_auth': typeof AuthRouteRouteWithChildren
   '/login': typeof LoginRoute
   '/success': typeof SuccessRoute
+  '/verificar': typeof VerificarRoute
   '/_auth/dashboard': typeof AuthDashboardRoute
+  '/convite/$id': typeof ConviteIdRoute
+  '/_auth/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
+  '/_auth/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
+  '/_auth/configuracoes/seguranca': typeof AuthConfiguracoesSegurancaRoute
+  '/_auth/configuracoes/usuarios': typeof AuthConfiguracoesUsuariosRoute
+  '/_auth/onboarding/empresa': typeof AuthOnboardingEmpresaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/success' | '/dashboard'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/success'
+    | '/verificar'
+    | '/dashboard'
+    | '/convite/$id'
+    | '/configuracoes/auditoria'
+    | '/configuracoes/empresa'
+    | '/configuracoes/seguranca'
+    | '/configuracoes/usuarios'
+    | '/onboarding/empresa'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/success' | '/dashboard'
-  id: '__root__' | '/' | '/_auth' | '/login' | '/success' | '/_auth/dashboard'
+  to:
+    | '/'
+    | '/login'
+    | '/success'
+    | '/verificar'
+    | '/dashboard'
+    | '/convite/$id'
+    | '/configuracoes/auditoria'
+    | '/configuracoes/empresa'
+    | '/configuracoes/seguranca'
+    | '/configuracoes/usuarios'
+    | '/onboarding/empresa'
+  id:
+    | '__root__'
+    | '/'
+    | '/_auth'
+    | '/login'
+    | '/success'
+    | '/verificar'
+    | '/_auth/dashboard'
+    | '/convite/$id'
+    | '/_auth/configuracoes/auditoria'
+    | '/_auth/configuracoes/empresa'
+    | '/_auth/configuracoes/seguranca'
+    | '/_auth/configuracoes/usuarios'
+    | '/_auth/onboarding/empresa'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -73,6 +175,8 @@ export interface RootRouteChildren {
   AuthRouteRoute: typeof AuthRouteRouteWithChildren
   LoginRoute: typeof LoginRoute
   SuccessRoute: typeof SuccessRoute
+  VerificarRoute: typeof VerificarRoute
+  ConviteIdRoute: typeof ConviteIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -105,6 +209,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SuccessRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/verificar': {
+      id: '/verificar'
+      path: '/verificar'
+      fullPath: '/verificar'
+      preLoaderRoute: typeof VerificarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_auth/dashboard': {
       id: '/_auth/dashboard'
       path: '/dashboard'
@@ -112,15 +223,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthDashboardRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/convite/$id': {
+      id: '/convite/$id'
+      path: '/convite/$id'
+      fullPath: '/convite/$id'
+      preLoaderRoute: typeof ConviteIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_auth/configuracoes/auditoria': {
+      id: '/_auth/configuracoes/auditoria'
+      path: '/configuracoes/auditoria'
+      fullPath: '/configuracoes/auditoria'
+      preLoaderRoute: typeof AuthConfiguracoesAuditoriaRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/configuracoes/empresa': {
+      id: '/_auth/configuracoes/empresa'
+      path: '/configuracoes/empresa'
+      fullPath: '/configuracoes/empresa'
+      preLoaderRoute: typeof AuthConfiguracoesEmpresaRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/configuracoes/seguranca': {
+      id: '/_auth/configuracoes/seguranca'
+      path: '/configuracoes/seguranca'
+      fullPath: '/configuracoes/seguranca'
+      preLoaderRoute: typeof AuthConfiguracoesSegurancaRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/configuracoes/usuarios': {
+      id: '/_auth/configuracoes/usuarios'
+      path: '/configuracoes/usuarios'
+      fullPath: '/configuracoes/usuarios'
+      preLoaderRoute: typeof AuthConfiguracoesUsuariosRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/onboarding/empresa': {
+      id: '/_auth/onboarding/empresa'
+      path: '/onboarding/empresa'
+      fullPath: '/onboarding/empresa'
+      preLoaderRoute: typeof AuthOnboardingEmpresaRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
   }
 }
 
 interface AuthRouteRouteChildren {
   AuthDashboardRoute: typeof AuthDashboardRoute
+  AuthConfiguracoesAuditoriaRoute: typeof AuthConfiguracoesAuditoriaRoute
+  AuthConfiguracoesEmpresaRoute: typeof AuthConfiguracoesEmpresaRoute
+  AuthConfiguracoesSegurancaRoute: typeof AuthConfiguracoesSegurancaRoute
+  AuthConfiguracoesUsuariosRoute: typeof AuthConfiguracoesUsuariosRoute
+  AuthOnboardingEmpresaRoute: typeof AuthOnboardingEmpresaRoute
 }
 
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthDashboardRoute: AuthDashboardRoute,
+  AuthConfiguracoesAuditoriaRoute: AuthConfiguracoesAuditoriaRoute,
+  AuthConfiguracoesEmpresaRoute: AuthConfiguracoesEmpresaRoute,
+  AuthConfiguracoesSegurancaRoute: AuthConfiguracoesSegurancaRoute,
+  AuthConfiguracoesUsuariosRoute: AuthConfiguracoesUsuariosRoute,
+  AuthOnboardingEmpresaRoute: AuthOnboardingEmpresaRoute,
 }
 
 const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
@@ -132,6 +295,8 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRouteRoute: AuthRouteRouteWithChildren,
   LoginRoute: LoginRoute,
   SuccessRoute: SuccessRoute,
+  VerificarRoute: VerificarRoute,
+  ConviteIdRoute: ConviteIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

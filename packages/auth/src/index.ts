@@ -1,22 +1,123 @@
-import { createDb } from "@gestor-financeiro/db";
+import { getCurrentAuthContext } from "@better-auth/core/context";
+import { db } from "@gestor-financeiro/db";
 import * as schema from "@gestor-financeiro/db/schema/auth";
+import { audit } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
-import { betterAuth } from "better-auth";
+import { APIError, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { organization, twoFactor } from "better-auth/plugins";
+import { eq } from "drizzle-orm";
+import { isValidCnpj, normalizeCnpj, regimesTributarios } from "./cnpj";
+import { ac, roles } from "./permissions";
+
+/** User who triggered the current better-auth endpoint (hooks only get the target). */
+async function actorId() {
+  const ctx = await getCurrentAuthContext().catch(() => null);
+  return ctx?.context.session?.user.id ?? null;
+}
+
+function checkEmpresa(data: Record<string, unknown>) {
+  const out: Record<string, string> = {};
+  if (data.cnpj !== undefined) {
+    if (typeof data.cnpj !== "string" || !isValidCnpj(data.cnpj)) {
+      throw new APIError("BAD_REQUEST", { message: "CNPJ inválido" });
+    }
+    out.cnpj = normalizeCnpj(data.cnpj);
+  }
+  if (
+    data.regimeTributario !== undefined &&
+    !regimesTributarios.includes(data.regimeTributario as never)
+  ) {
+    throw new APIError("BAD_REQUEST", {
+      message: "Regime tributário inválido",
+    });
+  }
+  return out;
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+
+/** Sends via Resend; logs the link only in development, fails closed otherwise. */
+async function deliver(input: {
+  to: string;
+  subject: string;
+  html: string;
+  link: string;
+  idempotencyKey: string;
+}) {
+  if (!env.RESEND_API_KEY) {
+    if (env.NODE_ENV === "production") {
+      throw new APIError("INTERNAL_SERVER_ERROR", {
+        message: "Envio de e-mail não configurado",
+      });
+    }
+    console.warn(`[email] ${input.to}: ${input.subject} -> ${input.link}`);
+    return;
+  }
+  const { sendEmail } = await import("@gestor-financeiro/email");
+  const { link: _link, ...email } = input;
+  await sendEmail(email);
+}
+
+async function sendInvitationEmail(data: {
+  id: string;
+  email: string;
+  role: string;
+  organization: { name: string };
+  inviter: { user: { name: string } };
+}) {
+  const link = `${env.CORS_ORIGIN}/convite/${encodeURIComponent(data.id)}`;
+  await deliver({
+    to: data.email,
+    subject: `Convite para ${data.organization.name}`,
+    html: `<p>${escapeHtml(data.inviter.user.name)} convidou você para a empresa <strong>${escapeHtml(data.organization.name)}</strong> como ${escapeHtml(data.role)}.</p><p><a href="${escapeHtml(link)}">Aceitar convite</a></p>`,
+    link,
+    idempotencyKey: `invite-${data.id}`,
+  });
+}
 
 export function createAuth() {
-  const db = createDb();
-
   return betterAuth({
+    appName: "Gestor Financeiro",
     database: drizzleAdapter(db, {
       provider: "pg",
-
-      schema: schema,
+      schema,
     }),
     trustedOrigins: [env.CORS_ORIGIN],
     emailAndPassword: {
       enabled: true,
+      requireEmailVerification: true,
     },
+    emailVerification: {
+      sendOnSignUp: true,
+      sendOnSignIn: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url, token }) => {
+        await deliver({
+          to: user.email,
+          subject: "Confirme seu e-mail",
+          html: `<p>Confirme seu e-mail para acessar o Gestor Financeiro.</p><p><a href="${escapeHtml(url)}">Confirmar e-mail</a></p>`,
+          link: url,
+          idempotencyKey: `verify-${token}`,
+        });
+      },
+    },
+    socialProviders:
+      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+        ? {
+            google: {
+              clientId: env.GOOGLE_CLIENT_ID,
+              clientSecret: env.GOOGLE_CLIENT_SECRET,
+            },
+          }
+        : undefined,
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
@@ -26,7 +127,147 @@ export function createAuth() {
         httpOnly: true,
       },
     },
-    plugins: [],
+    databaseHooks: {
+      session: {
+        create: {
+          // Land on the user's first company after login.
+          before: async (session) => {
+            const first = await db.query.member.findFirst({
+              where: eq(schema.member.userId, session.userId),
+              columns: { organizationId: true },
+            });
+            return {
+              data: {
+                ...session,
+                activeOrganizationId: first?.organizationId ?? null,
+              },
+            };
+          },
+        },
+      },
+    },
+    plugins: [
+      twoFactor({ issuer: "Gestor Financeiro" }),
+      organization({
+        ac,
+        roles,
+        creatorRole: "admin",
+        requireEmailVerificationOnInvitation: true,
+        sendInvitationEmail,
+        schema: {
+          organization: {
+            additionalFields: {
+              cnpj: { type: "string", required: true },
+              regimeTributario: { type: "string", required: true },
+            },
+          },
+        },
+        organizationHooks: {
+          beforeCreateOrganization: async ({ organization }) => ({
+            data: { ...organization, ...checkEmpresa(organization) },
+          }),
+          beforeUpdateOrganization: async ({ organization }) => ({
+            data: { ...organization, ...checkEmpresa(organization) },
+          }),
+          afterCreateOrganization: async ({ organization, user }) => {
+            await audit({
+              organizationId: organization.id,
+              userId: user.id,
+              action: "criar",
+              entity: "empresa",
+              entityId: organization.id,
+              data: { name: organization.name, cnpj: organization.cnpj },
+            });
+          },
+          afterUpdateOrganization: async ({ organization, user }) => {
+            if (!organization) return;
+            await audit({
+              organizationId: organization.id,
+              userId: user.id,
+              action: "editar",
+              entity: "empresa",
+              entityId: organization.id,
+            });
+          },
+          afterAddMember: async ({ member, user, organization }) => {
+            await audit({
+              organizationId: organization.id,
+              userId: (await actorId()) ?? member.userId,
+              action: "entrar",
+              entity: "membro",
+              entityId: member.id,
+              data: { email: user.email, role: member.role },
+            });
+          },
+          afterRemoveMember: async ({ member, user, organization }) => {
+            await audit({
+              organizationId: organization.id,
+              userId: await actorId(),
+              action: "remover",
+              entity: "membro",
+              entityId: member.id,
+              data: { email: user.email },
+            });
+          },
+          afterUpdateMemberRole: async ({
+            member,
+            previousRole,
+            user,
+            organization,
+          }) => {
+            await audit({
+              organizationId: organization.id,
+              userId: await actorId(),
+              action: "alterar_papel",
+              entity: "membro",
+              entityId: member.id,
+              data: { email: user.email, de: previousRole, para: member.role },
+            });
+          },
+          afterCreateInvitation: async ({ invitation, inviter }) => {
+            await audit({
+              organizationId: invitation.organizationId,
+              userId: inviter.id,
+              action: "convidar",
+              entity: "convite",
+              entityId: invitation.id,
+              data: { email: invitation.email, role: invitation.role },
+            });
+          },
+          afterCancelInvitation: async ({ invitation, cancelledBy }) => {
+            await audit({
+              organizationId: invitation.organizationId,
+              userId: cancelledBy.id,
+              action: "cancelar",
+              entity: "convite",
+              entityId: invitation.id,
+              data: { email: invitation.email, role: invitation.role },
+            });
+          },
+          // Accepting an invitation adds the member without afterAddMember.
+          afterAcceptInvitation: async ({ invitation, member, user }) => {
+            await audit({
+              organizationId: invitation.organizationId,
+              userId: user.id,
+              action: "aceitar",
+              entity: "convite",
+              entityId: member.id,
+              data: { email: user.email, role: member.role },
+            });
+          },
+          afterRejectInvitation: async ({ invitation, user }) => {
+            await audit({
+              organizationId: invitation.organizationId,
+              userId: user.id,
+              action: "recusar",
+              entity: "convite",
+              entityId: invitation.id,
+              data: { email: invitation.email },
+            });
+          },
+        },
+      }),
+    ],
   });
 }
 

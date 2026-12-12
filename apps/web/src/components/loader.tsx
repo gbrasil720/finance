@@ -1,9 +1,10 @@
-import { Loader2 } from "lucide-react";
-
+import { Skeleton } from "@gestor-financeiro/ui/components/skeleton";
 export default function Loader() {
   return (
-    <div className="flex h-full items-center justify-center pt-8">
-      <Loader2 className="animate-spin" />
+    <div role="status" className="mx-auto grid max-w-4xl gap-6 p-8">
+      <span className="sr-only">Carregando…</span>
+      <Skeleton className="h-9 w-48" />
+      <Skeleton className="h-56 w-full" />
     </div>
   );
 }

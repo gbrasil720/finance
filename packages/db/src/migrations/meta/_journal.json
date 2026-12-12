@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797112698787,
+      "tag": "0000_app_tenant_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797112704148,
+      "tag": "0001_modulo1_tenancy",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797112704790,
+      "tag": "0002_tenant_grants",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,177 @@
+import { isValidCnpj, normalizeCnpj } from "@gestor-financeiro/auth/cnpj";
+import { hasPermission } from "@gestor-financeiro/auth/permissions";
+import { Alert } from "@gestor-financeiro/ui/components/alert";
+import { Button } from "@gestor-financeiro/ui/components/button";
+import { Card } from "@gestor-financeiro/ui/components/card";
+import { Input } from "@gestor-financeiro/ui/components/input";
+import { Label } from "@gestor-financeiro/ui/components/label";
+import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
+import { useEffect, useState } from "react";
+import { client } from "@/utils/orpc";
+import { activate, friendlyError, org, unwrap, useAction } from "./common";
+import { workspace } from "./shell";
+
+function mask(s: string) {
+  return Array.from(
+    s,
+    (digit, i) => (({ 2: ".", 5: ".", 8: "/", 12: "-" })[i] ?? "") + digit,
+  ).join("");
+}
+function slugify(s: string) {
+  return s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+export function Company({ create = false }: { create?: boolean }) {
+  const { active, role } = workspace.useRouteContext();
+  const initial = create ? undefined : active;
+  const edit = create || hasPermission(role, { organization: ["update"] });
+  const [name, setName] = useState(initial?.name ?? "");
+  const [slug, setSlug] = useState<string>();
+  const [cnpj, setCnpj] = useState(normalizeCnpj(initial?.cnpj ?? ""));
+  const [regime, setRegime] = useState(initial?.regimeTributario ?? "");
+  const [status, setStatus] = useState("");
+  const valid = isValidCnpj(cnpj);
+  const action = useAction();
+  useEffect(() => {
+    if (!create || !valid) return;
+    let current = true;
+    setStatus("Consultando CNPJ…");
+    client.empresa
+      .consultarCnpj({ cnpj })
+      .then((data) => {
+        if (!current) return;
+        setName((n) => n || data.nomeFantasia || data.razaoSocial);
+        setRegime((r) => r || data.regimeSugerido || "");
+        setStatus("Confira os dados antes de continuar.");
+      })
+      .catch((error) => {
+        if (current)
+          setStatus(
+            `${friendlyError(error) ?? "Consulta indisponível."} Preencha os dados manualmente.`,
+          );
+      });
+    return () => {
+      current = false;
+    };
+  }, [cnpj, create, valid]);
+  return (
+    <>
+      <h1>{create ? "Nova empresa" : "Dados da empresa"}</h1>
+      <Card className="panel settings">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!valid || !edit) return;
+            action.run(async () => {
+              const data = {
+                name: name.trim(),
+                cnpj,
+                regimeTributario: regime,
+              };
+              if (create) {
+                const company = unwrap(
+                  await org.create({ ...data, slug: slug ?? slugify(name) }),
+                );
+                await activate(company.id);
+              } else {
+                unwrap(await org.update({ organizationId: active?.id, data }));
+                location.reload();
+              }
+            }, "Não foi possível salvar. Confira o CNPJ e os dados da empresa.");
+          }}
+        >
+          {create && (
+            <p>
+              Informe o CNPJ para buscar os dados da empresa. Confira as
+              informações antes de salvar.
+            </p>
+          )}
+          {!edit && <p>Somente administradores podem alterar estes dados.</p>}
+          <fieldset disabled={!edit || action.busy}>
+            <Label>
+              CNPJ
+              <Input
+                required
+                inputMode="numeric"
+                aria-invalid={cnpj.length === 14 && !valid}
+                placeholder="00.000.000/0000-00"
+                value={mask(cnpj)}
+                onChange={(e) => {
+                  const next = normalizeCnpj(e.target.value).slice(0, 14);
+                  if (create && valid && next !== cnpj) {
+                    setName("");
+                    setRegime("");
+                  }
+                  setCnpj(next);
+                  setStatus("");
+                }}
+              />
+            </Label>
+            {cnpj.length === 14 && !valid && (
+              <Alert variant="destructive">CNPJ inválido.</Alert>
+            )}
+            {status && <p role="status">{status}</p>}
+            <Label>
+              Nome da empresa
+              <Input
+                required
+                placeholder="Ex.: Alfa Comércio"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Label>
+            {create && (
+              <Label>
+                Identificador da empresa
+                <Input
+                  required
+                  pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                  title="Use letras minúsculas, números e hífens"
+                  value={slug ?? slugify(name)}
+                  onChange={(e) => setSlug(e.target.value)}
+                />
+                <span className="hint">
+                  Gerado a partir do nome. Use letras minúsculas, números e
+                  hífens.
+                </span>
+              </Label>
+            )}
+            <Label>
+              Regime tributário
+              <Select
+                required
+                value={regime}
+                onValueChange={setRegime}
+                disabled={!edit || action.busy}
+                placeholder="Selecione o regime"
+                aria-label="Regime tributário"
+              >
+                <SelectItem value="mei">MEI</SelectItem>
+                <SelectItem value="simples">Simples Nacional</SelectItem>
+                <SelectItem value="presumido">Lucro Presumido</SelectItem>
+                <SelectItem value="real">Lucro Real</SelectItem>
+              </Select>
+            </Label>
+            {action.feedback}
+            {edit && (
+              <Button
+                type="submit"
+                disabled={!valid || !name.trim() || !regime}
+              >
+                {action.busy
+                  ? "Salvando…"
+                  : create
+                    ? "Criar empresa"
+                    : "Salvar alterações"}
+              </Button>
+            )}
+          </fieldset>
+        </form>
+      </Card>
+    </>
+  );
+}

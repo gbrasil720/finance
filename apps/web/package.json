@@ -11,27 +11,31 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@hookform/resolvers": "^5.4.0",
+    "@gestor-financeiro/api": "workspace:*",
+    "@gestor-financeiro/auth": "workspace:*",
+    "@gestor-financeiro/env": "workspace:*",
     "@gestor-financeiro/ui": "workspace:*",
+    "@hookform/resolvers": "^5.4.0",
+    "@orpc/client": "catalog:",
+    "@orpc/server": "catalog:",
+    "@orpc/tanstack-query": "^1.14.6",
     "@tailwindcss/vite": "^4.3.2",
+    "@tanstack/react-form": "^1.33.0",
+    "@tanstack/react-query": "^5.101.2",
     "@tanstack/react-router": "^1.170.17",
+    "better-auth": "catalog:",
+    "dotenv": "catalog:",
     "lucide-react": "catalog:",
     "next-themes": "catalog:",
+    "qrcode.react": "4.2.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "sonner": "catalog:",
-    "dotenv": "catalog:",
-    "zod": "catalog:",
-    "@gestor-financeiro/env": "workspace:*",
-    "@gestor-financeiro/api": "workspace:*",
-    "@orpc/tanstack-query": "^1.14.6",
-    "@orpc/client": "catalog:",
-    "@orpc/server": "catalog:",
-    "@tanstack/react-query": "^5.101.2",
-    "better-auth": "catalog:",
-    "@tanstack/react-form": "^1.33.0"
+    "zod": "catalog:"
   },
   "devDependencies": {
+    "@gestor-financeiro/config": "workspace:*",
+    "@tanstack/react-query-devtools": "^5.101.2",
     "@tanstack/react-router-devtools": "^1.167.0",
     "@tanstack/router-plugin": "^1.168.19",
     "@types/node": "catalog:",
@@ -40,9 +44,7 @@
     "@vitejs/plugin-react": "^6.0.3",
     "postcss": "^8.5.16",
     "tailwindcss": "catalog:",
-    "vite": "^8.1.3",
     "typescript": "catalog:",
-    "@gestor-financeiro/config": "workspace:*",
-    "@tanstack/react-query-devtools": "^5.101.2"
+    "vite": "^8.1.3"
   }
 }

@@ -13,7 +13,7 @@
 .gf footer,
 .gf-row,
 .gf-erp,
-.gf summary,
+.gf .gf-question-trigger,
 .gf-axis {
   display: flex;
   justify-content: space-between;
@@ -60,12 +60,16 @@
   height: 32px;
 }
 .gf nav {
-  gap: 38px;
+  gap: clamp(18px, 3vw, 38px);
   font-size: 14px;
 }
 .gf nav a:hover,
 .gf footer a:hover {
-  color: var(--orange);
+  color: #a63c0e;
+}
+.gf :focus-visible {
+  outline: 3px solid #af400e;
+  outline-offset: 3px;
 }
 .gf-action {
   display: inline-flex;
@@ -76,9 +80,11 @@
   border-radius: 40px;
   font-size: 15px;
   font-weight: 500;
-  transition:
-    transform 0.2s,
-    background 0.2s;
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      transform 0.2s,
+      background 0.2s;
+  }
 }
 .gf header .gf-action {
   background: transparent;
@@ -100,16 +106,16 @@
   padding: clamp(50px, 6vw, 104px) 0 30px;
 }
 .gf h1 {
-  font-size: clamp(54px, 7vw, 106px);
+  font-size: clamp(54px, 7vw, 96px);
   line-height: 0.99;
   font-weight: 500;
-  letter-spacing: -0.075em;
+  letter-spacing: -0.05em;
 }
 .gf h1 em {
   font-family: Georgia, "Times New Roman", serif;
   font-weight: 400;
-  color: var(--orange);
-  letter-spacing: -0.064em;
+  color: #d84b13;
+  letter-spacing: -0.045em;
   font-size: 1.075em;
 }
 .gf-hero > p {
@@ -168,6 +174,7 @@
 }
 .gf-tabs button {
   cursor: pointer;
+  min-height: 40px;
   padding: 6px 15px;
   border-radius: 9px;
   font-size: 13px;
@@ -180,7 +187,8 @@
 }
 .gf-metrics {
   margin: 25px 0;
-  color: #73736d;
+  color: #64645c;
+  font-variant-numeric: tabular-nums;
   font-size: 14px;
   gap: 36px;
 }
@@ -207,6 +215,9 @@
 .gf-plot {
   position: relative;
   height: 210px;
+}
+.gf .gf-question-trigger svg {
+  flex: none;
 }
 .gf-preview .gf-plot svg {
   width: 100%;
@@ -239,7 +250,7 @@
 .gf-axis,
 .gf-preview p {
   font-size: 12px;
-  color: #75756e;
+  color: #67675e;
   margin-top: 12px;
 }
 .gf-preview p {
@@ -255,7 +266,7 @@
 }
 .gf-section > p,
 .gf article,
-.gf details p {
+.gf .gf-question p {
   color: #65655d;
 }
 .gf-erp {
@@ -267,7 +278,7 @@
 }
 .gf-section h2 {
   font-size: clamp(36px, 4vw, 60px);
-  letter-spacing: -0.065em;
+  letter-spacing: -0.04em;
   line-height: 1.1;
   margin-bottom: 46px;
 }
@@ -284,33 +295,32 @@
   margin: 18px 0 8px;
   font-weight: 550;
 }
-.gf details {
+.gf .gf-question {
   max-width: 750px;
   text-align: left;
   margin: auto;
   border-top: 1px solid #deded8;
   padding: 20px 0;
 }
-.gf summary {
+.gf .gf-question-trigger {
+  width: 100%;
+  text-align: left;
   cursor: pointer;
   font-size: 19px;
   letter-spacing: -0.025em;
   gap: 12px;
 }
-.gf summary svg {
-  flex: none;
+.gf .gf-question[data-open] svg {
+  transform: scale(0.7) rotate(45deg);
 }
-.gf details[open] svg {
-  transform: scale(.7) rotate(45deg);
-}
-.gf details p {
+.gf .gf-question p {
   margin-top: 12px;
 }
 .gf footer {
   border-top: 1px solid #deded8;
   font-size: 14px;
 }
-@media (max-width: 760px) {
+@media (max-width: 840px) {
   .gf nav {
     display: none;
   }
@@ -327,11 +337,12 @@
   }
   .gf header .gf-action {
     font-size: 12px;
+    min-height: 44px;
     padding: 9px 11px;
     gap: 4px;
   }
   .gf h1 {
-    font-size: 10.7vw;
+    font-size: min(10vw, 60px);
   }
   .gf-hero > p {
     margin: 22px auto;
@@ -375,7 +386,15 @@
     height: 145px;
   }
   .gf-axis {
-    font-size: 10px;
+    font-size: 11px;
+  }
+  .gf-section h2 {
+    font-size: clamp(30px, 7vw, 36px);
+    margin-bottom: 30px;
+    text-wrap: balance;
+  }
+  .gf .gf-question-trigger {
+    font-size: 17px;
   }
   .gf-erp,
   .gf-grid {
@@ -398,5 +417,11 @@
   }
   .gf-brand {
     font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gf .gf-action:hover {
+    transform: none;
   }
 }

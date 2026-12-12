@@ -1,3 +1,8 @@
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@gestor-financeiro/ui/components/collapsible";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -120,13 +125,15 @@ function Home() {
         <section id="duvidas" className="gf-section">
           <h2>Dúvidas frequentes</h2>
           {questions.map(([question, answer]) => (
-            <details key={question}>
-              <summary>
+            <Collapsible className="gf-question" key={question}>
+              <CollapsibleTrigger className="gf-question-trigger">
                 {question}
                 <Plus size={20} />
-              </summary>
-              <p>{answer}</p>
-            </details>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <p>{answer}</p>
+              </CollapsibleContent>
+            </Collapsible>
           ))}
         </section>
       </main>

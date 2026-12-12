@@ -11,14 +11,17 @@
   "type": "module",
   "scripts": {},
   "devDependencies": {
-    "typescript": "catalog:",
-    "@gestor-financeiro/config": "workspace:*"
+    "@gestor-financeiro/config": "workspace:*",
+    "typescript": "catalog:"
   },
   "dependencies": {
-    "dotenv": "catalog:",
-    "zod": "catalog:",
-    "@gestor-financeiro/env": "workspace:*",
+    "@better-auth/core": "1.6.23",
     "@gestor-financeiro/db": "workspace:*",
-    "better-auth": "catalog:"
+    "@gestor-financeiro/email": "workspace:*",
+    "@gestor-financeiro/env": "workspace:*",
+    "better-auth": "catalog:",
+    "dotenv": "catalog:",
+    "drizzle-orm": "^0.45.4",
+    "zod": "catalog:"
   }
 }
