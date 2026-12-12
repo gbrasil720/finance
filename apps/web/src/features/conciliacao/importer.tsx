@@ -7,6 +7,7 @@ import { useState } from "react";
 import { UserError, useAction } from "../company/common";
 import { Modal } from "../company/modal";
 import { Money } from "../tesouraria/shared";
+import { Mapping, preview, type Sheet, statement } from "./csv";
 import { api, type Context, total, useSync } from "./shared";
 import "../cadastros/records.css";
 export function Importer(props: Context) {
@@ -24,7 +25,9 @@ export function Importer(props: Context) {
 function FileDialog(props: Context & { close: () => void }) {
   const action = useAction();
   const sync = useSync(props);
-  const [rows, setRows] = useState<LinhaOfx[]>([]);
+  const [sheet, setSheet] = useState<Sheet>();
+  const [ofx, setRows] = useState<LinhaOfx[]>([]);
+  const { rows, errors } = sheet ? preview(sheet) : { rows: ofx, errors: [] };
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof api.importar>>>();
   async function read(file: File) {
@@ -33,8 +36,16 @@ function FileDialog(props: Context & { close: () => void }) {
     if (/^(CHARSET:\s*1252|ENCODING:\s*USASCII)/im.test(text))
       text = new TextDecoder("windows-1252").decode(buffer);
     try {
+      if (/\.csv$/i.test(file.name))
+        return setSheet(
+          statement(
+            text.includes("�")
+              ? new TextDecoder("windows-1252").decode(buffer)
+              : text,
+          ),
+        );
       if (!/\.ofx$/i.test(file.name))
-        throw new Error("Selecione um arquivo OFX.");
+        throw new Error("Selecione um arquivo OFX ou CSV.");
       const lines = lerOfx(text);
       if (lines.length > 5000)
         throw new Error("Importe até 5.000 linhas por vez.");
@@ -67,18 +78,34 @@ function FileDialog(props: Context & { close: () => void }) {
         ) : (
           <>
             <Label>
-              Arquivo OFX · até 5.000 linhas
+              Arquivo OFX ou CSV · até 5.000 linhas
               <Input
                 type="file"
-                accept=".ofx"
+                accept=".ofx,.csv"
                 disabled={action.busy}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   setRows([]);
+                  setSheet(undefined);
                   if (file) action.run(() => read(file));
                 }}
               />
             </Label>
+            {sheet && <Mapping sheet={sheet} change={setSheet} />}
+            {errors.length > 0 && (
+              <div role="status" className="import-reason">
+                {!!rows.length && (
+                  <p>
+                    Somente as {rows.length} linhas válidas serão importadas.
+                  </p>
+                )}
+                <ul className="import-issues">
+                  {errors.map((error) => (
+                    <li key={error}>{error}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {!!rows.length && (
               <>
                 <strong>Prévia do extrato</strong>
