@@ -1,15 +1,35 @@
 import { lerBoleto } from "@gestor-financeiro/auth/boleto";
+import { Button } from "@gestor-financeiro/ui/components/button";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { Label } from "@gestor-financeiro/ui/components/label";
 import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
 import { Textarea } from "@gestor-financeiro/ui/components/textarea";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { ScanLine } from "lucide-react";
+import { useRef, useState } from "react";
 import { client } from "@/utils/orpc";
 import { Retry, UserError, useAction } from "../company/common";
 import { Footer, Modal } from "../company/modal";
 import { cents, type DialogProps, Money } from "../tesouraria/shared";
 import { api, type Bill, decimal, useRefresh } from "./shared";
+
+// Native barcode reader (Chrome, Edge, Android). Boletos use ITF.
+type Detector = {
+  detect(image: ImageBitmap): Promise<{ rawValue: string }[]>;
+};
+const Detector = (
+  globalThis as {
+    BarcodeDetector?: new (o: { formats: string[] }) => Detector;
+  }
+).BarcodeDetector;
+
+async function scan(file: File) {
+  if (!Detector) return null;
+  const [found] = await new Detector({ formats: ["itf"] }).detect(
+    await createImageBitmap(file),
+  );
+  return found?.rawValue ?? null;
+}
 
 function Choice({
   label,
@@ -88,6 +108,17 @@ export function BillForm({
   const [vencimento, due] = useState(bill?.vencimento ?? "");
   const [documento, document] = useState(bill?.documento ?? "");
   const [invalid, error] = useState(false);
+  const [codigo, code] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
+  const read = (text: string) => {
+    code(text);
+    const result = lerBoleto(text, Date.now());
+    error(!!text.trim() && !result);
+    if (!result) return;
+    document(result.codigo);
+    if (result.valor !== null) amount(decimal(result.valor));
+    if (result.vencimento) due(result.vencimento);
+  };
   const [modo, mode] = useState("nenhuma");
   const [times, count] = useState("2");
   const vezes = Number(times);
@@ -149,24 +180,48 @@ export function BillForm({
             });
           }}
         >
-          <Label>
-            Código do boleto
-            <Input
-              placeholder="Cole a linha digitável ou o código de barras"
-              onChange={(e) => {
-                const text = e.target.value;
-                const result = lerBoleto(text, Date.now());
-                error(!!text.trim() && !result);
-                if (!result) return;
-                document(result.codigo);
-                if (result.valor !== null) amount(decimal(result.valor));
-                if (result.vencimento) due(result.vencimento);
+          <div className="flex items-end gap-2">
+            <Label className="flex-1">
+              Código do boleto
+              <Input
+                placeholder="Cole a linha digitável ou o código de barras"
+                value={codigo}
+                onChange={(e) => read(e.target.value)}
+              />
+            </Label>
+            {Detector && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => picker.current?.click()}
+              >
+                <ScanLine />
+                Escanear
+              </Button>
+            )}
+            <input
+              ref={picker}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                const text = await scan(file).catch(() => null);
+                if (text) read(text);
+                else {
+                  code("");
+                  error(true);
+                }
               }}
             />
-          </Label>
+          </div>
           {invalid && (
             <p role="alert">
-              Código incompleto ou inválido. Confira os dados antes de salvar.
+              Código não lido ou inválido. Tente outra foto, com o código de
+              barras inteiro e nítido, ou cole a linha digitável.
             </p>
           )}
           <Label>
