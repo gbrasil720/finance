@@ -65,6 +65,7 @@ export function Shell() {
       | "/cadastros"
       | "/contas"
       | "/contas-a-pagar"
+      | "/contas-a-receber"
       | "/configuracoes/empresa"
       | "/configuracoes/usuarios"
       | "/configuracoes/auditoria",
@@ -119,7 +120,7 @@ export function Shell() {
         {item("Cadastros", Records, "/cadastros")}
         {item("Contas bancárias", Bank, "/contas")}
         {item("Contas a pagar", Payable, "/contas-a-pagar")}
-        {item("Contas a receber", Receivable)}
+        {item("Contas a receber", Receivable, "/contas-a-receber")}
         <small>Configurações</small>
         {item("Empresa", CompanyIcon, "/configuracoes/empresa")}
         {item("Usuários", Members, "/configuracoes/usuarios")}

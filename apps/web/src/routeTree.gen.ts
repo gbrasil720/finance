@@ -17,6 +17,7 @@ import { Route as VerificarRouteImport } from './routes/verificar'
 import { Route as AuthCadastrosRouteImport } from './routes/_auth/cadastros'
 import { Route as AuthContasRouteImport } from './routes/_auth/contas'
 import { Route as AuthContasAPagarRouteImport } from './routes/_auth/contas-a-pagar'
+import { Route as AuthContasAReceberRouteImport } from './routes/_auth/contas-a-receber'
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
 import { Route as ConviteIdRouteImport } from './routes/convite/$id'
 import { Route as AuthConfiguracoesAuditoriaRouteImport } from './routes/_auth/configuracoes/auditoria'
@@ -62,6 +63,11 @@ const AuthContasRoute = AuthContasRouteImport.update({
 const AuthContasAPagarRoute = AuthContasAPagarRouteImport.update({
   id: '/contas-a-pagar',
   path: '/contas-a-pagar',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const AuthContasAReceberRoute = AuthContasAReceberRouteImport.update({
+  id: '/contas-a-receber',
+  path: '/contas-a-receber',
   getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthDashboardRoute = AuthDashboardRouteImport.update({
@@ -112,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/cadastros': typeof AuthCadastrosRoute
   '/contas': typeof AuthContasRoute
   '/contas-a-pagar': typeof AuthContasAPagarRoute
+  '/contas-a-receber': typeof AuthContasAReceberRoute
   '/dashboard': typeof AuthDashboardRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -128,6 +135,7 @@ export interface FileRoutesByTo {
   '/cadastros': typeof AuthCadastrosRoute
   '/contas': typeof AuthContasRoute
   '/contas-a-pagar': typeof AuthContasAPagarRoute
+  '/contas-a-receber': typeof AuthContasAReceberRoute
   '/dashboard': typeof AuthDashboardRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -146,6 +154,7 @@ export interface FileRoutesById {
   '/_auth/cadastros': typeof AuthCadastrosRoute
   '/_auth/contas': typeof AuthContasRoute
   '/_auth/contas-a-pagar': typeof AuthContasAPagarRoute
+  '/_auth/contas-a-receber': typeof AuthContasAReceberRoute
   '/_auth/dashboard': typeof AuthDashboardRoute
   '/convite/$id': typeof ConviteIdRoute
   '/_auth/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -164,6 +173,7 @@ export interface FileRouteTypes {
     | '/cadastros'
     | '/contas'
     | '/contas-a-pagar'
+    | '/contas-a-receber'
     | '/dashboard'
     | '/convite/$id'
     | '/configuracoes/auditoria'
@@ -180,6 +190,7 @@ export interface FileRouteTypes {
     | '/cadastros'
     | '/contas'
     | '/contas-a-pagar'
+    | '/contas-a-receber'
     | '/dashboard'
     | '/convite/$id'
     | '/configuracoes/auditoria'
@@ -197,6 +208,7 @@ export interface FileRouteTypes {
     | '/_auth/cadastros'
     | '/_auth/contas'
     | '/_auth/contas-a-pagar'
+    | '/_auth/contas-a-receber'
     | '/_auth/dashboard'
     | '/convite/$id'
     | '/_auth/configuracoes/auditoria'
@@ -273,6 +285,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthContasAPagarRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/contas-a-receber': {
+      id: '/_auth/contas-a-receber'
+      path: '/contas-a-receber'
+      fullPath: '/contas-a-receber'
+      preLoaderRoute: typeof AuthContasAReceberRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/_auth/dashboard': {
       id: '/_auth/dashboard'
       path: '/dashboard'
@@ -329,6 +348,7 @@ interface AuthRouteRouteChildren {
   AuthCadastrosRoute: typeof AuthCadastrosRoute
   AuthContasRoute: typeof AuthContasRoute
   AuthContasAPagarRoute: typeof AuthContasAPagarRoute
+  AuthContasAReceberRoute: typeof AuthContasAReceberRoute
   AuthDashboardRoute: typeof AuthDashboardRoute
   AuthConfiguracoesAuditoriaRoute: typeof AuthConfiguracoesAuditoriaRoute
   AuthConfiguracoesEmpresaRoute: typeof AuthConfiguracoesEmpresaRoute
@@ -341,6 +361,7 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthCadastrosRoute: AuthCadastrosRoute,
   AuthContasRoute: AuthContasRoute,
   AuthContasAPagarRoute: AuthContasAPagarRoute,
+  AuthContasAReceberRoute: AuthContasAReceberRoute,
   AuthDashboardRoute: AuthDashboardRoute,
   AuthConfiguracoesAuditoriaRoute: AuthConfiguracoesAuditoriaRoute,
   AuthConfiguracoesEmpresaRoute: AuthConfiguracoesEmpresaRoute,
