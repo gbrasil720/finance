@@ -16,6 +16,7 @@ import { Route as SuccessRouteImport } from './routes/success'
 import { Route as VerificarRouteImport } from './routes/verificar'
 import { Route as AuthCadastrosRouteImport } from './routes/_auth/cadastros'
 import { Route as AuthContasRouteImport } from './routes/_auth/contas'
+import { Route as AuthContasAPagarRouteImport } from './routes/_auth/contas-a-pagar'
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
 import { Route as ConviteIdRouteImport } from './routes/convite/$id'
 import { Route as AuthConfiguracoesAuditoriaRouteImport } from './routes/_auth/configuracoes/auditoria'
@@ -56,6 +57,11 @@ const AuthCadastrosRoute = AuthCadastrosRouteImport.update({
 const AuthContasRoute = AuthContasRouteImport.update({
   id: '/contas',
   path: '/contas',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const AuthContasAPagarRoute = AuthContasAPagarRouteImport.update({
+  id: '/contas-a-pagar',
+  path: '/contas-a-pagar',
   getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthDashboardRoute = AuthDashboardRouteImport.update({
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/verificar': typeof VerificarRoute
   '/cadastros': typeof AuthCadastrosRoute
   '/contas': typeof AuthContasRoute
+  '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/dashboard': typeof AuthDashboardRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -120,6 +127,7 @@ export interface FileRoutesByTo {
   '/verificar': typeof VerificarRoute
   '/cadastros': typeof AuthCadastrosRoute
   '/contas': typeof AuthContasRoute
+  '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/dashboard': typeof AuthDashboardRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -137,6 +145,7 @@ export interface FileRoutesById {
   '/verificar': typeof VerificarRoute
   '/_auth/cadastros': typeof AuthCadastrosRoute
   '/_auth/contas': typeof AuthContasRoute
+  '/_auth/contas-a-pagar': typeof AuthContasAPagarRoute
   '/_auth/dashboard': typeof AuthDashboardRoute
   '/convite/$id': typeof ConviteIdRoute
   '/_auth/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -154,6 +163,7 @@ export interface FileRouteTypes {
     | '/verificar'
     | '/cadastros'
     | '/contas'
+    | '/contas-a-pagar'
     | '/dashboard'
     | '/convite/$id'
     | '/configuracoes/auditoria'
@@ -169,6 +179,7 @@ export interface FileRouteTypes {
     | '/verificar'
     | '/cadastros'
     | '/contas'
+    | '/contas-a-pagar'
     | '/dashboard'
     | '/convite/$id'
     | '/configuracoes/auditoria'
@@ -185,6 +196,7 @@ export interface FileRouteTypes {
     | '/verificar'
     | '/_auth/cadastros'
     | '/_auth/contas'
+    | '/_auth/contas-a-pagar'
     | '/_auth/dashboard'
     | '/convite/$id'
     | '/_auth/configuracoes/auditoria'
@@ -254,6 +266,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthContasRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/contas-a-pagar': {
+      id: '/_auth/contas-a-pagar'
+      path: '/contas-a-pagar'
+      fullPath: '/contas-a-pagar'
+      preLoaderRoute: typeof AuthContasAPagarRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/_auth/dashboard': {
       id: '/_auth/dashboard'
       path: '/dashboard'
@@ -309,6 +328,7 @@ declare module '@tanstack/react-router' {
 interface AuthRouteRouteChildren {
   AuthCadastrosRoute: typeof AuthCadastrosRoute
   AuthContasRoute: typeof AuthContasRoute
+  AuthContasAPagarRoute: typeof AuthContasAPagarRoute
   AuthDashboardRoute: typeof AuthDashboardRoute
   AuthConfiguracoesAuditoriaRoute: typeof AuthConfiguracoesAuditoriaRoute
   AuthConfiguracoesEmpresaRoute: typeof AuthConfiguracoesEmpresaRoute
@@ -320,6 +340,7 @@ interface AuthRouteRouteChildren {
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthCadastrosRoute: AuthCadastrosRoute,
   AuthContasRoute: AuthContasRoute,
+  AuthContasAPagarRoute: AuthContasAPagarRoute,
   AuthDashboardRoute: AuthDashboardRoute,
   AuthConfiguracoesAuditoriaRoute: AuthConfiguracoesAuditoriaRoute,
   AuthConfiguracoesEmpresaRoute: AuthConfiguracoesEmpresaRoute,
