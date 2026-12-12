@@ -36,6 +36,20 @@
       "when": 1797114723009,
       "tag": "0004_cadastros_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797116132764,
+      "tag": "0005_modulo3_tesouraria",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797116133420,
+      "tag": "0006_tesouraria_grants",
+      "breakpoints": true
     }
   ]
 }
