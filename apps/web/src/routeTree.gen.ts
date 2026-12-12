@@ -14,6 +14,7 @@ import { Route as AuthRouteRouteImport } from './routes/_auth/route'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SuccessRouteImport } from './routes/success'
 import { Route as VerificarRouteImport } from './routes/verificar'
+import { Route as AuthCadastrosRouteImport } from './routes/_auth/cadastros'
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
 import { Route as ConviteIdRouteImport } from './routes/convite/$id'
 import { Route as AuthConfiguracoesAuditoriaRouteImport } from './routes/_auth/configuracoes/auditoria'
@@ -45,6 +46,11 @@ const VerificarRoute = VerificarRouteImport.update({
   id: '/verificar',
   path: '/verificar',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthCadastrosRoute = AuthCadastrosRouteImport.update({
+  id: '/cadastros',
+  path: '/cadastros',
+  getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthDashboardRoute = AuthDashboardRouteImport.update({
   id: '/dashboard',
@@ -91,6 +97,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
+  '/cadastros': typeof AuthCadastrosRoute
   '/dashboard': typeof AuthDashboardRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -104,6 +111,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
+  '/cadastros': typeof AuthCadastrosRoute
   '/dashboard': typeof AuthDashboardRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -119,6 +127,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
+  '/_auth/cadastros': typeof AuthCadastrosRoute
   '/_auth/dashboard': typeof AuthDashboardRoute
   '/convite/$id': typeof ConviteIdRoute
   '/_auth/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -134,6 +143,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/success'
     | '/verificar'
+    | '/cadastros'
     | '/dashboard'
     | '/convite/$id'
     | '/configuracoes/auditoria'
@@ -147,6 +157,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/success'
     | '/verificar'
+    | '/cadastros'
     | '/dashboard'
     | '/convite/$id'
     | '/configuracoes/auditoria'
@@ -161,6 +172,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/success'
     | '/verificar'
+    | '/_auth/cadastros'
     | '/_auth/dashboard'
     | '/convite/$id'
     | '/_auth/configuracoes/auditoria'
@@ -216,6 +228,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VerificarRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_auth/cadastros': {
+      id: '/_auth/cadastros'
+      path: '/cadastros'
+      fullPath: '/cadastros'
+      preLoaderRoute: typeof AuthCadastrosRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/_auth/dashboard': {
       id: '/_auth/dashboard'
       path: '/dashboard'
@@ -269,6 +288,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthRouteRouteChildren {
+  AuthCadastrosRoute: typeof AuthCadastrosRoute
   AuthDashboardRoute: typeof AuthDashboardRoute
   AuthConfiguracoesAuditoriaRoute: typeof AuthConfiguracoesAuditoriaRoute
   AuthConfiguracoesEmpresaRoute: typeof AuthConfiguracoesEmpresaRoute
@@ -278,6 +298,7 @@ interface AuthRouteRouteChildren {
 }
 
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
+  AuthCadastrosRoute: AuthCadastrosRoute,
   AuthDashboardRoute: AuthDashboardRoute,
   AuthConfiguracoesAuditoriaRoute: AuthConfiguracoesAuditoriaRoute,
   AuthConfiguracoesEmpresaRoute: AuthConfiguracoesEmpresaRoute,

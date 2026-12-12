@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isValidCnpj } from "./cnpj";
+import { isValidCnpj, isValidCpf, isValidDocumento } from "./cnpj";
 import { hasPermission } from "./permissions";
 
 test("cnpj check digits", () => {
@@ -8,6 +8,15 @@ test("cnpj check digits", () => {
   expect(isValidCnpj("11.222.333/0001-82")).toBe(false);
   expect(isValidCnpj("00000000000000")).toBe(false);
   expect(isValidCnpj("123")).toBe(false);
+});
+
+test("cpf check digits", () => {
+  expect(isValidCpf("529.982.247-25")).toBe(true);
+  expect(isValidCpf("52998224725")).toBe(true);
+  expect(isValidCpf("529.982.247-24")).toBe(false);
+  expect(isValidCpf("111.111.111-11")).toBe(false);
+  expect(isValidDocumento("11.222.333/0001-81")).toBe(true);
+  expect(isValidDocumento("123")).toBe(false);
 });
 
 test("permission matrix", () => {
@@ -29,6 +38,11 @@ test("permission matrix", () => {
 
   expect(hasPermission("admin", convidar)).toBe(true);
   expect(hasPermission("financeiro", convidar)).toBe(false);
+
+  const cadastrar = { cadastro: ["editar" as const] };
+  expect(hasPermission("financeiro", cadastrar)).toBe(true);
+  expect(hasPermission("aprovador", cadastrar)).toBe(false);
+  expect(hasPermission("leitor", cadastrar)).toBe(false);
 
   expect(hasPermission("leitor", { relatorio: ["ver"] })).toBe(true);
   expect(hasPermission("leitor,aprovador", aprovar)).toBe(true);

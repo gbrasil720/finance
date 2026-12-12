@@ -13,13 +13,14 @@ const statement = {
   conciliacao: ["executar"],
   plano: ["gerenciar"],
   auditoria: ["ver"],
+  cadastro: ["editar"],
 } as const;
 
 export const ac = createAccessControl(statement);
 
 // Matriz do módulo 1: relatórios (todos); lançar/editar (admin, financeiro);
 // aprovar pagamentos (admin, aprovador); conciliar (admin, financeiro);
-// usuários e plano (admin).
+// usuários e plano (admin). Cadastros (módulo 2): editar (admin, financeiro).
 export const roles = {
   admin: ac.newRole({
     ...adminAc.statements,
@@ -30,10 +31,12 @@ export const roles = {
     conciliacao: ["executar"],
     plano: ["gerenciar"],
     auditoria: ["ver"],
+    cadastro: ["editar"],
   }),
   financeiro: ac.newRole({
     relatorio: ["ver"],
     lancamento: ["criar", "editar"],
+    cadastro: ["editar"],
     conciliacao: ["executar"],
   }),
   aprovador: ac.newRole({

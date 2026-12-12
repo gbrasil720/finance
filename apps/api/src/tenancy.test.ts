@@ -1,59 +1,14 @@
 // Integration test: needs a migrated Postgres.
 // TEST_DATABASE_URL=postgresql://... pnpm vitest run apps/api
 import { beforeAll, describe, expect, test } from "vitest";
+import { loadApp } from "./test-helpers";
 
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("multi-tenancy", () => {
-  let mod: Awaited<ReturnType<typeof load>>;
-
-  async function load() {
-    Object.assign(process.env, {
-      DATABASE_URL: url,
-      SKIP_ENV_VALIDATION: "1",
-      BETTER_AUTH_SECRET: "x".repeat(32),
-      BETTER_AUTH_URL: "http://localhost:3000",
-      CORS_ORIGIN: "http://localhost:3001",
-    });
-    const { auth } = await import("@gestor-financeiro/auth");
-    const { withTenant } = await import("@gestor-financeiro/db/tenant");
-    const { auditLog } = await import("@gestor-financeiro/db/schema/audit");
-    const { call } = await import("@orpc/server");
-    const { appRouter } = await import("./router");
-    const { db } = await import("@gestor-financeiro/db");
-    const { user } = await import("@gestor-financeiro/db/schema/auth");
-    const { eq } = await import("drizzle-orm");
-    return { auth, withTenant, auditLog, call, appRouter, db, user, eq };
-  }
-
-  async function signUp(email: string) {
-    const password = "senha-forte-123";
-    await mod.auth.api.signUpEmail({ body: { email, password, name: email } });
-    // Unverified e-mail must not be able to sign in.
-    await expect(
-      mod.auth.api.signInEmail({ body: { email, password } }),
-    ).rejects.toThrow();
-    await mod.db
-      .update(mod.user)
-      .set({ emailVerified: true })
-      .where(mod.eq(mod.user.email, email));
-    const res = await mod.auth.api.signInEmail({
-      body: { email, password },
-      asResponse: true,
-    });
-    const headers = new Headers({
-      cookie: res.headers
-        .getSetCookie()
-        .map((c) => c.split(";")[0])
-        .join("; "),
-    });
-    return headers;
-  }
-
-  const ctx = async (headers: Headers) => ({
-    auth: null,
-    session: await mod.auth.api.getSession({ headers }),
-  });
+  let mod: Awaited<ReturnType<typeof loadApp>>;
+  const signUp = (email: string) => mod.signUp(email);
+  const ctx = (headers: Headers) => mod.ctx(headers);
 
   const run = Date.now();
   let a: Headers;
@@ -62,7 +17,7 @@ describe.skipIf(!url)("multi-tenancy", () => {
   let orgB: string;
 
   beforeAll(async () => {
-    mod = await load();
+    mod = await loadApp(url!);
     a = await signUp(`a${run}@teste.dev`);
     b = await signUp(`b${run}@teste.dev`);
     orgA = (await mod.auth.api.createOrganization({
