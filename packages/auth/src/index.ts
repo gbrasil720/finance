@@ -93,6 +93,21 @@ export function createAuth() {
     trustedOrigins: [env.CORS_ORIGIN],
     emailAndPassword: {
       enabled: true,
+      requireEmailVerification: true,
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      sendOnSignIn: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url, token }) => {
+        await deliver({
+          to: user.email,
+          subject: "Confirme seu e-mail",
+          html: `<p>Confirme seu e-mail para acessar o Gestor Financeiro.</p><p><a href="${escapeHtml(url)}">Confirmar e-mail</a></p>`,
+          link: url,
+          idempotencyKey: `verify-${token}`,
+        });
+      },
     },
     socialProviders:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
@@ -137,6 +152,7 @@ export function createAuth() {
         ac,
         roles,
         creatorRole: "admin",
+        requireEmailVerificationOnInvitation: true,
         sendInvitationEmail,
         schema: {
           organization: {

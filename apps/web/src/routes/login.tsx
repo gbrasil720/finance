@@ -12,8 +12,18 @@ import {
 export const Route = createFileRoute("/login")({ component: Login });
 function Login() {
   const [signup, toggle] = useState(false);
+  const [sentTo, setSentTo] = useState("");
   const action = useAction();
   const callbackURL = location.origin + destination();
+  if (sentTo)
+    return (
+      <Center title="Confirme seu e-mail">
+        <p role="status">
+          Enviamos um link de confirmação para {sentTo}. Abra o e-mail para
+          ativar sua conta.
+        </p>
+      </Center>
+    );
   return (
     <Center title={signup ? "Criar conta" : "Entrar na sua conta"}>
       <Button
@@ -44,20 +54,28 @@ function Login() {
           };
           action.run(
             async () => {
-              if (signup)
+              if (signup) {
                 unwrap(
                   await authClient.signUp.email({
                     ...credentials,
                     name: String(f.get("name")),
+                    callbackURL,
                   }),
                 );
-              else {
-                const result = unwrap(
-                  await authClient.signIn.email(credentials),
-                );
-                if ("twoFactorRedirect" in result && result.twoFactorRedirect)
-                  return;
+                setSentTo(credentials.email);
+                return;
               }
+              const res = await authClient.signIn.email({
+                ...credentials,
+                callbackURL,
+              });
+              if (res.error?.status === 403) {
+                setSentTo(credentials.email);
+                return;
+              }
+              const result = unwrap(res);
+              if ("twoFactorRedirect" in result && result.twoFactorRedirect)
+                return;
               location.assign(callbackURL);
             },
             signup

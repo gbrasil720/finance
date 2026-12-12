@@ -20,12 +20,25 @@ describe.skipIf(!url)("multi-tenancy", () => {
     const { auditLog } = await import("@gestor-financeiro/db/schema/audit");
     const { call } = await import("@orpc/server");
     const { appRouter } = await import("./router");
-    return { auth, withTenant, auditLog, call, appRouter };
+    const { db } = await import("@gestor-financeiro/db");
+    const { user } = await import("@gestor-financeiro/db/schema/auth");
+    const { eq } = await import("drizzle-orm");
+    return { auth, withTenant, auditLog, call, appRouter, db, user, eq };
   }
 
   async function signUp(email: string) {
-    const res = await mod.auth.api.signUpEmail({
-      body: { email, password: "senha-forte-123", name: email },
+    const password = "senha-forte-123";
+    await mod.auth.api.signUpEmail({ body: { email, password, name: email } });
+    // Unverified e-mail must not be able to sign in.
+    await expect(
+      mod.auth.api.signInEmail({ body: { email, password } }),
+    ).rejects.toThrow();
+    await mod.db
+      .update(mod.user)
+      .set({ emailVerified: true })
+      .where(mod.eq(mod.user.email, email));
+    const res = await mod.auth.api.signInEmail({
+      body: { email, password },
       asResponse: true,
     });
     const headers = new Headers({
