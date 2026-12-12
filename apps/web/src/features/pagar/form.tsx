@@ -13,7 +13,8 @@ import { Footer, Modal } from "../company/modal";
 import { cents, type DialogProps, Money } from "../tesouraria/shared";
 import { api, type Bill, decimal, useRefresh } from "./shared";
 
-// Native barcode reader (Chrome, Edge, Android). Boletos use ITF.
+// Native barcode reader (Chrome, Edge, Android); ZXing elsewhere (Safari,
+// Firefox), loaded only when needed. Boletos use ITF.
 type Detector = {
   detect(image: ImageBitmap): Promise<{ rawValue: string }[]>;
 };
@@ -24,11 +25,27 @@ const Detector = (
 ).BarcodeDetector;
 
 async function scan(file: File) {
-  if (!Detector) return null;
-  const [found] = await new Detector({ formats: ["itf"] }).detect(
-    await createImageBitmap(file),
-  );
-  return found?.rawValue ?? null;
+  if (Detector) {
+    const [found] = await new Detector({ formats: ["itf"] }).detect(
+      await createImageBitmap(file),
+    );
+    if (found) return found.rawValue;
+  }
+  const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] =
+    await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+  const hints = new Map<number, unknown>([
+    [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.ITF]],
+    [DecodeHintType.TRY_HARDER, true],
+  ]);
+  const url = URL.createObjectURL(file);
+  try {
+    const result = await new BrowserMultiFormatReader(hints).decodeFromImageUrl(
+      url,
+    );
+    return result.getText();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 function Choice({
@@ -189,16 +206,14 @@ export function BillForm({
                 onChange={(e) => read(e.target.value)}
               />
             </Label>
-            {Detector && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => picker.current?.click()}
-              >
-                <ScanLine />
-                Escanear
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => picker.current?.click()}
+            >
+              <ScanLine />
+              Escanear
+            </Button>
             <input
               ref={picker}
               type="file"
