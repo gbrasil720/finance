@@ -113,6 +113,7 @@ export function Portfolio({ company, companyName, write }: Props) {
                   <a
                     key={label}
                     {...link}
+                    data-slot="button"
                     className={buttonVariants({
                       variant: "outline",
                       size: "sm",
