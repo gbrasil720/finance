@@ -1,38 +1,19 @@
-import { env } from "@gestor-financeiro/env/web";
-import { Button } from "@gestor-financeiro/ui/components/button";
 import { createFileRoute } from "@tanstack/react-router";
-
+import { ChartNoAxesCombined } from "lucide-react";
 export const Route = createFileRoute("/_auth/dashboard")({
-  component: RouteComponent,
+  component: Dashboard,
 });
-
-function RouteComponent() {
-  const { session } = Route.useRouteContext();
-
+function Dashboard() {
+  const { active } = Route.useRouteContext();
   return (
-    <div>
-      <h1>Dashboard</h1>
-      <p>Welcome {session.data?.user.name}</p>
-      <Button
-        onClick={async () => {
-          const baseUrl = env.VITE_SERVER_URL;
-          const response = await fetch(
-            `${baseUrl}/api/payments/abacatepay/checkout`,
-            {
-              method: "POST",
-            },
-          );
-          if (!response.ok) return;
-          const payload = (await response.json()) as {
-            data?: { url?: string };
-          };
-          if (payload.data?.url) {
-            window.location.href = payload.data.url;
-          }
-        }}
-      >
-        Open Checkout
-      </Button>
-    </div>
+    <>
+      <small>{active?.name}</small>
+      <h1>Visão geral</h1>
+      <section className="panel empty">
+        <ChartNoAxesCombined size={38} color="#dc5019" />
+        <h2>Ainda não há movimentações</h2>
+        <p>Os saldos, as entradas e as saídas da empresa aparecerão aqui.</p>
+      </section>
+    </>
   );
 }

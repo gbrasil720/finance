@@ -208,6 +208,9 @@
   position: relative;
   height: 210px;
 }
+.gf summary svg {
+  flex: none;
+}
 .gf-preview .gf-plot svg {
   width: 100%;
   height: 100%;
@@ -297,11 +300,8 @@
   letter-spacing: -0.025em;
   gap: 12px;
 }
-.gf summary svg {
-  flex: none;
-}
 .gf details[open] svg {
-  transform: scale(.7) rotate(45deg);
+  transform: scale(0.7) rotate(45deg);
 }
 .gf details p {
   margin-top: 12px;

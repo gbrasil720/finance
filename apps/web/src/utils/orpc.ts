@@ -9,10 +9,10 @@ import { toast } from "sonner";
 export function createQueryClient() {
   return new QueryClient({
     queryCache: new QueryCache({
-      onError: (error, query) => {
-        toast.error(`Error: ${error.message}`, {
+      onError: (_error, query) => {
+        toast.error("Não foi possível carregar os dados.", {
           action: {
-            label: "retry",
+            label: "Tentar novamente",
             onClick: () => {
               query.invalidate();
             },
