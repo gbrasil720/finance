@@ -24,8 +24,8 @@ export const Records = glyph(
 export const Bank = glyph("M2 8l10-5 10 5H2Zm5 3-1 6m7-6-1 6m7-6-1 6M3 21h18");
 const wallet =
   "M10 6H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6M3 11h5m-1 6h4";
-export const Payable = glyph(wallet + "M12 12l9-9m-6 0h6v6");
-export const Receivable = glyph(wallet + "M21 3l-9 9m0-6v6h6");
+export const Payable = glyph(`${wallet}M12 12l9-9m-6 0h6v6`);
+export const Receivable = glyph(`${wallet}M21 3l-9 9m0-6v6h6`);
 export const CompanyIcon = glyph(
   "M2 21h20M4 21V6l10-3v18m0-12 6 2v10M8 9h2m-2 4h2m-2 8v-4h2v4",
 );
