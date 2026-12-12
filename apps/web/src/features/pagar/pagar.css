@@ -63,3 +63,20 @@
     justify-content: space-between;
   }
 }
+.workspace .panel.pay-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  box-shadow: 0 4px 24px #25261b20;
+}
+.pay-bar strong {
+  margin-right: auto;
+}
+.workspace.modal:has(.pay-fields),
+.workspace.modal .pay-description {
+  overflow-wrap: anywhere;
+}
