@@ -1,0 +1,143 @@
+import { isValidCnpj, normalizeCnpj } from "@gestor-financeiro/auth/cnpj";
+import { hasPermission } from "@gestor-financeiro/auth/permissions";
+import { Button } from "@gestor-financeiro/ui/components/button";
+import { Input } from "@gestor-financeiro/ui/components/input";
+import { useEffect, useState } from "react";
+import { client } from "@/utils/orpc";
+import { activate, org, unwrap, useAction } from "./common";
+import { workspace } from "./shell";
+
+function mask(s: string) {
+  return Array.from(
+    s,
+    (digit, i) => (({ 2: ".", 5: ".", 8: "/", 12: "-" })[i] ?? "") + digit,
+  ).join("");
+}
+function slugify(s: string) {
+  return s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+export function Company({ create = false }: { create?: boolean }) {
+  const { active, role } = workspace.useRouteContext();
+  const initial = create ? undefined : active;
+  const edit = create || hasPermission(role, { organization: ["update"] });
+  const [name, setName] = useState(initial?.name ?? "");
+  const [slug, setSlug] = useState<string>();
+  const [cnpj, setCnpj] = useState(normalizeCnpj(initial?.cnpj ?? ""));
+  const [regime, setRegime] = useState(initial?.regimeTributario ?? "");
+  const [status, setStatus] = useState("");
+  const valid = isValidCnpj(cnpj);
+  const action = useAction();
+  useEffect(() => {
+    if (!create || !valid) return;
+    let current = true;
+    setStatus("Consultando CNPJ…");
+    client.empresa
+      .consultarCnpj({ cnpj })
+      .then((data) => {
+        if (!current) return;
+        setName((n) => n || data.nomeFantasia || data.razaoSocial);
+        setRegime((r) => r || data.regimeSugerido || "");
+        setStatus("Confira os dados antes de continuar.");
+      })
+      .catch(() => {
+        if (current)
+          setStatus("Consulta indisponível. Preencha os dados manualmente.");
+      });
+    return () => {
+      current = false;
+    };
+  }, [cnpj, create, valid]);
+  return (
+    <>
+      <h1>{create ? "Nova empresa" : "Dados da empresa"}</h1>
+      <form
+        className="panel narrow"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!valid || !edit) return;
+          action.run(async () => {
+            const data = { name: name.trim(), cnpj, regimeTributario: regime };
+            if (create) {
+              const company = unwrap(
+                await org.create({ ...data, slug: slug ?? slugify(name) }),
+              );
+              await activate(company.id);
+            } else {
+              unwrap(await org.update({ organizationId: active?.id, data }));
+              location.reload();
+            }
+          }, "Não foi possível salvar. Confira o CNPJ e os dados da empresa.");
+        }}
+      >
+        {!edit && <p>Somente administradores podem alterar estes dados.</p>}
+        <fieldset disabled={!edit || action.busy}>
+          <label>
+            CNPJ
+            <Input
+              required
+              inputMode="numeric"
+              placeholder="00.000.000/0000-00"
+              value={mask(cnpj)}
+              onChange={(e) => {
+                const next = normalizeCnpj(e.target.value).slice(0, 14);
+                if (create && valid && next !== cnpj) {
+                  setName("");
+                  setRegime("");
+                }
+                setCnpj(next);
+                setStatus("");
+              }}
+            />
+          </label>
+          {cnpj.length === 14 && !valid && <p role="alert">CNPJ inválido.</p>}
+          {status && <p role="status">{status}</p>}
+          <label>
+            Nome da empresa
+            <Input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          {create && (
+            <label>
+              Identificador da empresa
+              <Input
+                required
+                pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                title="Use letras minúsculas, números e hífens"
+                value={slug ?? slugify(name)}
+                onChange={(e) => setSlug(e.target.value)}
+              />
+            </label>
+          )}
+          <label>
+            Regime tributário
+            <select
+              required
+              value={regime}
+              onChange={(e) => setRegime(e.target.value)}
+            >
+              <option value="">Selecione o regime</option>
+              <option value="mei">MEI</option>
+              <option value="simples">Simples Nacional</option>
+              <option value="presumido">Lucro Presumido</option>
+              <option value="real">Lucro Real</option>
+            </select>
+          </label>
+          {action.feedback}
+          {edit && (
+            <Button type="submit" disabled={!valid || !name.trim()}>
+              {create ? "Criar empresa" : "Salvar alterações"}
+            </Button>
+          )}
+        </fieldset>
+      </form>
+    </>
+  );
+}
