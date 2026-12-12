@@ -10,8 +10,15 @@ import { Retry } from "../company/common";
 import { iso, Money } from "../tesouraria/shared";
 import { ActionDialog, isOpen, Menu, type Operation } from "./actions";
 import { BillForm } from "./form";
+import { Portfolio } from "./portfolio";
 import { ApprovalLimit } from "./settings";
-import { api, type Bill, type Props, total } from "./shared";
+import {
+  type Bill,
+  billConfig,
+  type Natureza,
+  type Props,
+  total,
+} from "./shared";
 import "./pagar.css";
 
 const filters = {
@@ -20,40 +27,44 @@ const filters = {
   canceladas: "Canceladas",
   todas: "Todas",
 };
-const badges = {
-  vencida: <Badge variant="destructive">Vencida</Badge>,
-  hoje: (
-    <Badge variant="secondary" className="bg-amber-100 text-amber-900">
-      Vence hoje
-    </Badge>
-  ),
-  a_vencer: <Badge variant="secondary">A vencer</Badge>,
-  aprovacao: <Badge variant="outline">Aguardando aprovação</Badge>,
-  paga: (
-    <Badge variant="secondary" className="bg-emerald-100 text-emerald-800">
-      Paga
-    </Badge>
-  ),
-  cancelada: (
-    <Badge variant="secondary" className="text-muted-foreground">
-      Cancelada
-    </Badge>
-  ),
+const badges = (receiving: boolean) => {
+  return {
+    vencida: <Badge variant="destructive">Vencida</Badge>,
+    hoje: (
+      <Badge variant="secondary" className="bg-amber-100 text-amber-900">
+        Vence hoje
+      </Badge>
+    ),
+    a_vencer: <Badge variant="secondary">A vencer</Badge>,
+    aprovacao: <Badge variant="outline">Aguardando aprovação</Badge>,
+    paga: (
+      <Badge variant="secondary" className="bg-emerald-100 text-emerald-800">
+        {receiving ? "Recebida" : "Paga"}
+      </Badge>
+    ),
+    cancelada: (
+      <Badge variant="secondary" className="text-muted-foreground">
+        Cancelada
+      </Badge>
+    ),
+  };
 };
-function Summary({ rows }: { rows: Bill[] }) {
+function Summary({ rows, natureza }: { rows: Bill[]; natureza: Natureza }) {
   const date = new Date();
   const today = iso(date);
   date.setDate(date.getDate() + 7);
   const end = iso(date);
-  const groups = [
+  const groups: [string, Bill[]][] = [
     ["Vencidas", rows.filter((r) => r.vencimento < today)],
     ["Vencem hoje", rows.filter((r) => r.vencimento === today)],
     [
       "Próximos 7 dias",
       rows.filter((r) => r.vencimento > today && r.vencimento <= end),
     ],
-    ["Aguardando aprovação", rows.filter((r) => r.status === "aprovacao")],
-  ] as const;
+    natureza === "receber"
+      ? ["Total a receber", rows]
+      : ["Aguardando aprovação", rows.filter((r) => r.status === "aprovacao")],
+  ];
   return (
     <div className="pay-summary">
       {groups.map(([label, bills]) => (
@@ -70,8 +81,12 @@ function Summary({ rows }: { rows: Bill[] }) {
     </div>
   );
 }
-export function Payables(props: Props) {
-  const { company } = props;
+export function Bills(props: Props) {
+  const { company, natureza } = props;
+  const { api, action, role } = billConfig[natureza];
+  const receiving = natureza === "receber";
+  const statuses = badges(receiving);
+  const [portfolio, showPortfolio] = useState(false);
   const [current, setCurrent] = useState<Bill | null>();
   const [situacao, filter] = useState<keyof typeof filters>("abertas");
   const [de, from] = useState("");
@@ -80,9 +95,9 @@ export function Payables(props: Props) {
   function list(status: keyof typeof filters) {
     const input = { situacao: status, de, ate, busca };
     return {
-      queryKey: ["pagar", company, "lista", input],
+      queryKey: [natureza, company, "lista", input],
       queryFn: () => api.listar(input),
-      enabled: !invalid,
+      enabled: !invalid && !portfolio,
     };
   }
   const invalid = !!ate && de > ate;
@@ -102,10 +117,11 @@ export function Payables(props: Props) {
   return (
     <>
       <div className="line">
-        <h1>Contas a pagar</h1>
+        <h1>Contas a {natureza}</h1>
         {operation && (
           <ActionDialog
             company={company}
+            natureza={natureza}
             operation={operation}
             close={() => {
               start(undefined);
@@ -114,7 +130,20 @@ export function Payables(props: Props) {
           />
         )}
         <div className="flex flex-wrap gap-2">
-          <ApprovalLimit company={company} admin={props.admin} />
+          {receiving && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                select([]);
+                showPortfolio(!portfolio);
+              }}
+            >
+              {portfolio ? "Ver contas" : "Carteira"}
+            </Button>
+          )}
+          {!receiving && (
+            <ApprovalLimit company={company} admin={props.admin} />
+          )}
           {props.write && (
             <Button onClick={() => setCurrent(null)}>Nova conta</Button>
           )}
@@ -122,178 +151,189 @@ export function Payables(props: Props) {
         {current !== undefined && (
           <BillForm
             company={company}
+            natureza={natureza}
             bill={current ?? undefined}
             close={() => setCurrent(undefined)}
           />
         )}
       </div>
-      {open.data && <Summary rows={open.data} />}
-      <Card className="panel pay-filters">
-        <div className="flex flex-wrap gap-2">
-          {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => (
-            <Button
-              key={key}
-              aria-pressed={key === situacao}
-              variant={key === situacao ? "default" : "outline"}
-              onClick={() => {
-                select([]);
-                filter(key);
-              }}
-            >
-              {filters[key]}
-            </Button>
-          ))}
-        </div>
-        <div className="pay-fields">
-          <Label>
-            Buscar
-            <Input
-              type="search"
-              placeholder="Descrição, fornecedor ou documento"
-              maxLength={100}
-              value={busca}
-              onChange={(e) => {
-                select([]);
-                search(e.target.value);
-              }}
-            />
-          </Label>
-          <Label>
-            De
-            <Input
-              type="date"
-              value={de}
-              onChange={(e) => {
-                select([]);
-                from(e.target.value);
-              }}
-            />
-          </Label>
-          <Label>
-            Até
-            <Input
-              type="date"
-              value={ate}
-              onChange={(e) => {
-                select([]);
-                to(e.target.value);
-              }}
-            />
-          </Label>
-        </div>
-      </Card>
-      {invalid ? (
-        <p role="alert">A data inicial deve ser anterior ou igual à final.</p>
-      ) : query.isError || open.isError ? (
-        <Retry />
-      ) : query.isPending || open.isPending ? (
-        <p>Carregando contas…</p>
+      {portfolio ? (
+        <Portfolio {...props} />
       ) : (
         <>
-          {(query.data.length === 1000 || open.data.length === 1000) && (
-            <p>
-              Resultados limitados a 1.000 contas por consulta. Refine os
-              filtros para conferir os totais.
-            </p>
-          )}
-          {!days.size && (
-            <Card className="panel empty">
-              <h2>Nenhuma conta encontrada</h2>
-              <p>Experimente outra situação ou altere os filtros.</p>
-            </Card>
-          )}
-          {Array.from(days, ([day, rows]) => (
-            <section key={day} className="pay-day">
-              <div className="line">
-                <h2>
-                  <time dateTime={day}>
-                    {day.split("-").reverse().join("/")}
-                  </time>
-                </h2>
-                <strong>
-                  <Money value={total(rows)} />
-                </strong>
-              </div>
-              {rows.map((row) => (
-                <Card className="panel pay-row" key={row.id}>
-                  {isOpen(row) &&
-                    (row.status === "aprovacao"
-                      ? props.approve
-                      : props.write) && (
-                      <Checkbox
-                        aria-label={`Selecionar ${row.descricao}`}
-                        checked={ids.includes(row.id)}
-                        disabled={ids.length >= 200 && !ids.includes(row.id)}
-                        onCheckedChange={(checked) =>
-                          select((prev) =>
-                            checked
-                              ? [...prev, row.id]
-                              : prev.filter((id) => id !== row.id),
-                          )
-                        }
-                      />
-                    )}
-                  <div className="pay-info">
-                    <strong>
-                      {row.descricao}
-                      {row.parcelas > 1 &&
-                        ` · Parcela ${row.parcela}/${row.parcelas}`}
-                    </strong>
-                    <p>
-                      {[
-                        row.fornecedor,
-                        row.categoria,
-                        row.documento &&
-                          (/^\d{44,48}$/.test(row.documento)
-                            ? `Boleto …${row.documento.slice(-6)}`
-                            : `Doc. ${row.documento}`),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  </div>
-                  {badges[row.status]}
-                  <strong>
-                    <Money value={row.valor} />
-                  </strong>
-                  <Menu
-                    rights={props}
-                    row={row}
-                    edit={() => setCurrent(row)}
-                    start={start}
-                  />
-                </Card>
+          {open.data && <Summary natureza={natureza} rows={open.data} />}
+          <Card className="panel pay-filters">
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => (
+                <Button
+                  key={key}
+                  aria-pressed={key === situacao}
+                  variant={key === situacao ? "default" : "outline"}
+                  onClick={() => {
+                    select([]);
+                    filter(key);
+                  }}
+                >
+                  {receiving && key === "pagas" ? "Recebidas" : filters[key]}
+                </Button>
               ))}
-            </section>
-          ))}
-          {selected.length > 0 && (
-            <Card className="panel pay-bar">
-              <strong>
-                {selected.length}{" "}
-                {selected.length === 1 ? "selecionada" : "selecionadas"} ·{" "}
-                <Money value={total(selected)} />
-              </strong>
-              {selected.length === 200 && <span>Limite de 200 contas</span>}
-              <Button variant="ghost" onClick={() => select([])}>
-                Limpar
-              </Button>
-              {props.approve && pending.length > 0 && (
-                <Button
-                  variant="outline"
-                  onClick={() => start({ kind: "Aprovar", rows: pending })}
-                >
-                  Aprovar ({pending.length})
-                </Button>
+            </div>
+            <div className="pay-fields">
+              <Label>
+                Buscar
+                <Input
+                  type="search"
+                  placeholder={`Descrição, ${role} ou documento`}
+                  maxLength={100}
+                  value={busca}
+                  onChange={(e) => {
+                    select([]);
+                    search(e.target.value);
+                  }}
+                />
+              </Label>
+              <Label>
+                De
+                <Input
+                  type="date"
+                  value={de}
+                  onChange={(e) => {
+                    select([]);
+                    from(e.target.value);
+                  }}
+                />
+              </Label>
+              <Label>
+                Até
+                <Input
+                  type="date"
+                  value={ate}
+                  onChange={(e) => {
+                    select([]);
+                    to(e.target.value);
+                  }}
+                />
+              </Label>
+            </div>
+          </Card>
+          {invalid ? (
+            <p role="alert">
+              A data inicial deve ser anterior ou igual à final.
+            </p>
+          ) : query.isError || open.isError ? (
+            <Retry />
+          ) : query.isPending || open.isPending ? (
+            <p>Carregando contas…</p>
+          ) : (
+            <>
+              {(query.data.length === 1000 || open.data.length === 1000) && (
+                <p>
+                  Resultados limitados a 1.000 contas por consulta. Refine os
+                  filtros para conferir os totais.
+                </p>
               )}
-              {props.write && (
-                <Button
-                  disabled={!!pending.length}
-                  onClick={() => start({ kind: "Pagar", rows: selected })}
-                >
-                  Pagar
-                </Button>
+              {!days.size && (
+                <Card className="panel empty">
+                  <h2>Nenhuma conta encontrada</h2>
+                  <p>Experimente outra situação ou altere os filtros.</p>
+                </Card>
               )}
-            </Card>
+              {Array.from(days, ([day, rows]) => (
+                <section key={day} className="pay-day">
+                  <div className="line">
+                    <h2>
+                      <time dateTime={day}>
+                        {day.split("-").reverse().join("/")}
+                      </time>
+                    </h2>
+                    <strong>
+                      <Money value={total(rows)} />
+                    </strong>
+                  </div>
+                  {rows.map((row) => (
+                    <Card className="panel pay-row" key={row.id}>
+                      {isOpen(row) &&
+                        (row.status === "aprovacao"
+                          ? props.approve
+                          : props.write) && (
+                          <Checkbox
+                            aria-label={`Selecionar ${row.descricao}`}
+                            checked={ids.includes(row.id)}
+                            disabled={
+                              ids.length >= 200 && !ids.includes(row.id)
+                            }
+                            onCheckedChange={(checked) =>
+                              select((prev) =>
+                                checked
+                                  ? [...prev, row.id]
+                                  : prev.filter((id) => id !== row.id),
+                              )
+                            }
+                          />
+                        )}
+                      <div className="pay-info">
+                        <strong>
+                          {row.descricao}
+                          {row.parcelas > 1 &&
+                            ` · Parcela ${row.parcela}/${row.parcelas}`}
+                        </strong>
+                        <p>
+                          {[
+                            row.pessoa,
+                            row.categoria,
+                            row.documento &&
+                              (!receiving && /^\d{44,48}$/.test(row.documento)
+                                ? `Boleto …${row.documento.slice(-6)}`
+                                : `Doc. ${row.documento}`),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      {statuses[row.status]}
+                      <strong>
+                        <Money value={row.valor} />
+                      </strong>
+                      <Menu
+                        rights={props}
+                        row={row}
+                        edit={() => setCurrent(row)}
+                        start={start}
+                      />
+                    </Card>
+                  ))}
+                </section>
+              ))}
+              {selected.length > 0 && (
+                <Card className="panel pay-bar">
+                  <strong>
+                    {selected.length}{" "}
+                    {selected.length === 1 ? "selecionada" : "selecionadas"} ·{" "}
+                    <Money value={total(selected)} />
+                  </strong>
+                  {selected.length === 200 && <span>Limite de 200 contas</span>}
+                  <Button variant="ghost" onClick={() => select([])}>
+                    Limpar
+                  </Button>
+                  {props.approve && pending.length > 0 && (
+                    <Button
+                      variant="outline"
+                      onClick={() => start({ kind: "Aprovar", rows: pending })}
+                    >
+                      Aprovar ({pending.length})
+                    </Button>
+                  )}
+                  {props.write && (
+                    <Button
+                      disabled={!!pending.length}
+                      onClick={() => start({ kind: action, rows: selected })}
+                    >
+                      {action}
+                    </Button>
+                  )}
+                </Card>
+              )}
+            </>
           )}
         </>
       )}

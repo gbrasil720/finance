@@ -24,9 +24,18 @@ import {
   Money,
   api as treasury,
 } from "../tesouraria/shared";
-import { api, type Bill, type Props, total, useRefresh } from "./shared";
+import { reminders } from "./reminders";
+import {
+  type Bill,
+  billConfig,
+  type Natureza,
+  type Props,
+  api as payableApi,
+  total,
+  useRefresh,
+} from "./shared";
 export type Operation = {
-  kind: "Pagar" | "Aprovar" | "Estornar" | "Cancelar";
+  kind: "Receber" | "Pagar" | "Aprovar" | "Estornar" | "Cancelar";
   rows: Bill[];
 };
 export function isOpen(row: Bill) {
@@ -46,10 +55,22 @@ export function Menu({
   const open = isOpen(row);
   const pending = row.status === "aprovacao";
   const actions: Operation["kind"][] = [];
-  if (open && rights.write && !pending) actions.push("Pagar");
+  if (open && rights.write && !pending)
+    actions.push(billConfig[rights.natureza].action);
   if (pending && rights.approve) actions.push("Aprovar");
   if (open && rights.edit) actions.push("Cancelar");
   if (row.status === "paga" && rights.edit) actions.push("Estornar");
+  const links =
+    rights.write && rights.natureza === "receber" && row.status === "vencida"
+      ? reminders({
+          company: rights.companyName,
+          email: row.pessoaEmail,
+          telefone: row.pessoaTelefone,
+          descricao: row.descricao,
+          valor: row.valor,
+          vencimento: row.vencimento,
+        })
+      : [];
   if (!actions.length) return null;
   return (
     <DropdownMenu>
@@ -72,6 +93,11 @@ export function Menu({
             {kind}
           </DropdownMenuItem>
         ))}
+        {links.map(({ label, ...link }) => (
+          <DropdownMenuItem key={label} render={<a {...link}>{label}</a>}>
+            {label}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -80,15 +106,18 @@ export function ActionDialog({
   company,
   close,
   operation,
-}: { operation: Operation } & DialogProps) {
+  natureza,
+}: { operation: Operation; natureza: Natureza } & DialogProps) {
   const { kind, rows } = operation;
   const { busy, run, feedback } = useAction();
-  const refresh = useRefresh(company);
+  const refresh = useRefresh(company, natureza);
+  const { api, settle, noun } = billConfig[natureza];
+  const settling = kind === "Pagar" || kind === "Receber";
   const [account, select] = useState("");
   const query = useQuery({
     queryKey: ["tesouraria", company, "contas"],
     queryFn: () => treasury.conta.listar({ incluirInativos: true }),
-    enabled: kind === "Pagar",
+    enabled: settling,
   });
   const accounts = query.data?.filter((a) => a.ativo) ?? [];
   const planned = rows[0]?.contaFinanceiraId;
@@ -108,9 +137,9 @@ export function ActionDialog({
     await refresh();
     close();
   }
-  if (kind === "Pagar")
+  if (settling)
     return (
-      <Modal title="Pagar contas" close={close} busy={busy}>
+      <Modal title={`${kind} contas`} close={close} busy={busy}>
         {summary}
         {query.isError ? (
           <Retry />
@@ -118,7 +147,7 @@ export function ActionDialog({
           <p>Carregando contas…</p>
         ) : !contaFinanceiraId ? (
           <>
-            <p>Cadastre uma conta bancária ativa para pagar.</p>
+            <p>Cadastre uma conta bancária ativa para {natureza}.</p>
             <Button variant="outline" onClick={close}>
               Voltar
             </Button>
@@ -131,7 +160,7 @@ export function ActionDialog({
                 new FormData(event.currentTarget).get("data"),
               );
               run(async () => {
-                await api.pagar({ ids, contaFinanceiraId, data });
+                await settle({ ids, contaFinanceiraId, data });
                 await finish();
               });
             }}
@@ -151,11 +180,11 @@ export function ActionDialog({
               </Select>
             </Label>
             <Label>
-              Data do pagamento
+              Data do {noun}
               <Input required name="data" type="date" defaultValue={iso()} />
             </Label>
             {feedback}
-            <Footer label="Pagar" busy={busy} />
+            <Footer label={kind} busy={busy} />
           </form>
         )}
       </Modal>
@@ -172,20 +201,15 @@ export function ActionDialog({
       <AlertDialogContent className="workspace modal">
         <AlertDialogTitle>
           {kind}{" "}
-          {kind === "Estornar"
-            ? "pagamento"
-            : rows.length === 1
-              ? "conta"
-              : "contas"}
-          ?
+          {kind === "Estornar" ? noun : rows.length === 1 ? "conta" : "contas"}?
         </AlertDialogTitle>
         <AlertDialogDescription className="pay-description">
           {summary}
           <br />
           {kind === "Estornar"
-            ? "A saída será estornada e a conta voltará a ficar aberta."
+            ? `A ${natureza === "pagar" ? "saída" : "entrada"} será estornada e a conta voltará a ficar aberta.`
             : kind === "Cancelar"
-              ? "A conta sairá da agenda de pagamentos."
+              ? `A conta sairá da agenda de ${noun}s.`
               : "A aprovação libera o pagamento."}
         </AlertDialogDescription>
         {feedback}
@@ -198,7 +222,7 @@ export function ActionDialog({
             variant={kind === "Aprovar" ? "default" : "destructive"}
             onClick={() =>
               run(async () => {
-                if (kind === "Aprovar") await api.aprovar({ ids });
+                if (kind === "Aprovar") await payableApi.aprovar({ ids });
                 else if (kind === "Cancelar")
                   await api.cancelar({ id: first.id });
                 else await api.estornar({ id: first.id });
