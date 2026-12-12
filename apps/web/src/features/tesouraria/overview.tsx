@@ -7,15 +7,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Retry } from "../company/common";
 import { AccountForm } from "./account";
+import { Movement } from "./movement";
 import { type Account, api, labels, Money } from "./shared";
 import "./treasury.css";
 export function Overview({
   company,
   edit,
+  write,
 }: {
   company: string;
   edit: boolean;
+  write: boolean;
 }) {
+  const [mode, setMode] = useState<"movement" | "transfer">();
   const [all, setAll] = useState(false);
   const [current, setCurrent] = useState<Account | null>();
   const query = useQuery({
@@ -28,6 +32,14 @@ export function Overview({
   const rows = all ? query.data : active;
   return (
     <>
+      {write && mode && (
+        <Movement
+          accounts={active}
+          transfer={mode === "transfer"}
+          company={company}
+          close={() => setMode(undefined)}
+        />
+      )}
       <h1>Contas bancárias</h1>
       <Card className="panel treasury-summary">
         <div>
@@ -37,6 +49,20 @@ export function Overview({
           </strong>
         </div>
         <div className="treasury-actions">
+          {write && active.length > 0 && (
+            <>
+              <Button variant="outline" onClick={() => setMode("movement")}>
+                Lançar movimento
+              </Button>
+              <Button
+                variant="outline"
+                disabled={active.length < 2}
+                onClick={() => setMode("transfer")}
+              >
+                Transferir
+              </Button>
+            </>
+          )}
           {edit && <Button onClick={() => setCurrent(null)}>Nova conta</Button>}
         </div>
       </Card>
@@ -62,8 +88,8 @@ export function Overview({
       {rows.map((row) => {
         const details = [
           row.banco,
-          row.agencia && "Ag. " + row.agencia,
-          row.numero && "Conta " + row.numero,
+          row.agencia && `Ag. ${row.agencia}`,
+          row.numero && `Conta ${row.numero}`,
         ]
           .filter(Boolean)
           .join(" · ");

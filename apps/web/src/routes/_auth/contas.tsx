@@ -9,6 +9,7 @@ function Accounts() {
     <Overview
       key={active.id}
       company={active.id}
+      write={hasPermission(role, { lancamento: ["criar"] })}
       edit={hasPermission(role, { cadastro: ["editar"] })}
     />
   );
