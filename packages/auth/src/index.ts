@@ -44,6 +44,28 @@ const escapeHtml = (s: string) =>
       ]!,
   );
 
+/** Sends via Resend; logs the link only in development, fails closed otherwise. */
+async function deliver(input: {
+  to: string;
+  subject: string;
+  html: string;
+  link: string;
+  idempotencyKey: string;
+}) {
+  if (!env.RESEND_API_KEY) {
+    if (env.NODE_ENV === "production") {
+      throw new APIError("INTERNAL_SERVER_ERROR", {
+        message: "Envio de e-mail não configurado",
+      });
+    }
+    console.warn(`[email] ${input.to}: ${input.subject} -> ${input.link}`);
+    return;
+  }
+  const { sendEmail } = await import("@gestor-financeiro/email");
+  const { link: _link, ...email } = input;
+  await sendEmail(email);
+}
+
 async function sendInvitationEmail(data: {
   id: string;
   email: string;
@@ -52,16 +74,11 @@ async function sendInvitationEmail(data: {
   inviter: { user: { name: string } };
 }) {
   const link = `${env.CORS_ORIGIN}/convite/${encodeURIComponent(data.id)}`;
-  if (!env.RESEND_API_KEY) {
-    // ponytail: dev fallback, no email provider configured
-    console.warn(`[convite] ${data.email} -> ${link}`);
-    return;
-  }
-  const { sendEmail } = await import("@gestor-financeiro/email");
-  await sendEmail({
+  await deliver({
     to: data.email,
     subject: `Convite para ${data.organization.name}`,
     html: `<p>${escapeHtml(data.inviter.user.name)} convidou você para a empresa <strong>${escapeHtml(data.organization.name)}</strong> como ${escapeHtml(data.role)}.</p><p><a href="${escapeHtml(link)}">Aceitar convite</a></p>`,
+    link,
     idempotencyKey: `invite-${data.id}`,
   });
 }
