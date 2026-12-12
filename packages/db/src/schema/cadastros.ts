@@ -1,0 +1,75 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { tenantPolicy } from "./audit";
+import { organization } from "./auth";
+
+// Cadastros are never deleted (future lançamentos reference them): set ativo=false.
+const base = {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: text("organization_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  ativo: boolean("ativo").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+};
+
+/** Clientes e fornecedores: one row can be both. */
+export const pessoa = pgTable(
+  "pessoa",
+  {
+    ...base,
+    nome: text("nome").notNull(),
+    documento: text("documento"),
+    cliente: boolean("cliente").default(false).notNull(),
+    fornecedor: boolean("fornecedor").default(false).notNull(),
+    email: text("email"),
+    telefone: text("telefone"),
+  },
+  (t) => [
+    uniqueIndex("pessoa_org_documento_uidx")
+      .on(t.organizationId, t.documento)
+      .where(sql`${t.documento} is not null`),
+    tenantPolicy(),
+  ],
+).enableRLS();
+
+/** Plano de contas: the dotted código (ex. 4.1.02) defines hierarchy and DRE line. */
+export const conta = pgTable(
+  "conta",
+  {
+    ...base,
+    codigo: text("codigo").notNull(),
+    nome: text("nome").notNull(),
+  },
+  (t) => [
+    uniqueIndex("conta_org_codigo_uidx").on(t.organizationId, t.codigo),
+    tenantPolicy(),
+  ],
+).enableRLS();
+
+export const centroCusto = pgTable(
+  "centro_custo",
+  { ...base, nome: text("nome").notNull() },
+  (t) => [
+    uniqueIndex("centro_custo_org_nome_uidx").on(t.organizationId, t.nome),
+    tenantPolicy(),
+  ],
+).enableRLS();
+
+export const formaPagamento = pgTable(
+  "forma_pagamento",
+  { ...base, nome: text("nome").notNull() },
+  (t) => [
+    uniqueIndex("forma_pagamento_org_nome_uidx").on(t.organizationId, t.nome),
+    tenantPolicy(),
+  ],
+).enableRLS();
