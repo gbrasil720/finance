@@ -80,7 +80,7 @@ export function Overview(props: Context) {
       </div>
       {history ? (
         <History {...props} />
-      ) : linhas.length ? (
+      ) : linhas.length || movimentos.length ? (
         <Board {...props} data={query.data} />
       ) : (
         <Card className="panel empty">
@@ -148,6 +148,12 @@ function Board(props: Context & { data: Pending }) {
             <Landmark />
             Extrato do banco <Badge variant="secondary">{linhas.length}</Badge>
           </h2>
+          {!linhas.length && (
+            <p className="mt-3" role="status">
+              Todas as linhas do banco foram tratadas. Confira os movimentos do
+              sistema que não aparecem no extrato.
+            </p>
+          )}
           {(selected ? [selected] : linhas).map((line) => (
             <Card key={line.id} className="panel" data-selected={!!selected}>
               <Entry row={line} />
