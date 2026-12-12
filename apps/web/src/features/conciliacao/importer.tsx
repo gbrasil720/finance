@@ -112,8 +112,8 @@ function FileDialog(props: Context & { close: () => void }) {
                 {[incoming, outgoing].map((group) => (
                   <div className="line" key={group === incoming ? "in" : "out"}>
                     <span>
-                      {group.length}{" "}
-                      {group === incoming ? "entradas" : "saídas"}
+                      {group.length} {group === incoming ? "entrada" : "saída"}
+                      {group.length === 1 ? "" : "s"}
                     </span>
                     <Money value={total(group)} flow />
                   </div>
