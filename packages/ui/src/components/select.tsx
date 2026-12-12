@@ -1,19 +1,37 @@
-import * as Primitive from "@radix-ui/react-select";
+import { Select as Primitive } from "@base-ui/react/select";
 import { Check, ChevronDown } from "lucide-react";
-import { type ComponentProps, useState } from "react";
+import {
+  Children,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+  useState,
+} from "react";
+
+type ItemProps = { value: string; children: ReactNode };
 
 export function Select({
   children,
   placeholder,
   "aria-label": label,
+  onValueChange,
   ...props
-}: ComponentProps<typeof Primitive.Root> & {
+}: Omit<Primitive.Root.Props<string>, "onValueChange" | "items"> & {
   placeholder?: string;
   "aria-label"?: string;
+  onValueChange?: (value: string) => void;
 }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  // Base UI shows the raw value unless it knows each item's label.
+  const items = Children.toArray(children)
+    .filter((c): c is ReactElement<ItemProps> => isValidElement(c))
+    .map((c) => ({ value: c.props.value, label: c.props.children }));
   return (
-    <Primitive.Root {...props}>
+    <Primitive.Root
+      {...props}
+      items={items}
+      onValueChange={(value) => value !== null && onValueChange?.(value)}
+    >
       <Primitive.Trigger
         ref={setTrigger}
         aria-label={label}
@@ -21,28 +39,28 @@ export function Select({
         className="flex items-center justify-between gap-2 text-left [&>span:first-child]:truncate"
       >
         <Primitive.Value placeholder={placeholder} />
-        <Primitive.Icon asChild>
-          <ChevronDown className="size-4 shrink-0" />
-        </Primitive.Icon>
+        <Primitive.Icon render={<ChevronDown className="size-4 shrink-0" />} />
       </Primitive.Trigger>
       <Primitive.Portal
-        container={trigger?.closest<HTMLElement>('[data-slot="sheet-content"]')}
+        container={
+          trigger?.closest<HTMLElement>('[data-slot="sheet-content"]') ??
+          undefined
+        }
       >
-        <Primitive.Content
-          position="popper"
+        <Primitive.Positioner
           sideOffset={4}
-          className="bg-popover text-popover-foreground z-50 max-h-(--radix-select-content-available-height) w-(--radix-select-trigger-width) overflow-hidden rounded-lg border shadow-md"
+          alignItemWithTrigger={false}
+          className="z-50"
         >
-          <Primitive.Viewport className="p-1">{children}</Primitive.Viewport>
-        </Primitive.Content>
+          <Primitive.Popup className="bg-popover text-popover-foreground max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded-lg border p-1 shadow-md">
+            {children}
+          </Primitive.Popup>
+        </Primitive.Positioner>
       </Primitive.Portal>
     </Primitive.Root>
   );
 }
-export function SelectItem({
-  children,
-  ...props
-}: ComponentProps<typeof Primitive.Item>) {
+export function SelectItem({ children, ...props }: Primitive.Item.Props) {
   return (
     <Primitive.Item
       className="data-highlighted:bg-accent data-highlighted:text-accent-foreground flex cursor-pointer items-center justify-between gap-1 rounded-md px-2 py-2 text-sm break-words outline-none"
