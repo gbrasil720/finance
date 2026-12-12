@@ -1,5 +1,6 @@
 import type { RouterClient } from "@orpc/server";
 import { cadastrosModule } from "./modules/cadastros";
+import { conciliacaoModule } from "./modules/conciliacao";
 import { empresaModule } from "./modules/empresa";
 import { healthModule } from "./modules/health";
 import { pagarModule, receberModule } from "./modules/pagar";
@@ -10,6 +11,7 @@ export const appRouter = {
   empresa: empresaModule,
   cadastros: cadastrosModule,
   tesouraria: tesourariaModule,
+  conciliacao: conciliacaoModule,
   pagar: pagarModule,
   receber: receberModule,
 };
