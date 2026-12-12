@@ -189,14 +189,14 @@ export function createAuth() {
               entityId: organization.id,
             });
           },
-          afterAddMember: async ({ member, organization }) => {
+          afterAddMember: async ({ member, user, organization }) => {
             await audit({
               organizationId: organization.id,
               userId: (await actorId()) ?? member.userId,
               action: "entrar",
               entity: "membro",
               entityId: member.id,
-              data: { role: member.role },
+              data: { email: user.email, role: member.role },
             });
           },
           afterRemoveMember: async ({ member, user, organization }) => {
@@ -212,6 +212,7 @@ export function createAuth() {
           afterUpdateMemberRole: async ({
             member,
             previousRole,
+            user,
             organization,
           }) => {
             await audit({
@@ -220,7 +221,7 @@ export function createAuth() {
               action: "alterar_papel",
               entity: "membro",
               entityId: member.id,
-              data: { de: previousRole, para: member.role },
+              data: { email: user.email, de: previousRole, para: member.role },
             });
           },
           afterCreateInvitation: async ({ invitation, inviter }) => {
@@ -240,6 +241,28 @@ export function createAuth() {
               action: "cancelar",
               entity: "convite",
               entityId: invitation.id,
+              data: { email: invitation.email, role: invitation.role },
+            });
+          },
+          // Accepting an invitation adds the member without afterAddMember.
+          afterAcceptInvitation: async ({ invitation, member, user }) => {
+            await audit({
+              organizationId: invitation.organizationId,
+              userId: user.id,
+              action: "aceitar",
+              entity: "convite",
+              entityId: member.id,
+              data: { email: user.email, role: member.role },
+            });
+          },
+          afterRejectInvitation: async ({ invitation, user }) => {
+            await audit({
+              organizationId: invitation.organizationId,
+              userId: user.id,
+              action: "recusar",
+              entity: "convite",
+              entityId: invitation.id,
+              data: { email: invitation.email },
             });
           },
         },

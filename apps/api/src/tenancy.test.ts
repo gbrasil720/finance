@@ -183,6 +183,14 @@ describe.skipIf(!url)("multi-tenancy", () => {
     const change = rows.find((r) => r.action === "alterar_papel");
     const sessionA = await mod.auth.api.getSession({ headers: a });
     expect(change?.userId).toBe(sessionA!.user.id);
-    expect(change?.data).toEqual({ de: "leitor", para: "financeiro" });
+    expect(change?.data).toEqual({
+      email: `b${run}@teste.dev`,
+      de: "leitor",
+      para: "financeiro",
+    });
+    const accepted = rows.find((r) => r.action === "aceitar");
+    expect(accepted?.userId).toBe(
+      full?.members.find((m) => m.role !== "admin")?.userId,
+    );
   });
 });
