@@ -5,7 +5,6 @@ import {
   formaPagamento,
   pessoa,
 } from "@gestor-financeiro/db/schema/cadastros";
-import { recordAudit } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
 import {
   and,
@@ -20,52 +19,11 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 import { can, orgProcedure } from "../../index";
+import { achou, log, unico } from "../helpers";
 import { formasPadrao, modeloPlano, setores } from "./modelos";
 
 // Leitura: qualquer membro. Escrita: admin e financeiro.
 const editar = can({ cadastro: ["editar"] });
-
-type Ctx = {
-  tx: Parameters<typeof recordAudit>[0];
-  organizationId: string;
-  session: { user: { id: string } };
-};
-
-function log(
-  c: Ctx,
-  action: string,
-  entity: string,
-  entityId: string,
-  data?: unknown,
-) {
-  return recordAudit(c.tx, {
-    organizationId: c.organizationId,
-    userId: c.session.user.id,
-    action,
-    entity,
-    entityId,
-    data,
-  });
-}
-
-/** Unique-index violations become a readable CONFLICT. */
-async function unico<T>(query: Promise<T>, message: string) {
-  try {
-    return await query;
-  } catch (e) {
-    const code =
-      (e as { code?: string; cause?: { code?: string } }).cause?.code ??
-      (e as { code?: string }).code;
-    if (code === "23505") throw new ORPCError("CONFLICT", { message });
-    throw e;
-  }
-}
-
-function achou<T>(row: T | undefined) {
-  if (!row)
-    throw new ORPCError("NOT_FOUND", { message: "Cadastro não encontrado" });
-  return row;
-}
 
 const nome = z.string().trim().min(1, "Informe o nome").max(200);
 const vazio = (v: unknown) =>
