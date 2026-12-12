@@ -1,0 +1,45 @@
+.workspace .panel:is(.treasury-summary, .treasury-account) {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.workspace .panel.treasury-summary {
+  background: #faf2e7;
+  border-color: #ecdac5;
+}
+.workspace .panel.treasury-account {
+  margin-top: 12px;
+  padding-block: 20px;
+  gap: 12px 24px;
+}
+.treasury-account > div:first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.treasury-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.treasury-actions:empty {
+  display: none;
+}
+@media (max-width: 600px) {
+  .treasury-actions {
+    width: 100%;
+  }
+  .treasury-actions > * {
+    flex: 1 1 auto;
+  }
+  .workspace .panel.treasury-account {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .treasury-account > div:first-child {
+    flex: auto;
+  }
+}
