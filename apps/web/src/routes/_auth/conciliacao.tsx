@@ -6,6 +6,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { Retry } from "@/features/company/common";
 import { Importer } from "@/features/conciliacao/importer";
+import { Overview } from "@/features/conciliacao/overview";
 import { api } from "@/features/tesouraria/shared";
 export const Route = createFileRoute("/_auth/conciliacao")({
   validateSearch: z.object({ conta: z.uuid().optional().catch(undefined) }),
@@ -30,32 +31,35 @@ function Accounts() {
       <h1>Conciliação bancária</h1>
       {account ? (
         <>
-          <div className="mt-5 grid max-w-sm min-w-0">
-            <Select
-              aria-label="Conta financeira"
-              value={account.id}
-              onValueChange={(conta) => navigate({ search: { conta } })}
-            >
-              {accounts.data.map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {a.nome}
-                </SelectItem>
-              ))}
-            </Select>
+          <div className="line mt-5">
+            <div className="grid w-full max-w-sm min-w-0 grid-cols-1">
+              <Select
+                aria-label="Conta financeira"
+                value={account.id}
+                onValueChange={(conta) => navigate({ search: { conta } })}
+              >
+                {accounts.data.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    {a.nome}
+                  </SelectItem>
+                ))}
+              </Select>
+            </div>
+            {write && (
+              <Importer
+                key={account.id}
+                company={active.id}
+                contaId={account.id}
+                write={write}
+              />
+            )}
           </div>
-          {write && (
-            <Importer
-              key={account.id}
-              company={active.id}
-              contaId={account.id}
-              write={write}
-            />
-          )}
-          <p>
-            {write
-              ? "Compare o extrato com os movimentos da conta."
-              : "Consulta do extrato e dos movimentos da conta."}
-          </p>
+          <Overview
+            key={active.id + account.id}
+            company={active.id}
+            contaId={account.id}
+            write={write}
+          />
         </>
       ) : (
         <Card className="panel empty">
