@@ -39,7 +39,7 @@ export function CashPreview() {
           <ChartSpline size={21} />
           Fluxo de caixa
         </h2>
-        <div className="gf-tabs">
+        <div className="gf-tabs" role="group" aria-label="Período da projeção">
           {[30, 60, 90].map((period) => (
             <button
               key={period}
