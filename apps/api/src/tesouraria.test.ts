@@ -174,6 +174,24 @@ describe.skipIf(!url)("tesouraria", () => {
         a,
       ),
     ).rejects.toThrow(/movimentos antes/);
+
+    // Clearing an optional field on a full edit really clears it.
+    const dados = {
+      nome: "Caixa loja",
+      tipo: "caixa",
+      dataSaldoInicial: "2026-01-01",
+    };
+    await call(
+      t().conta.atualizar,
+      { id: caixa.id, dados: { ...dados, banco: "X" } },
+      a,
+    );
+    const limpa = await call<{ banco: string | null }>(
+      t().conta.atualizar,
+      { id: caixa.id, dados: { ...dados, banco: "" } },
+      a,
+    );
+    expect(limpa.banco).toBeNull();
   });
 
   test("tenants and roles are isolated", async () => {

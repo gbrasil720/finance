@@ -135,7 +135,17 @@ const contaModule = {
       const [row] = await unico(
         context.tx
           .update(contaFinanceira)
-          .set(dados)
+          // A full edit clears optional fields left empty (undefined is skipped).
+          .set(
+            "nome" in dados
+              ? {
+                  ...dados,
+                  banco: dados.banco ?? null,
+                  agencia: dados.agencia ?? null,
+                  numero: dados.numero ?? null,
+                }
+              : dados,
+          )
           .where(eq(contaFinanceira.id, input.id))
           .returning(),
         nomeDuplicado,

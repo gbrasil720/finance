@@ -110,7 +110,17 @@ const pessoaModule = {
       const [row] = await unico(
         context.tx
           .update(pessoa)
-          .set(input.dados)
+          // A full edit clears optional fields left empty (undefined is skipped).
+          .set(
+            "nome" in input.dados
+              ? {
+                  ...input.dados,
+                  documento: input.dados.documento ?? null,
+                  email: input.dados.email ?? null,
+                  telefone: input.dados.telefone ?? null,
+                }
+              : input.dados,
+          )
           .where(eq(pessoa.id, input.id))
           .returning(),
         documentoDuplicado,
