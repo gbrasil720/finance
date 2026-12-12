@@ -1,7 +1,7 @@
 // Integration test: needs a migrated Postgres.
 // TEST_DATABASE_URL=postgresql://... pnpm vitest run apps/api
 import { beforeAll, describe, expect, test } from "vitest";
-import { somarMeses, statusDe } from "./modules/pagar";
+import { somarMeses, statusDe } from "./modules/pagar/datas";
 import { loadApp } from "./test-helpers";
 
 test("somarMeses clamps to the end of the month", () => {
@@ -206,7 +206,7 @@ describe.skipIf(!url)("contas a pagar", () => {
         { id: ext.movimentos[0]?.id },
         fin,
       ),
-    ).rejects.toThrow(/estorne o pagamento/);
+    ).rejects.toThrow(/estorne a baixa/);
 
     await call(p().estornar, { id: pequena?.id }, fin);
     const [depois] = await call<{ saldo: number }[]>(
