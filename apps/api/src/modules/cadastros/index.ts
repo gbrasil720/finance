@@ -7,7 +7,17 @@ import {
 } from "@gestor-financeiro/db/schema/cadastros";
 import { recordAudit } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, ilike, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import { can, orgProcedure } from "../../index";
 import { formasPadrao, modeloPlano, setores } from "./modelos";
@@ -171,10 +181,38 @@ const pessoaModule = {
         });
         return [];
       });
-      const inseridas = validas.length
+      // Without CPF/CNPJ the name is the only key: skip names already
+      // registered without a document, and repeats inside the file.
+      const semDoc = (nome: string) => nome.trim().toLowerCase();
+      const nomes = validas
+        .filter((p) => !p.documento)
+        .map((p) => semDoc(p.nome));
+      const vistos = new Set(
+        nomes.length
+          ? (
+              await context.tx
+                .select({ nome: sql<string>`lower(trim(${pessoa.nome}))` })
+                .from(pessoa)
+                .where(
+                  and(
+                    isNull(pessoa.documento),
+                    inArray(sql`lower(trim(${pessoa.nome}))`, nomes),
+                  ),
+                )
+            ).map((r) => r.nome)
+          : [],
+      );
+      const novas = validas.filter((p) => {
+        if (p.documento) return true;
+        const chave = semDoc(p.nome);
+        if (vistos.has(chave)) return false;
+        vistos.add(chave);
+        return true;
+      });
+      const inseridas = novas.length
         ? await context.tx
             .insert(pessoa)
-            .values(validas)
+            .values(novas)
             .onConflictDoNothing({
               target: [pessoa.organizationId, pessoa.documento],
               where: sql`${pessoa.documento} is not null`,

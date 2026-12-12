@@ -126,6 +126,23 @@ describe.skipIf(!url)("cadastros", () => {
     expect(r.importadas).toBe(2);
     expect(r.duplicadas).toBe(1);
     expect(r.erros.map((e) => e.linha)).toEqual([3]);
+
+    // Re-importing rows without CPF/CNPJ does not duplicate them by name.
+    const again = await call<
+      unknown,
+      { importadas: number; duplicadas: number }
+    >(
+      c().pessoa.importar,
+      {
+        linhas: [
+          { nome: " sem documento ", fornecedor: true },
+          { nome: "Novo sem doc", cliente: true },
+          { nome: "novo sem doc", cliente: true },
+        ],
+      },
+      a,
+    );
+    expect(again).toMatchObject({ importadas: 1, duplicadas: 2 });
   });
 
   test("leitor reads but cannot write", async () => {
