@@ -77,3 +77,11 @@ export function Footer({
     </div>
   );
 }
+
+export function formatDocument(value: string | null | undefined) {
+  return (
+    value
+      ?.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4")
+      .replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") ?? ""
+  );
+}

@@ -1,10 +1,19 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { Label } from "@gestor-financeiro/ui/components/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@gestor-financeiro/ui/components/table";
+import { CircleAlert, CircleCheck, Copy } from "lucide-react";
 import { useState } from "react";
 import { UserError, useAction } from "@/features/company/common";
 import { parseCsv, template } from "./csv";
-import { api, Modal } from "./shared";
+import { api, formatDocument, Modal } from "./shared";
 export function Importer({ refresh }: { refresh: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   return (
@@ -30,19 +39,49 @@ function Upload({
   return (
     <Modal title="Importar planilha" close={close} busy={action.busy}>
       {result ? (
-        <div role="status">
-          <strong>
-            Importadas: {result.importadas} · Duplicadas: {result.duplicadas} ·
-            Erros: {result.erros.length}
-          </strong>
-          <ul>
-            {result.erros.map((e) => (
-              <li key={e.linha}>
-                Linha {e.linha + 1} — {e.motivo}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <section className="import-panel grid gap-4" role="status">
+          <div className="import-counts">
+            <div className="import-ok">
+              <CircleCheck />
+              <strong>{result.importadas}</strong>Importadas
+            </div>
+            <div className="import-skip">
+              <Copy />
+              <strong>{result.duplicadas}</strong>Já existiam
+            </div>
+            <div className="import-error">
+              <CircleAlert />
+              <strong>{result.erros.length}</strong>Erros
+            </div>
+          </div>
+          {result.duplicadas > 0 && (
+            <p>Linhas com CPF/CNPJ já cadastrado foram ignoradas.</p>
+          )}
+          {!result.duplicadas && !result.erros.length && (
+            <strong>Todos os cadastros foram importados com sucesso.</strong>
+          )}
+          {!!result.erros.length && (
+            <>
+              <strong>Linhas para corrigir</strong>
+              <ul className="import-issues">
+                {result.erros.map(({ linha, motivo }) => {
+                  const row = rows[linha - 1];
+                  return (
+                    <li key={linha}>
+                      <strong>
+                        Linha {linha + 1} · {row?.nome || "Sem nome"}
+                      </strong>
+                      {row?.documento && (
+                        <div>{formatDocument(row.documento)}</div>
+                      )}
+                      <div className="import-reason">{motivo}</div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
       ) : (
         <>
           <p>
@@ -86,31 +125,7 @@ function Upload({
               }}
             />
           </Label>
-          {!!rows.length && (
-            <div className="min-w-0">
-              <strong>Prévia · {rows.length} registro(s)</strong>
-              {rows.slice(0, 4).map((row, i) => (
-                <p className="wrap-anywhere" key={JSON.stringify([i, row])}>
-                  {i + 2}.{" "}
-                  {[
-                    row.nome,
-                    row.documento,
-                    row.cliente
-                      ? row.fornecedor
-                        ? "Ambos"
-                        : "Cliente"
-                      : row.fornecedor
-                        ? "Fornecedor"
-                        : "Tipo inválido",
-                    row.email,
-                    row.telefone,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              ))}
-            </div>
-          )}
+          {!!rows.length && <Preview rows={rows} />}
         </>
       )}
       {action.feedback}
@@ -133,5 +148,76 @@ function Upload({
         )}
       </div>
     </Modal>
+  );
+}
+
+function Preview({ rows }: { rows: ReturnType<typeof parseCsv> }) {
+  const invalid = rows.filter(
+    (row) => !row.nome || !(row.cliente || row.fornecedor),
+  ).length;
+  return (
+    <section className="import-panel grid gap-2">
+      <strong>
+        Prévia · {rows.length} {rows.length === 1 ? "registro" : "registros"}
+      </strong>
+      {invalid > 0 && (
+        <div className="import-reason" role="status">
+          Linhas com nome ausente ou tipo inválido: {invalid}. Corrija o CSV e
+          selecione o arquivo novamente ou prossiga com a importação parcial.
+        </div>
+      )}
+      <div className="scroll import-preview">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Linha</TableHead>
+              <TableHead>Nome</TableHead>
+              <TableHead>CPF/CNPJ</TableHead>
+              <TableHead>Tipo</TableHead>
+              <TableHead>Contato</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row, i) => {
+              const tipo = row.cliente
+                ? row.fornecedor
+                  ? "Ambos"
+                  : "Cliente"
+                : row.fornecedor
+                  ? "Fornecedor"
+                  : null;
+              return (
+                <TableRow
+                  key={JSON.stringify([i, row.nome])}
+                  data-invalid={!row.nome || !tipo}
+                >
+                  <TableCell data-label="Linha">{i + 2}</TableCell>
+                  <TableCell data-label="Nome">
+                    {row.nome || (
+                      <strong className="import-reason">Nome ausente</strong>
+                    )}
+                  </TableCell>
+                  <TableCell data-label="CPF/CNPJ">
+                    {formatDocument(row.documento) || "—"}
+                  </TableCell>
+                  <TableCell data-label="Tipo">
+                    {tipo || (
+                      <strong className="import-reason">Tipo inválido</strong>
+                    )}
+                  </TableCell>
+                  <TableCell data-label="Contato">
+                    <div>
+                      {row.email}
+                      {row.email && row.telefone && <br />}
+                      {row.telefone || (!row.email && "—")}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
   );
 }

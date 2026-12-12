@@ -17,16 +17,18 @@ import { useState } from "react";
 import { Retry, useAction } from "@/features/company/common";
 import { client } from "@/utils/orpc";
 import { Importer } from "./importer";
-import { api, Footer, Inactive, Modal, type Props, useRefresh } from "./shared";
+import {
+  api,
+  Footer,
+  formatDocument,
+  Inactive,
+  Modal,
+  type Props,
+  useRefresh,
+} from "./shared";
 
 type Person = Awaited<ReturnType<typeof api.pessoa.listar>>[number];
-function format(value: string | null) {
-  return (
-    value
-      ?.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4")
-      .replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") ?? ""
-  );
-}
+
 export function People({ company, edit }: Props) {
   const [all, setAll] = useState(false);
   const [search, setSearch] = useState("");
@@ -113,7 +115,7 @@ export function People({ company, edit }: Props) {
                     {!p.ativo && <Badge variant="secondary">Inativo</Badge>}
                   </TableCell>
                   <TableCell data-label="Documento" data-empty={!p.documento}>
-                    {format(p.documento) || "—"}
+                    {formatDocument(p.documento) || "—"}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
@@ -188,7 +190,7 @@ function PersonForm({
   close: () => void;
   refresh: () => Promise<void>;
 }) {
-  const [doc, setDoc] = useState(format(person?.documento ?? null));
+  const [doc, setDoc] = useState(formatDocument(person?.documento ?? null));
   const [nome, setNome] = useState(person?.nome ?? "");
   const [tipo, setTipo] = useState(
     person?.fornecedor ? (person.cliente ? "ambos" : "fornecedor") : "cliente",
