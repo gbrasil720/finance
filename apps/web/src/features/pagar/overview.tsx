@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Retry } from "../company/common";
 import { iso, Money } from "../tesouraria/shared";
+import { BillForm } from "./form";
 import { api, type Bill, type Props, total } from "./shared";
 import "./pagar.css";
 
@@ -68,6 +69,7 @@ function Summary({ rows }: { rows: Bill[] }) {
 }
 export function Payables(props: Props) {
   const { company } = props;
+  const [current, setCurrent] = useState<Bill | null>();
   const [situacao, filter] = useState<keyof typeof filters>("abertas");
   const [de, from] = useState("");
   const [ate, to] = useState("");
@@ -93,6 +95,16 @@ export function Payables(props: Props) {
     <>
       <div className="line">
         <h1>Contas a pagar</h1>
+        {props.write && (
+          <Button onClick={() => setCurrent(null)}>Nova conta</Button>
+        )}
+        {current !== undefined && (
+          <BillForm
+            company={company}
+            bill={current ?? undefined}
+            close={() => setCurrent(undefined)}
+          />
+        )}
       </div>
       {open.data && <Summary rows={open.data} />}
       <Card className="panel pay-filters">

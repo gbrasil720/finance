@@ -1,0 +1,284 @@
+import { lerBoleto } from "@gestor-financeiro/auth/boleto";
+import { Input } from "@gestor-financeiro/ui/components/input";
+import { Label } from "@gestor-financeiro/ui/components/label";
+import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
+import { Textarea } from "@gestor-financeiro/ui/components/textarea";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { client } from "@/utils/orpc";
+import { Retry, UserError, useAction } from "../company/common";
+import { Footer, Modal } from "../company/modal";
+import { cents, type DialogProps, Money } from "../tesouraria/shared";
+import { api, type Bill, decimal, useRefresh } from "./shared";
+
+function Choice({
+  label,
+  name,
+  initial,
+  options,
+}: {
+  label: string;
+  name: string;
+  initial?: string | null;
+  options: {
+    id: string;
+    nome: string;
+    ativo: boolean;
+    codigo?: string | null;
+  }[];
+}) {
+  return (
+    <Label>
+      {label}
+      <Select aria-label={label} name={name} defaultValue={initial ?? ""}>
+        <SelectItem value="">Não informado</SelectItem>
+        {options
+          .filter((o) => o.ativo || o.id === initial)
+          .map((o) => (
+            <SelectItem value={o.id} key={o.id}>
+              {o.codigo ? `${o.codigo} · ${o.nome}` : o.nome}
+            </SelectItem>
+          ))}
+      </Select>
+    </Label>
+  );
+}
+function Preview({
+  raw,
+  vezes,
+  split,
+}: {
+  raw: string;
+  vezes: number;
+  split: boolean;
+}) {
+  if (!Number.isInteger(vezes) || vezes < 2 || vezes > 120) return null;
+  let amount: number;
+  try {
+    amount = cents(raw);
+  } catch {
+    return null;
+  }
+  if (amount <= 0) return null;
+  const part = split ? Math.floor(amount / vezes) : amount;
+  if (!part)
+    return (
+      <p role="alert">Valor insuficiente para essa quantidade de parcelas.</p>
+    );
+  const extra = split ? amount % vezes : 0;
+  return (
+    <p>
+      {extra > 0 && (
+        <>
+          1ª de <Money value={part + extra} /> e{" "}
+        </>
+      )}
+      {extra ? vezes - 1 : vezes}x de <Money value={part} />
+    </p>
+  );
+}
+export function BillForm({
+  company,
+  close,
+  bill,
+}: { bill?: Bill } & DialogProps) {
+  const { busy, feedback, run } = useAction();
+  const refresh = useRefresh(company);
+  const [raw, amount] = useState(bill ? decimal(bill.valor) : "");
+  const [vencimento, due] = useState(bill?.vencimento ?? "");
+  const [documento, document] = useState(bill?.documento ?? "");
+  const [invalid, error] = useState(false);
+  const [modo, mode] = useState("nenhuma");
+  const [times, count] = useState("2");
+  const vezes = Number(times);
+  const options = useQuery({
+    queryKey: ["cadastros", company, "pagar", bill?.id],
+    queryFn: async () => {
+      const input = { incluirInativos: !!bill };
+      const [people, accounts, centers, banks] = await Promise.all([
+        client.cadastros.pessoa.listar({ ...input, papel: "fornecedor" }),
+        client.cadastros.conta.listar(input),
+        client.cadastros.centroCusto.listar(input),
+        client.tesouraria.conta.listar(input),
+      ]);
+      return { people, accounts, centers, banks };
+    },
+  });
+  return (
+    <Modal
+      busy={busy}
+      close={close}
+      title={bill ? "Editar conta a pagar" : "Nova conta a pagar"}
+    >
+      {options.isError ? (
+        <Retry />
+      ) : options.isPending ? (
+        <p>Carregando cadastros…</p>
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            run(async () => {
+              const valor = cents(raw);
+              if (valor <= 0)
+                throw new UserError("Informe um valor maior que zero.");
+              const dados = {
+                descricao: String(fields.get("descricao")).trim(),
+                valor,
+                vencimento,
+                documento,
+                competencia: fields.get("competencia"),
+                pessoaId: fields.get("pessoaId"),
+                contaId: fields.get("contaId"),
+                centroCustoId: fields.get("centroCustoId"),
+                contaFinanceiraId: fields.get("contaFinanceiraId"),
+                observacao: fields.get("observacao"),
+              };
+              if (bill) await api.atualizar({ id: bill.id, dados });
+              else
+                await api.criar({
+                  ...dados,
+                  repetir:
+                    modo === "parcelado" || modo === "recorrente"
+                      ? { modo, vezes }
+                      : undefined,
+                });
+              await refresh();
+              close();
+            });
+          }}
+        >
+          <Label>
+            Código do boleto
+            <Input
+              placeholder="Cole a linha digitável ou o código de barras"
+              onChange={(e) => {
+                const text = e.target.value;
+                const result = lerBoleto(text, Date.now());
+                error(!!text.trim() && !result);
+                if (!result) return;
+                document(result.codigo);
+                if (result.valor !== null) amount(decimal(result.valor));
+                if (result.vencimento) due(result.vencimento);
+              }}
+            />
+          </Label>
+          {invalid && (
+            <p role="alert">
+              Código incompleto ou inválido. Confira os dados antes de salvar.
+            </p>
+          )}
+          <Label>
+            Descrição
+            <Input
+              required
+              name="descricao"
+              maxLength={200}
+              defaultValue={bill?.descricao}
+            />
+          </Label>
+          <Choice
+            label="Fornecedor"
+            name="pessoaId"
+            initial={bill?.pessoaId}
+            options={options.data.people}
+          />
+          <div className="pay-fields">
+            <Label>
+              {modo === "parcelado" ? "Valor total (R$)" : "Valor (R$)"}
+              <Input
+                required
+                inputMode="decimal"
+                placeholder="0,00"
+                value={raw}
+                onChange={(e) => amount(e.target.value)}
+              />
+            </Label>
+            <Label>
+              Vencimento
+              <Input
+                required
+                type="date"
+                value={vencimento}
+                onChange={(e) => due(e.target.value)}
+              />
+            </Label>
+            <Label>
+              Competência
+              <Input
+                type="date"
+                name="competencia"
+                defaultValue={bill?.competencia ?? ""}
+              />
+            </Label>
+            {!bill && (
+              <Label>
+                Repetir
+                <Select aria-label="Repetir" value={modo} onValueChange={mode}>
+                  <SelectItem value="nenhuma">Nenhuma</SelectItem>
+                  <SelectItem value="parcelado">Parcelado</SelectItem>
+                  <SelectItem value="recorrente">Recorrente</SelectItem>
+                </Select>
+              </Label>
+            )}
+          </div>
+          {modo !== "nenhuma" && (
+            <>
+              <Label>
+                {modo === "parcelado"
+                  ? "Número de parcelas"
+                  : "Número de meses"}
+                <Input
+                  type="number"
+                  required
+                  min={2}
+                  max={120}
+                  value={times}
+                  onChange={(e) => count(e.target.value)}
+                />
+              </Label>
+              <Preview raw={raw} vezes={vezes} split={modo === "parcelado"} />
+            </>
+          )}
+          <Choice
+            label="Categoria"
+            name="contaId"
+            initial={bill?.contaId}
+            options={options.data.accounts}
+          />
+          <Choice
+            label="Centro de custo"
+            name="centroCustoId"
+            initial={bill?.centroCustoId}
+            options={options.data.centers}
+          />
+          <Choice
+            label="Conta financeira prevista"
+            name="contaFinanceiraId"
+            initial={bill?.contaFinanceiraId}
+            options={options.data.banks}
+          />
+          <Label>
+            Documento
+            <Input
+              maxLength={60}
+              value={documento}
+              onChange={(e) => document(e.target.value)}
+            />
+          </Label>
+          <Label>
+            Observação
+            <Textarea
+              name="observacao"
+              maxLength={1000}
+              defaultValue={bill?.observacao ?? ""}
+            />
+          </Label>
+          {feedback}
+          <Footer busy={busy} />
+        </form>
+      )}
+    </Modal>
+  );
+}
