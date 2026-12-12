@@ -68,6 +68,7 @@ const pessoaInput = z
       vazio,
       z
         .string()
+        .max(32)
         .transform(normalizeCnpj)
         .refine(isValidDocumento, "CPF ou CNPJ inválido")
         .optional(),
