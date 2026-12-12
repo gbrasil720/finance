@@ -4,7 +4,7 @@ import { Button } from "@gestor-financeiro/ui/components/button";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { useEffect, useState } from "react";
 import { client } from "@/utils/orpc";
-import { activate, org, unwrap, useAction } from "./common";
+import { activate, friendlyError, org, unwrap, useAction } from "./common";
 import { workspace } from "./shell";
 
 function mask(s: string) {
@@ -44,9 +44,11 @@ export function Company({ create = false }: { create?: boolean }) {
         setRegime((r) => r || data.regimeSugerido || "");
         setStatus("Confira os dados antes de continuar.");
       })
-      .catch(() => {
+      .catch((error) => {
         if (current)
-          setStatus("Consulta indisponível. Preencha os dados manualmente.");
+          setStatus(
+            `${friendlyError(error) ?? "Consulta indisponível."} Preencha os dados manualmente.`,
+          );
       });
     return () => {
       current = false;

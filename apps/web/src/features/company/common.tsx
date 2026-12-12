@@ -5,9 +5,84 @@ import { authClient } from "@/features/auth/lib/auth-client";
 import "../landing/landing.css";
 import "./workspace.css";
 export const org = authClient.organization;
+const messages: Record<string, string> = {
+  INVALID_EMAIL_OR_PASSWORD: "E-mail ou senha incorretos.",
+  INVALID_PASSWORD: "Senha incorreta.",
+  EMAIL_NOT_VERIFIED:
+    "Confirme seu e-mail antes de entrar. Enviamos um novo link para sua caixa de entrada.",
+  PASSWORD_TOO_SHORT: "A senha precisa ter pelo menos 8 caracteres.",
+  PASSWORD_TOO_LONG: "A senha é longa demais.",
+  USER_ALREADY_EXISTS: "Já existe uma conta com este e-mail. Tente entrar.",
+  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL:
+    "Já existe uma conta com este e-mail. Tente entrar.",
+  INVALID_CODE: "Código incorreto. Confira o código no aplicativo.",
+  INVALID_BACKUP_CODE: "Código de recuperação inválido ou já usado.",
+  OTP_HAS_EXPIRED: "O código expirou. Gere um novo e tente de novo.",
+  TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE:
+    "Muitas tentativas. Aguarde um pouco e tente de novo.",
+  ACCOUNT_TEMPORARILY_LOCKED:
+    "Muitas tentativas incorretas. Sua conta foi bloqueada por alguns minutos.",
+  INVALID_TWO_FACTOR_COOKIE:
+    "Sua verificação expirou. Entre novamente com e-mail e senha.",
+  ORGANIZATION_SLUG_ALREADY_TAKEN:
+    "Este identificador já está em uso. Escolha outro.",
+  ORGANIZATION_ALREADY_EXISTS:
+    "Este identificador já está em uso. Escolha outro.",
+  USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION:
+    "Esta pessoa já faz parte da empresa.",
+  USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION:
+    "Já existe um convite pendente para este e-mail.",
+  YOU_ARE_NOT_ALLOWED_TO_INVITE_USERS_TO_THIS_ORGANIZATION:
+    "Seu perfil não pode convidar pessoas.",
+  YOU_ARE_NOT_ALLOWED_TO_INVITE_USER_WITH_THIS_ROLE:
+    "Seu perfil não pode convidar com este nível de acesso.",
+  YOU_ARE_NOT_ALLOWED_TO_UPDATE_THIS_MEMBER:
+    "Seu perfil não pode alterar este membro.",
+  YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_MEMBER:
+    "Seu perfil não pode remover este membro.",
+  YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER:
+    "A empresa precisa de pelo menos um administrador.",
+  YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER:
+    "A empresa precisa de pelo menos um administrador.",
+  INVITATION_NOT_FOUND: "Este convite não existe mais ou já expirou.",
+  YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION:
+    "Este convite foi enviado para outro e-mail. Entre com o e-mail convidado.",
+  EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION:
+    "Confirme seu e-mail antes de responder ao convite.",
+  ORGANIZATION_MEMBERSHIP_LIMIT_REACHED:
+    "A empresa atingiu o limite de usuários.",
+  INVITATION_LIMIT_REACHED: "A empresa atingiu o limite de convites.",
+  TOO_MANY_REQUESTS: "Muitas tentativas seguidas. Aguarde um minuto.",
+  UNAUTHORIZED: "Sua sessão expirou. Entre novamente.",
+  FORBIDDEN: "Seu perfil não tem permissão para esta ação.",
+};
+
+const GENERIC = "Não foi possível concluir a solicitação.";
+
+/** Error with a message that is safe and useful to show the user. */
+export class UserError extends Error {}
+
+export function friendlyError(error: unknown): string | undefined {
+  if (error instanceof UserError) return error.message;
+  if (error instanceof TypeError) {
+    return "Sem conexão com o servidor. Verifique sua internet e tente de novo.";
+  }
+  const e = (error ?? {}) as {
+    code?: string;
+    status?: number;
+    message?: string;
+  };
+  if (e.code && messages[e.code]) return messages[e.code];
+  if (e.status === 429) return messages.TOO_MANY_REQUESTS;
+  // Our own server errors are already written in Portuguese.
+  if (e.message && /[ãçéêíóõú]|inválid|não /i.test(e.message)) return e.message;
+  return undefined;
+}
+
 export function unwrap<T>(r: { data: T | null; error: unknown }) {
-  if (r.error || r.data === null)
-    throw new Error("Não foi possível concluir a solicitação.");
+  if (r.error || r.data === null) {
+    throw new UserError(friendlyError(r.error) ?? GENERIC);
+  }
   return r.data;
 }
 export function useAction() {
@@ -22,8 +97,10 @@ export function useAction() {
     fail("");
     try {
       await fn();
-    } catch {
-      fail(message);
+    } catch (error) {
+      // Specific reason when we know it; the caller's message otherwise.
+      const known = friendlyError(error);
+      fail(known && known !== GENERIC ? known : message);
     } finally {
       set(false);
     }
