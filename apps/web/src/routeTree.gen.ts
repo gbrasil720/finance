@@ -20,6 +20,7 @@ import { Route as AuthContasRouteImport } from './routes/_auth/contas'
 import { Route as AuthContasAPagarRouteImport } from './routes/_auth/contas-a-pagar'
 import { Route as AuthContasAReceberRouteImport } from './routes/_auth/contas-a-receber'
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
+import { Route as AuthFiscalRouteImport } from './routes/_auth/fiscal'
 import { Route as AuthFluxoCaixaRouteImport } from './routes/_auth/fluxo-caixa'
 import { Route as AuthOrcamentoRouteImport } from './routes/_auth/orcamento'
 import { Route as AuthRelatoriosRouteImport } from './routes/_auth/relatorios'
@@ -83,6 +84,11 @@ const AuthContasAReceberRoute = AuthContasAReceberRouteImport.update({
 const AuthDashboardRoute = AuthDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const AuthFiscalRoute = AuthFiscalRouteImport.update({
+  id: '/fiscal',
+  path: '/fiscal',
   getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthFluxoCaixaRoute = AuthFluxoCaixaRouteImport.update({
@@ -152,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/contas-a-receber': typeof AuthContasAReceberRoute
   '/dashboard': typeof AuthDashboardRoute
+  '/fiscal': typeof AuthFiscalRoute
   '/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/orcamento': typeof AuthOrcamentoRoute
   '/relatorios': typeof AuthRelatoriosRoute
@@ -174,6 +181,7 @@ export interface FileRoutesByTo {
   '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/contas-a-receber': typeof AuthContasAReceberRoute
   '/dashboard': typeof AuthDashboardRoute
+  '/fiscal': typeof AuthFiscalRoute
   '/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/orcamento': typeof AuthOrcamentoRoute
   '/relatorios': typeof AuthRelatoriosRoute
@@ -198,6 +206,7 @@ export interface FileRoutesById {
   '/_auth/contas-a-pagar': typeof AuthContasAPagarRoute
   '/_auth/contas-a-receber': typeof AuthContasAReceberRoute
   '/_auth/dashboard': typeof AuthDashboardRoute
+  '/_auth/fiscal': typeof AuthFiscalRoute
   '/_auth/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/_auth/orcamento': typeof AuthOrcamentoRoute
   '/_auth/relatorios': typeof AuthRelatoriosRoute
@@ -222,6 +231,7 @@ export interface FileRouteTypes {
     | '/contas-a-pagar'
     | '/contas-a-receber'
     | '/dashboard'
+    | '/fiscal'
     | '/fluxo-caixa'
     | '/orcamento'
     | '/relatorios'
@@ -244,6 +254,7 @@ export interface FileRouteTypes {
     | '/contas-a-pagar'
     | '/contas-a-receber'
     | '/dashboard'
+    | '/fiscal'
     | '/fluxo-caixa'
     | '/orcamento'
     | '/relatorios'
@@ -267,6 +278,7 @@ export interface FileRouteTypes {
     | '/_auth/contas-a-pagar'
     | '/_auth/contas-a-receber'
     | '/_auth/dashboard'
+    | '/_auth/fiscal'
     | '/_auth/fluxo-caixa'
     | '/_auth/orcamento'
     | '/_auth/relatorios'
@@ -366,6 +378,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthDashboardRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/fiscal': {
+      id: '/_auth/fiscal'
+      path: '/fiscal'
+      fullPath: '/fiscal'
+      preLoaderRoute: typeof AuthFiscalRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/_auth/fluxo-caixa': {
       id: '/_auth/fluxo-caixa'
       path: '/fluxo-caixa'
@@ -447,6 +466,7 @@ interface AuthRouteRouteChildren {
   AuthContasAPagarRoute: typeof AuthContasAPagarRoute
   AuthContasAReceberRoute: typeof AuthContasAReceberRoute
   AuthDashboardRoute: typeof AuthDashboardRoute
+  AuthFiscalRoute: typeof AuthFiscalRoute
   AuthFluxoCaixaRoute: typeof AuthFluxoCaixaRoute
   AuthOrcamentoRoute: typeof AuthOrcamentoRoute
   AuthRelatoriosRoute: typeof AuthRelatoriosRoute
@@ -466,6 +486,7 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthContasAPagarRoute: AuthContasAPagarRoute,
   AuthContasAReceberRoute: AuthContasAReceberRoute,
   AuthDashboardRoute: AuthDashboardRoute,
+  AuthFiscalRoute: AuthFiscalRoute,
   AuthFluxoCaixaRoute: AuthFluxoCaixaRoute,
   AuthOrcamentoRoute: AuthOrcamentoRoute,
   AuthRelatoriosRoute: AuthRelatoriosRoute,
