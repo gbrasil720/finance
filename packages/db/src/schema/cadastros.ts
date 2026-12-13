@@ -34,8 +34,13 @@ export const pessoa = pgTable(
     fornecedor: boolean("fornecedor").default(false).notNull(),
     email: text("email"),
     telefone: text("telefone"),
+    // Id in the company's ERP, for idempotent upserts through the API.
+    externoId: text("externo_id"),
   },
   (t) => [
+    uniqueIndex("pessoa_org_externo_uidx")
+      .on(t.organizationId, t.externoId)
+      .where(sql`${t.externoId} is not null`),
     uniqueIndex("pessoa_org_documento_uidx")
       .on(t.organizationId, t.documento)
       .where(sql`${t.documento} is not null`),

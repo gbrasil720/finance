@@ -5,13 +5,15 @@ export type Recurso =
   | "orcamento"
   | "dre"
   | "aprovacao"
-  | "google";
+  | "google"
+  | "api";
 const tudo: Recurso[] = [
   "conciliacao",
   "orcamento",
   "dre",
   "aprovacao",
   "google",
+  "api",
 ];
 
 export const planos = {
@@ -27,7 +29,7 @@ export const planos = {
     preco: 24900,
     usuarios: 10,
     contas: 10,
-    recursos: tudo.filter((r) => r !== "google"),
+    recursos: tudo.filter((r) => r !== "google" && r !== "api"),
   },
   empresarial: {
     nome: "Empresarial",

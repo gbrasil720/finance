@@ -1,6 +1,6 @@
 import { createContext } from "@gestor-financeiro/api/context";
 import { sincronizarPlanilhas } from "@gestor-financeiro/api/modules/relatorios/planilha";
-import { appRouter } from "@gestor-financeiro/api/routers/index";
+import { appRouter, publicRouter } from "@gestor-financeiro/api/routers/index";
 import { auth } from "@gestor-financeiro/auth";
 import { env } from "@gestor-financeiro/env/server";
 import {
@@ -83,6 +83,32 @@ export const rpcHandler = new RPCHandler(appRouter, {
 // 2 MB covers a 1.000-row spreadsheet import; anything bigger is refused unread.
 app.use("/*", bodyLimit({ maxSize: 2 * 1024 * 1024 }));
 
+// ERP integrations: REST with an API key; docs at /api/v1 and /api/v1/spec.json.
+const publicHandler = new OpenAPIHandler(publicRouter, {
+  plugins: [
+    new OpenAPIReferencePlugin({
+      schemaConverters: [new ZodToJsonSchemaConverter()],
+      specGenerateOptions: {
+        info: { title: "Gestor Financeiro API", version: "1.0.0" },
+        servers: [{ url: `${env.BETTER_AUTH_URL}/api/v1` }],
+        components: {
+          securitySchemes: { chave: { type: "http", scheme: "bearer" } },
+        },
+        security: [{ chave: [] }],
+      },
+    }),
+  ],
+  interceptors: [onError((error) => console.error(error))],
+});
+
+app.all("/api/v1/*", async (c) => {
+  const { matched, response } = await publicHandler.handle(c.req.raw, {
+    prefix: "/api/v1",
+    context: { autorizacao: c.req.header("authorization") },
+  });
+  return matched ? c.newResponse(response.body, response) : c.notFound();
+});
+
 app.use("/*", async (c, next) => {
   const context = await createContext({ context: c });
 
@@ -116,7 +142,7 @@ import { serve } from "@hono/node-server";
 serve(
   {
     fetch: app.fetch,
-    port: 3000,
+    port: Number(process.env.PORT) || 3000,
   },
   (info) => {
     console.log(`Server is running on http://localhost:${info.port}`);

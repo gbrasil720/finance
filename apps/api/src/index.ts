@@ -77,15 +77,21 @@ export const orgProcedure = protectedProcedure.use(
   },
 );
 
-export function can(permissions: Permissions) {
+/**
+ * Requires the permissions. `mesmoBloqueada`: also allowed in read-only mode
+ * (actions that only reduce access, like revoking a key).
+ */
+export function can(permissions: Permissions, { mesmoBloqueada = false } = {}) {
   return orgProcedure.use(({ context, next }) => {
     if (!hasPermission(context.member.role, permissions)) {
       throw new ORPCError("FORBIDDEN");
     }
     // Read-only once the trial ends or the subscription lapses; paying stays open.
-    const escrita = Object.keys(permissions).some(
-      (k) => !["relatorio", "auditoria", "plano"].includes(k),
-    );
+    const escrita =
+      !mesmoBloqueada &&
+      Object.keys(permissions).some(
+        (k) => !["relatorio", "auditoria", "plano"].includes(k),
+      );
     if (escrita && context.plano.bloqueada) {
       throw new ORPCError("PAYMENT_REQUIRED", {
         status: 402,

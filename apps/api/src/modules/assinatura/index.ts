@@ -1,7 +1,5 @@
 import { type PlanoId, planoIds, planos } from "@gestor-financeiro/auth/planos";
-import { db } from "@gestor-financeiro/db";
 import { assinatura } from "@gestor-financeiro/db/schema/abacatepay";
-import { member } from "@gestor-financeiro/db/schema/auth";
 import { contaFinanceira } from "@gestor-financeiro/db/schema/tesouraria";
 import {
   checkoutAssinatura,
@@ -9,7 +7,7 @@ import {
   produtos,
 } from "@gestor-financeiro/payments/lib/abacatepay";
 import { ORPCError } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { can, orgProcedure } from "../../index";
 
@@ -41,10 +39,13 @@ export const assinaturaModule = {
       recursos: p.recursos,
       limites: { usuarios: limite(p.usuarios), contas: limite(p.contas) },
       uso: {
-        usuarios: await db.$count(
-          member,
-          eq(member.organizationId, context.organizationId),
-        ),
+        // Members plus pending invitations, as the invite limit counts them.
+        usuarios:
+          (
+            await context.tx.execute<{ n: number }>(
+              sql`select assentos_usados() as n`,
+            )
+          ).rows[0]?.n ?? 0,
         contas: await context.tx.$count(
           contaFinanceira,
           eq(contaFinanceira.ativo, true),

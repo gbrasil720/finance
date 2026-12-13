@@ -2,14 +2,32 @@ import crypto from "node:crypto";
 import { type PlanoId, planoIds } from "@gestor-financeiro/auth/planos";
 import { db } from "@gestor-financeiro/db";
 import {
+  abacatePayAssinaturaEncerrada,
   abacatePayWebhookEvent,
   assinatura,
 } from "@gestor-financeiro/db/schema/abacatepay";
 import { env } from "@gestor-financeiro/env/server";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const API = "https://api.abacatepay.com/v2";
-const MES = 31 * 86_400_000;
+
+/**
+ * End of the paid month that started at `inicio` (the provider's own
+ * timestamp for the charge, not the delivery time). Jan 31 + 1 month = Feb 28.
+ * ponytail: the webhook has no period end; switch to GET /subscriptions/get
+ * currentPeriodEnd once a real key confirms the field exists.
+ */
+export function fimDoMes(inicio: Date) {
+  const d = new Date(inicio);
+  const dia = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + 1);
+  const ultimo = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  d.setUTCDate(Math.min(dia, ultimo));
+  return d;
+}
 
 export const produtos: Record<PlanoId, string | undefined> = {
   essencial: env.ABACATEPAY_PRODUTO_ESSENCIAL,
@@ -94,6 +112,8 @@ export type Evento = {
       id?: string;
       status?: string;
       cancelPolicy?: string | null;
+      createdAt?: string;
+      updatedAt?: string;
     };
     customer?: { id?: string };
     checkout?: { id?: string; externalId?: string };
@@ -132,13 +152,29 @@ export async function aplicarEvento(e: Evento, rawBody: string) {
       .onConflictDoNothing()
       .returning();
     if (!novo) return "repetido";
+    // Serializes events of one company, also before it has a subscription row.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`assinatura:${organizationId}`}))`,
+    );
+    const encerrar = (id: string) =>
+      tx
+        .insert(abacatePayAssinaturaEncerrada)
+        .values({ assinaturaId: id })
+        .onConflictDoNothing();
+    const [encerrada] = await tx
+      .select()
+      .from(abacatePayAssinaturaEncerrada)
+      .where(eq(abacatePayAssinaturaEncerrada.assinaturaId, subsId));
     const [atual] = await tx
       .select()
       .from(assinatura)
       .where(eq(assinatura.organizationId, organizationId))
       .for("update");
     const mesma = atual?.abacatepayAssinaturaId === subsId;
-    if (mesma && atual?.status === "cancelada") return "ignorado";
+    if (e.event === "subscription.cancelled") await encerrar(subsId);
+    if (encerrada || (mesma && atual?.status === "cancelada")) {
+      return "ignorado";
+    }
     const agora = Date.now();
 
     if (
@@ -152,11 +188,13 @@ export async function aplicarEvento(e: Evento, rawBody: string) {
         }).catch((err: Error) => {
           if (!/not (found|active)/i.test(err.message)) throw err;
         });
+        await encerrar(atual.abacatepayAssinaturaId);
       }
+      const inicio = new Date(subs.updatedAt ?? subs.createdAt ?? agora);
       const dados = {
         plano: plano as PlanoId,
         status: "ativa",
-        periodoAte: new Date(agora + MES),
+        periodoAte: fimDoMes(Number.isNaN(+inicio) ? new Date(agora) : inicio),
         abacatepayAssinaturaId: subsId,
         abacatepayClienteId: e.data?.customer?.id ?? null,
         abacatepayCheckoutId: e.data?.checkout?.id ?? null,

@@ -1,0 +1,442 @@
+import crypto from "node:crypto";
+import { planoDaEmpresa } from "@gestor-financeiro/auth/plano-empresa";
+import type { Situacao } from "@gestor-financeiro/auth/planos";
+import { db } from "@gestor-financeiro/db";
+import { organization } from "@gestor-financeiro/db/schema/auth";
+import {
+  centroCusto,
+  conta,
+  pessoa,
+} from "@gestor-financeiro/db/schema/cadastros";
+import {
+  chaveApi,
+  integracaoLog,
+} from "@gestor-financeiro/db/schema/integracao";
+import { titulo } from "@gestor-financeiro/db/schema/pagar";
+import { recordAudit, type Tx, withTenant } from "@gestor-financeiro/db/tenant";
+import { ORPCError, os } from "@orpc/server";
+import { and, asc, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { z } from "zod";
+import { pessoaInput } from "../cadastros";
+import { unico } from "../helpers";
+import { exigirAberta, limiteAprovacao } from "../pagar";
+
+export const hashChave = (chave: string) =>
+  crypto.createHash("sha256").update(chave).digest("hex");
+
+type Ctx = {
+  tx: Tx;
+  organizationId: string;
+  chave: typeof chaveApi.$inferSelect;
+  plano: Situacao;
+};
+
+/**
+ * Public REST API for ERPs, authenticated by a company API key
+ * (Authorization: Bearer gf_...). Runs inside the key's company tenant.
+ */
+const api = os
+  .$context<{ autorizacao?: string }>()
+  .use(async ({ context, next }) => {
+    const token = context.autorizacao?.match(/^Bearer (gf_[\w-]+)$/)?.[1];
+    const [achada] = token
+      ? await db
+          .select()
+          .from(chaveApi)
+          .where(
+            and(
+              eq(chaveApi.hash, hashChave(token)),
+              isNull(chaveApi.revogadaEm),
+            ),
+          )
+      : [];
+    if (!achada) {
+      throw new ORPCError("UNAUTHORIZED", { message: "Chave de API inválida" });
+    }
+    const chave = achada;
+    const plano = await planoDaEmpresa(chave.organizationId);
+    if (!plano.recursos.includes("api")) {
+      throw new ORPCError("FORBIDDEN", {
+        message: `API fora do plano ${plano.nome}`,
+      });
+    }
+    // ponytail: one write per request; batch it if traffic gets heavy.
+    await db
+      .update(chaveApi)
+      .set({ usadaEm: new Date() })
+      .where(eq(chaveApi.id, chave.id));
+    const ctx = { organizationId: chave.organizationId, chave, plano };
+    return withTenant(
+      chave.organizationId,
+      async (tx) => await next({ context: { ...ctx, tx } }),
+    );
+  });
+
+const escrita = api.use(({ context, next }) => {
+  if (context.plano.bloqueada) {
+    throw new ORPCError("PAYMENT_REQUIRED", {
+      status: 402,
+      message: "Assinatura inativa: a empresa está em modo leitura",
+    });
+  }
+  return next();
+});
+
+/**
+ * Runs a write and records it in the sync log. A failure is logged in its own
+ * transaction, since the request's transaction rolls back.
+ */
+async function registrar<T>(
+  c: Ctx,
+  operacao: string,
+  externoId: string,
+  fn: () => Promise<T>,
+) {
+  const linha = {
+    organizationId: c.organizationId,
+    chaveId: c.chave.id,
+    operacao,
+    externoId,
+  };
+  try {
+    const r = await fn();
+    await c.tx.insert(integracaoLog).values({ ...linha, ok: true });
+    return r;
+  } catch (e) {
+    await withTenant(c.organizationId, (t) =>
+      t.insert(integracaoLog).values({
+        ...linha,
+        ok: false,
+        erro: e instanceof Error ? e.message.slice(0, 500) : String(e),
+      }),
+    );
+    throw e;
+  }
+}
+
+const auditar = (c: Ctx, action: string, entityId: string, data?: unknown) =>
+  recordAudit(c.tx, {
+    organizationId: c.organizationId,
+    userId: null,
+    action,
+    entity: "titulo",
+    entityId,
+    data: { ...(data as object), chave: c.chave.nome },
+  });
+
+const externoId = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[\w.:-]+$/, "Use letras, números, ponto, hífen ou dois-pontos");
+const dia = z.iso.date("Data inválida");
+
+const tituloInput = z.object({
+  natureza: z.enum(["pagar", "receber"]),
+  descricao: z.string().trim().min(1, "Informe a descrição").max(200),
+  valor: z.number().int("Valor em centavos").positive().max(1_000_000_000_000),
+  vencimento: dia,
+  competencia: dia.optional(),
+  pessoa: externoId.optional(),
+  conta: z.string().trim().max(40).optional(),
+  centroCusto: z.string().trim().max(200).optional(),
+  documento: z.string().trim().max(60).optional(),
+  observacao: z.string().trim().max(1000).optional(),
+});
+
+const statusTitulo = (t: typeof titulo.$inferSelect) =>
+  t.canceladoEm ? "cancelado" : t.pagoEm ? "pago" : "aberto";
+
+const saida = (t: typeof titulo.$inferSelect) => ({
+  id: t.id,
+  externoId: t.externoId,
+  natureza: t.natureza,
+  descricao: t.descricao,
+  valor: t.valor,
+  vencimento: t.vencimento,
+  competencia: t.competencia,
+  status: statusTitulo(t),
+  pagoEm: t.pagoEm,
+  atualizadoEm: t.atualizadoEm,
+});
+
+/** Plan account, centre and person, by the ERP's own references. */
+async function resolver(tx: Tx, input: z.infer<typeof tituloInput>) {
+  const um = async <R>(q: Promise<R[]>, erro: string) => {
+    const [r] = await q;
+    if (!r) throw new ORPCError("UNPROCESSABLE_CONTENT", { message: erro });
+    return r;
+  };
+  return {
+    contaId: input.conta
+      ? (
+          await um(
+            tx
+              .select({ id: conta.id })
+              .from(conta)
+              .where(and(eq(conta.codigo, input.conta), eq(conta.ativo, true))),
+            `Categoria ${input.conta} não está no plano de contas`,
+          )
+        ).id
+      : null,
+    centroCustoId: input.centroCusto
+      ? (
+          await um(
+            tx
+              .select({ id: centroCusto.id })
+              .from(centroCusto)
+              .where(
+                and(
+                  eq(centroCusto.nome, input.centroCusto),
+                  eq(centroCusto.ativo, true),
+                ),
+              ),
+            `Centro de custo "${input.centroCusto}" não encontrado`,
+          )
+        ).id
+      : null,
+    pessoaId: input.pessoa
+      ? (
+          await um(
+            tx
+              .select({ id: pessoa.id })
+              .from(pessoa)
+              .where(eq(pessoa.externoId, input.pessoa)),
+            `Pessoa ${input.pessoa} não encontrada: envie antes PUT /pessoas/${input.pessoa}`,
+          )
+        ).id
+      : null,
+  };
+}
+
+export const apiPublica = {
+  empresa: api
+    .route({ method: "GET", path: "/empresa", summary: "Empresa da chave" })
+    .handler(async ({ context }) => {
+      const [org] = await db
+        .select({ nome: organization.name, cnpj: organization.cnpj })
+        .from(organization)
+        .where(eq(organization.id, context.organizationId));
+      return {
+        ...org,
+        plano: context.plano.nome,
+        bloqueada: context.plano.bloqueada,
+      };
+    }),
+
+  pessoa: escrita
+    .route({
+      method: "PUT",
+      path: "/pessoas/{externoId}",
+      summary: "Cria ou atualiza cliente/fornecedor pelo id do ERP",
+    })
+    .input(z.object({ externoId }).and(pessoaInput))
+    .handler(({ context, input: { externoId: ext, ...dados } }) =>
+      registrar(context, "pessoa", ext, async () => {
+        // Same id, or the same CPF/CNPJ already registered by hand.
+        const [atual] = await context.tx
+          .select({ id: pessoa.id })
+          .from(pessoa)
+          .where(
+            or(
+              eq(pessoa.externoId, ext),
+              dados.documento
+                ? and(
+                    eq(pessoa.documento, dados.documento),
+                    isNull(pessoa.externoId),
+                  )
+                : undefined,
+            ),
+          )
+          .orderBy(asc(pessoa.externoId))
+          .limit(1);
+        const valores = {
+          ...dados,
+          documento: dados.documento ?? null,
+          email: dados.email ?? null,
+          telefone: dados.telefone ?? null,
+          externoId: ext,
+        };
+        const [row] = await unico(
+          atual
+            ? context.tx
+                .update(pessoa)
+                .set(valores)
+                .where(eq(pessoa.id, atual.id))
+                .returning()
+            : context.tx
+                .insert(pessoa)
+                .values({ ...valores, organizationId: context.organizationId })
+                .returning(),
+          "Já existe outro cadastro com este CPF/CNPJ",
+        );
+        return { id: row?.id as string, externoId: ext };
+      }),
+    ),
+
+  titulo: escrita
+    .route({
+      method: "PUT",
+      path: "/titulos/{externoId}",
+      summary: "Cria ou atualiza conta a pagar/receber pelo id do ERP",
+    })
+    .input(z.object({ externoId }).and(tituloInput))
+    .handler(({ context, input }) =>
+      registrar(context, "titulo", input.externoId, async () => {
+        const ref = await resolver(context.tx, input);
+        const [atual] = await context.tx
+          .select()
+          .from(titulo)
+          .where(eq(titulo.externoId, input.externoId))
+          .for("update");
+        const limite =
+          input.natureza === "pagar" ? await limiteAprovacao(context) : null;
+        const requerAprovacao = limite !== null && input.valor >= limite;
+        const dados = {
+          descricao: input.descricao,
+          valor: input.valor,
+          vencimento: input.vencimento,
+          competencia: input.competencia ?? null,
+          documento: input.documento ?? null,
+          observacao: input.observacao ?? null,
+          ...ref,
+        };
+        if (atual) {
+          if (atual.natureza !== input.natureza) {
+            throw new ORPCError("CONFLICT", {
+              message: "Não é possível trocar a natureza de um título",
+            });
+          }
+          try {
+            exigirAberta(atual);
+          } catch (e) {
+            throw new ORPCError("CONFLICT", { message: (e as Error).message });
+          }
+          // Like an edit in the app, any real change voids the approval (the
+          // supplier or boleto could be swapped); an identical resend does not.
+          const reaprovar = (Object.keys(dados) as (keyof typeof dados)[]).some(
+            (k) => dados[k] !== atual[k],
+          );
+          const [row] = await context.tx
+            .update(titulo)
+            .set({
+              ...dados,
+              ...(reaprovar
+                ? { requerAprovacao, aprovadoEm: null, aprovadoPor: null }
+                : {}),
+            })
+            .where(eq(titulo.id, atual.id))
+            .returning();
+          await auditar(context, "editar", atual.id, {
+            externoId: input.externoId,
+          });
+          return saida(row as typeof titulo.$inferSelect);
+        }
+        const [row] = await context.tx
+          .insert(titulo)
+          .values({
+            ...dados,
+            organizationId: context.organizationId,
+            natureza: input.natureza,
+            externoId: input.externoId,
+            requerAprovacao,
+          })
+          .returning();
+        const t = row as typeof titulo.$inferSelect;
+        await auditar(context, "criar", t.id, {
+          externoId: input.externoId,
+          valor: t.valor,
+        });
+        return saida(t);
+      }),
+    ),
+
+  cancelar: escrita
+    .route({
+      method: "DELETE",
+      path: "/titulos/{externoId}",
+      summary: "Cancela um título em aberto",
+    })
+    .input(z.object({ externoId }))
+    .handler(({ context, input }) =>
+      registrar(context, "cancelar", input.externoId, async () => {
+        const [t] = await context.tx
+          .select()
+          .from(titulo)
+          .where(eq(titulo.externoId, input.externoId))
+          .for("update");
+        if (!t)
+          throw new ORPCError("NOT_FOUND", {
+            message: "Título não encontrado",
+          });
+        if (t.canceladoEm) return saida(t);
+        try {
+          exigirAberta(t);
+        } catch (e) {
+          throw new ORPCError("CONFLICT", { message: (e as Error).message });
+        }
+        const [row] = await context.tx
+          .update(titulo)
+          .set({ canceladoEm: new Date() })
+          .where(eq(titulo.id, t.id))
+          .returning();
+        await auditar(context, "cancelar", t.id, {
+          externoId: input.externoId,
+        });
+        return saida(row as typeof titulo.$inferSelect);
+      }),
+    ),
+
+  titulos: api
+    .route({
+      method: "GET",
+      path: "/titulos",
+      summary:
+        "Títulos alterados desde um cursor (baixas, estornos, cancelamentos)",
+    })
+    .input(
+      z.object({
+        // Opaque cursor from the previous page ("proximo"); omit to start.
+        apos: z
+          .string()
+          .regex(/^[\d\-T:.]+Z_[0-9a-f-]{36}$/, "Cursor inválido")
+          .optional(),
+        limite: z.coerce.number().int().min(1).max(500).default(100),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      const [data, id] = input.apos?.split("_") ?? [];
+      const desde = data ? new Date(data) : null;
+      if (desde && (Number.isNaN(desde.getTime()) || !id)) {
+        throw new ORPCError("BAD_REQUEST", { message: "Cursor inválido" });
+      }
+      // Changes made in the same instant are ordered by id, so no page skips one.
+      // ponytail: a 10 s settle window so a slow transaction that commits an
+      // older timestamp is not skipped; use a change sequence if that is not enough.
+      const ate = new Date(Date.now() - 10_000);
+      const rows = await context.tx
+        .select()
+        .from(titulo)
+        .where(
+          and(
+            lt(titulo.atualizadoEm, ate),
+            desde && id
+              ? or(
+                  gt(titulo.atualizadoEm, desde),
+                  and(eq(titulo.atualizadoEm, desde), gt(titulo.id, id)),
+                )
+              : undefined,
+          ),
+        )
+        .orderBy(asc(titulo.atualizadoEm), asc(titulo.id))
+        .limit(input.limite);
+      const ultimo = rows.at(-1);
+      return {
+        itens: rows.map(saida),
+        proximo: ultimo
+          ? `${ultimo.atualizadoEm.toISOString()}_${ultimo.id}`
+          : (input.apos ?? null),
+      };
+    }),
+};

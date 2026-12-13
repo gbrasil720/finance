@@ -5,6 +5,7 @@ import { audit } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { APIError, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { organization, twoFactor } from "better-auth/plugins";
 import { and, eq, gt } from "drizzle-orm";
 import { isValidCnpj, normalizeCnpj, regimesTributarios } from "./cnpj";
@@ -92,6 +93,28 @@ export function createAuth() {
       schema,
     }),
     trustedOrigins: [env.CORS_ORIGIN],
+    hooks: {
+      // Covers resend too: Better Auth resends before beforeCreateInvitation.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/organization/invite-member") return;
+        const session = await getSessionFromCtx(ctx);
+        const org =
+          ctx.body?.organizationId ?? session?.session.activeOrganizationId;
+        if (!session || !org) return;
+        const membro = await db.$count(
+          schema.member,
+          and(
+            eq(schema.member.organizationId, org),
+            eq(schema.member.userId, session.user.id),
+          ),
+        );
+        if (membro && (await planoDaEmpresa(org)).bloqueada) {
+          throw new APIError("FORBIDDEN", {
+            message: "Assinatura inativa: assine um plano para convidar",
+          });
+        }
+      }),
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
@@ -173,13 +196,10 @@ export function createAuth() {
         },
         organizationHooks: {
           // Members plus pending invitations fit the plan's user limit.
+          // ponytail: check-then-insert outside a lock; two parallel invites can
+          // reserve one seat too many, and membershipLimit still caps members.
           beforeCreateInvitation: async ({ invitation }) => {
             const plano = await planoDaEmpresa(invitation.organizationId);
-            if (plano.bloqueada) {
-              throw new APIError("FORBIDDEN", {
-                message: "Assinatura inativa: assine um plano para convidar",
-              });
-            }
             const org = invitation.organizationId;
             const n =
               (await db.$count(

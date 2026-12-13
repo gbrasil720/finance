@@ -14,6 +14,7 @@ const names: Record<Recurso, string> = {
   dre: "DRE e relatórios",
   aprovacao: "Aprovação de pagamentos",
   google: "Google Sheets e Looker Studio",
+  api: "API e integração com ERP",
 };
 const labels = {
   ativa: "Ativa",
@@ -34,24 +35,30 @@ export function SubscriptionPage({
   const action = useAction();
   const key = `checkout:${company}`;
   const [target, setTarget] = useState(() => sessionStorage.getItem(key));
+  // The webhook can take longer than the polling window: keep waiting quietly.
+  const [late, setLate] = useState(false);
   const confirmed = data?.status === "ativa" && data.plano === target;
+  function dismiss() {
+    sessionStorage.removeItem(key);
+    setTarget(null);
+    setLate(false);
+  }
   useEffect(() => {
     if (!target) return;
-    function finish() {
+    if (confirmed) {
       sessionStorage.removeItem(key);
       setTarget(null);
-    }
-    if (confirmed) {
-      finish();
+      setLate(false);
       return;
     }
-    const timer = setTimeout(finish, 30000);
+    if (late) return;
+    const timer = setTimeout(() => setLate(true), 30000);
     const interval = setInterval(() => refetch({ cancelRefetch: false }), 3000);
     return () => {
       clearInterval(interval);
       clearTimeout(timer);
     };
-  }, [confirmed, key, refetch, target]);
+  }, [confirmed, key, late, refetch, target]);
   if (!data) return isError ? <Retry /> : <p>Carregando assinatura…</p>;
   const days = daysLeft(data.ate);
   const pending = !!target && !confirmed;
@@ -107,7 +114,21 @@ export function SubscriptionPage({
             </div>
           ))}
         </dl>
-        {pending && <p role="status">Confirmando pagamento…</p>}
+        {pending && !late && <p role="status">Confirmando pagamento…</p>}
+        {pending && late && (
+          <div role="status" className="flex flex-wrap items-center gap-3">
+            <p>
+              O pagamento ainda não foi confirmado. Isso pode levar alguns
+              minutos.
+            </p>
+            <Button variant="outline" onClick={() => refetch()}>
+              Verificar de novo
+            </Button>
+            <Button variant="ghost" onClick={dismiss}>
+              Dispensar
+            </Button>
+          </div>
+        )}
         {!admin && <p>Peça a um administrador para gerenciar a assinatura.</p>}
       </Card>
       {action.feedback}

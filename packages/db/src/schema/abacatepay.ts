@@ -33,3 +33,15 @@ export const abacatePayWebhookEvent = pgTable("abacatepay_webhook_event", {
   payload: text("payload").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+/**
+ * AbacatePay subscriptions that ended (cancelled, or replaced by a new plan).
+ * A late or replayed completion for one of them must not reactivate it.
+ */
+export const abacatePayAssinaturaEncerrada = pgTable(
+  "abacatepay_assinatura_encerrada",
+  {
+    assinaturaId: text("assinatura_id").primaryKey(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+);

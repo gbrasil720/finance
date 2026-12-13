@@ -14,6 +14,8 @@ export function useSubscription() {
     queryKey: ["assinatura", active?.id],
     queryFn: () => client.assinatura.status(),
     enabled: !!active,
+    // Picks up a trial or paid period that ends while the tab stays open.
+    refetchInterval: 5 * 60_000,
   });
 }
 export function SubscriptionBanner() {
@@ -60,11 +62,13 @@ export function Feature({
   return (
     <Card className="panel empty">
       <h2>
-        {resource === "dre"
-          ? "DRE e relatórios"
-          : resource === "orcamento"
-            ? "Orçamento"
-            : "Conciliação bancária"}
+        {resource === "api"
+          ? "Chaves de API"
+          : resource === "dre"
+            ? "DRE e relatórios"
+            : resource === "orcamento"
+              ? "Orçamento"
+              : "Conciliação bancária"}
       </h2>
       {link}
     </Card>

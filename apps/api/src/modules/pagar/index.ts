@@ -69,7 +69,13 @@ const cadastroInvalido =
   "Fornecedor, categoria, centro de custo ou conta não encontrado";
 
 /** Approval limit; plans without approvals never hold títulos for it. */
-async function limiteAprovacao({ tx, plano }: { tx: Tx; plano: Situacao }) {
+export async function limiteAprovacao({
+  tx,
+  plano,
+}: {
+  tx: Tx;
+  plano: Situacao;
+}) {
   if (!plano.recursos.includes("aprovacao")) return null;
   const [c] = await tx.select().from(configFinanceira).limit(1);
   return c?.limiteAprovacao ?? null;
@@ -88,7 +94,7 @@ async function travar(tx: Tx, natureza: Natureza, lista: string[]) {
   return rows;
 }
 
-function exigirAberta(t: typeof titulo.$inferSelect) {
+export function exigirAberta(t: typeof titulo.$inferSelect) {
   if (t.canceladoEm)
     throw new ORPCError("BAD_REQUEST", {
       message: `"${t.descricao}" está cancelada`,
@@ -270,7 +276,9 @@ function titulos(natureza: Natureza) {
       const rows = await travar(context.tx, natureza, input.ids);
       for (const t of rows) {
         exigirAberta(t);
-        if (t.requerAprovacao && !t.aprovadoEm) {
+        // A hold from a plan with approvals lapses on a plan without them.
+        const comAprovacao = context.plano.recursos.includes("aprovacao");
+        if (comAprovacao && t.requerAprovacao && !t.aprovadoEm) {
           throw new ORPCError("BAD_REQUEST", {
             message: `"${t.descricao}" aguarda aprovação`,
           });
