@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthRouteRouteImport } from './routes/_auth/route'
 import { Route as LoginRouteImport } from './routes/login'
-import { Route as SuccessRouteImport } from './routes/success'
 import { Route as VerificarRouteImport } from './routes/verificar'
 import { Route as AuthCadastrosRouteImport } from './routes/_auth/cadastros'
 import { Route as AuthConciliacaoRouteImport } from './routes/_auth/conciliacao'
@@ -42,11 +41,6 @@ const AuthRouteRoute = AuthRouteRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SuccessRoute = SuccessRouteImport.update({
-  id: '/success',
-  path: '/success',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VerificarRoute = VerificarRouteImport.update({
@@ -137,7 +131,6 @@ const AuthOnboardingEmpresaRoute = AuthOnboardingEmpresaRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
   '/cadastros': typeof AuthCadastrosRoute
   '/conciliacao': typeof AuthConciliacaoRoute
@@ -158,7 +151,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
   '/cadastros': typeof AuthCadastrosRoute
   '/conciliacao': typeof AuthConciliacaoRoute
@@ -181,7 +173,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_auth': typeof AuthRouteRouteWithChildren
   '/login': typeof LoginRoute
-  '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
   '/_auth/cadastros': typeof AuthCadastrosRoute
   '/_auth/conciliacao': typeof AuthConciliacaoRoute
@@ -204,7 +195,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/login'
-    | '/success'
     | '/verificar'
     | '/cadastros'
     | '/conciliacao'
@@ -225,7 +215,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/login'
-    | '/success'
     | '/verificar'
     | '/cadastros'
     | '/conciliacao'
@@ -247,7 +236,6 @@ export interface FileRouteTypes {
     | '/'
     | '/_auth'
     | '/login'
-    | '/success'
     | '/verificar'
     | '/_auth/cadastros'
     | '/_auth/conciliacao'
@@ -270,7 +258,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthRouteRoute: typeof AuthRouteRouteWithChildren
   LoginRoute: typeof LoginRoute
-  SuccessRoute: typeof SuccessRoute
   VerificarRoute: typeof VerificarRoute
   ConviteIdRoute: typeof ConviteIdRoute
 }
@@ -296,13 +283,6 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/success': {
-      id: '/success'
-      path: '/success'
-      fullPath: '/success'
-      preLoaderRoute: typeof SuccessRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/verificar': {
@@ -462,7 +442,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthRouteRoute: AuthRouteRouteWithChildren,
   LoginRoute: LoginRoute,
-  SuccessRoute: SuccessRoute,
   VerificarRoute: VerificarRoute,
   ConviteIdRoute: ConviteIdRoute,
 }

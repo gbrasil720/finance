@@ -1,212 +1,196 @@
 import crypto from "node:crypto";
+import { type PlanoId, planoIds } from "@gestor-financeiro/auth/planos";
+import { db } from "@gestor-financeiro/db";
 import {
-  createAbacatePayCheckout,
-  getAbacatePayCheckoutByCheckoutId,
-  hasAbacatePayWebhookEvent,
-  markAbacatePayCheckoutCompleted,
-  recordAbacatePayWebhookEvent,
-} from "@gestor-financeiro/db/abacatepay";
+  abacatePayWebhookEvent,
+  assinatura,
+} from "@gestor-financeiro/db/schema/abacatepay";
 import { env } from "@gestor-financeiro/env/server";
+import { eq } from "drizzle-orm";
 
-const ABACATEPAY_API_BASE_URL = "https://api.abacatepay.com/v2";
-const ABACATEPAY_PRODUCT_ID = "prod_your_product_id";
+const API = "https://api.abacatepay.com/v2";
+const MES = 31 * 86_400_000;
 
-type AbacatePayEnvelope<T> = {
-  data: T;
-  success: boolean;
-  error: string | null;
+export const produtos: Record<PlanoId, string | undefined> = {
+  essencial: env.ABACATEPAY_PRODUTO_ESSENCIAL,
+  profissional: env.ABACATEPAY_PRODUTO_PROFISSIONAL,
+  empresarial: env.ABACATEPAY_PRODUTO_EMPRESARIAL,
 };
 
-type AbacatePayCheckoutResponse = {
-  id: string;
-  url: string;
-  amount: number;
-  status: string;
-};
-
-type AbacatePayWebhookPayload = {
-  id?: string;
-  event?: string;
-  data?: {
-    id?: string;
-    checkout?: {
-      id?: string;
-      status?: string;
-    };
-    billing?: {
-      id?: string;
-      status?: string;
-    };
-    status?: string;
-  };
-};
-
-type AbacatePayCheckoutIdentity = {
-  userId?: string | null;
-  customerEmail?: string | null;
-};
-
-async function abacatePayFetch<T>(path: string, init: RequestInit): Promise<T> {
-  const response = await fetch(`${ABACATEPAY_API_BASE_URL}${path}`, {
-    ...init,
+async function abacatepay<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${API}${path}`, {
+    method: "POST",
     headers: {
       Authorization: `Bearer ${env.ABACATEPAY_API_KEY}`,
       "Content-Type": "application/json",
-      ...(init.headers ?? {}),
     },
+    body: JSON.stringify(body),
   });
-
-  if (!response.ok) {
-    throw new Error(`AbacatePay request failed with status ${response.status}`);
-  }
-
-  const payload = (await response.json()) as
-    | AbacatePayEnvelope<T>
-    | { error?: string };
-  if (!("success" in payload) || !payload.success || !payload.data) {
-    throw new Error(payload.error ?? "AbacatePay request failed");
-  }
-
-  return payload.data;
-}
-
-function getCheckoutIdFromWebhook(payload: AbacatePayWebhookPayload) {
-  return (
-    payload.data?.id ?? payload.data?.checkout?.id ?? payload.data?.billing?.id
-  );
-}
-
-function getCheckoutStatusFromWebhook(payload: AbacatePayWebhookPayload) {
-  return (
-    payload.data?.status ??
-    payload.data?.checkout?.status ??
-    payload.data?.billing?.status
-  );
-}
-
-export async function createAbacatePayHostedCheckout(
-  identity: AbacatePayCheckoutIdentity = {},
-) {
-  const localOrderId = crypto.randomUUID();
-  const userId = identity.userId ?? null;
-  const customerEmail = identity.customerEmail ?? null;
-  const checkout = await abacatePayFetch<AbacatePayCheckoutResponse>(
-    "/checkouts/create",
-    {
-      method: "POST",
-      body: JSON.stringify({
-        items: [{ id: ABACATEPAY_PRODUCT_ID, quantity: 1 }],
-        externalId: localOrderId,
-        returnUrl: env.ABACATEPAY_RETURN_URL,
-        completionUrl: env.ABACATEPAY_COMPLETION_URL,
-        metadata: {
-          localOrderId,
-          ...(userId ? { userId } : {}),
-          ...(customerEmail ? { customerEmail } : {}),
-        },
-      }),
-    },
-  );
-
-  await createAbacatePayCheckout({
-    localOrderId,
-    userId,
-    customerEmail,
-    abacatepayCheckoutId: checkout.id,
-    checkoutUrl: checkout.url,
-    amountInCents: checkout.amount,
-    status: checkout.status,
-  });
-
-  return {
-    localOrderId,
-    checkoutId: checkout.id,
-    url: checkout.url,
-    status: checkout.status,
-    amountInCents: checkout.amount,
+  const json = (await res.json().catch(() => ({}))) as {
+    data?: T;
+    success?: boolean;
+    error?: string | null;
   };
+  if (!res.ok || !json.success || !json.data) {
+    throw new Error(json.error ?? `AbacatePay respondeu ${res.status}`);
+  }
+  return json.data;
 }
 
-export async function getStoredAbacatePayCheckout(checkoutId: string) {
-  return getAbacatePayCheckoutByCheckoutId(checkoutId);
-}
-
-export function verifyAbacatePayWebhookSignature(
-  rawBody: string,
-  signatureFromHeader: string,
+/**
+ * Hosted checkout for a monthly plan. The externalId carries the company and
+ * plan back in every webhook; the nonce makes each attempt a new checkout
+ * (AbacatePay returns the existing one for a repeated externalId).
+ */
+export async function checkoutAssinatura(
+  organizationId: string,
+  plano: PlanoId,
+  produto: string,
 ) {
-  const expectedSig = crypto
+  const checkout = await abacatepay<{ url: string }>("/subscriptions/create", {
+    items: [{ id: produto, quantity: 1 }],
+    externalId: `${organizationId}.${plano}.${crypto.randomUUID()}`,
+    returnUrl: env.ABACATEPAY_RETURN_URL,
+    completionUrl: env.ABACATEPAY_COMPLETION_URL,
+  });
+  return checkout.url;
+}
+
+/** Customer portal: payments, card change and cancellation. */
+export async function portalCliente(customerId: string, checkoutId: string) {
+  const portal = await abacatepay<{ url: string }>("/customer-portal/create", {
+    customerId,
+    checkoutId,
+  });
+  return portal.url;
+}
+
+const igual = (a: string, b: string) => {
+  const h = (s: string) => crypto.createHash("sha256").update(s).digest();
+  return crypto.timingSafeEqual(h(a), h(b));
+};
+
+/** Secret we registered with the webhook, plus AbacatePay's HMAC signature. */
+export function webhookAutentico(
+  rawBody: string,
+  secret: string | undefined,
+  signature: string | undefined,
+) {
+  if (!secret || !signature) return false;
+  const esperada = crypto
     .createHmac("sha256", env.ABACATEPAY_PUBLIC_KEY)
     .update(Buffer.from(rawBody, "utf8"))
     .digest("base64");
-
-  const expected = Buffer.from(expectedSig);
-  const received = Buffer.from(signatureFromHeader);
-
   return (
-    expected.length === received.length &&
-    crypto.timingSafeEqual(expected, received)
+    igual(secret, env.ABACATEPAY_WEBHOOK_SECRET) && igual(signature, esperada)
   );
 }
 
-export async function processAbacatePayWebhook(
-  rawBody: string,
-  signatureFromHeader: string,
-) {
-  if (!verifyAbacatePayWebhookSignature(rawBody, signatureFromHeader)) {
-    return {
-      ok: false as const,
-      status: 401,
-      body: { error: "Invalid signature" },
+export type Evento = {
+  id?: string;
+  event?: string;
+  data?: {
+    subscription?: {
+      id?: string;
+      status?: string;
+      cancelPolicy?: string | null;
     };
-  }
+    customer?: { id?: string };
+    checkout?: { id?: string; externalId?: string };
+  };
+};
 
-  const payload = JSON.parse(rawBody) as AbacatePayWebhookPayload;
-  if (!payload.id) {
-    return {
-      ok: false as const,
-      status: 400,
-      body: { error: "Missing event id" },
-    };
+/**
+ * Applies a subscription event. Each delivery id is handled once, in the same
+ * transaction as its effect, so a failure is retried by AbacatePay. Events
+ * about a subscription the company no longer uses are ignored, and a
+ * cancelled subscription never comes back: events may arrive out of order.
+ */
+export async function aplicarEvento(e: Evento, rawBody: string) {
+  const subs = e.data?.subscription;
+  const [organizationId, plano] = (e.data?.checkout?.externalId ?? "").split(
+    ".",
+  );
+  if (
+    !e.id ||
+    !e.event?.startsWith("subscription.") ||
+    !subs?.id ||
+    !organizationId ||
+    !planoIds.includes(plano as PlanoId)
+  ) {
+    return "ignorado";
   }
+  const subsId = subs.id;
+  return db.transaction(async (tx) => {
+    const [novo] = await tx
+      .insert(abacatePayWebhookEvent)
+      .values({
+        eventId: e.id as string,
+        eventType: e.event as string,
+        payload: rawBody,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!novo) return "repetido";
+    const [atual] = await tx
+      .select()
+      .from(assinatura)
+      .where(eq(assinatura.organizationId, organizationId))
+      .for("update");
+    const mesma = atual?.abacatepayAssinaturaId === subsId;
+    if (mesma && atual?.status === "cancelada") return "ignorado";
+    const agora = Date.now();
 
-  const alreadyProcessed = await hasAbacatePayWebhookEvent(payload.id);
-  if (alreadyProcessed) {
-    return {
-      ok: true as const,
-      status: 200,
-      body: { ok: true, duplicate: true },
-    };
-  }
-
-  await recordAbacatePayWebhookEvent({
-    eventId: payload.id,
-    eventType: payload.event ?? "unknown",
-    payload: rawBody,
+    if (
+      e.event === "subscription.completed" ||
+      (e.event === "subscription.renewed" && (mesma || !atual))
+    ) {
+      // A new plan replaces the old subscription: stop charging the old one.
+      if (atual && !mesma && atual.status !== "cancelada") {
+        await abacatepay("/subscriptions/cancel", {
+          id: atual.abacatepayAssinaturaId,
+        }).catch((err: Error) => {
+          if (!/not (found|active)/i.test(err.message)) throw err;
+        });
+      }
+      const dados = {
+        plano: plano as PlanoId,
+        status: "ativa",
+        periodoAte: new Date(agora + MES),
+        abacatepayAssinaturaId: subsId,
+        abacatepayClienteId: e.data?.customer?.id ?? null,
+        abacatepayCheckoutId: e.data?.checkout?.id ?? null,
+        atualizadaEm: new Date(),
+      };
+      await tx
+        .insert(assinatura)
+        .values({ organizationId, ...dados })
+        .onConflictDoUpdate({ target: assinatura.organizationId, set: dados });
+      return "ativa";
+    }
+    if (!mesma) return "ignorado";
+    if (e.event === "subscription.payment_failed") {
+      await tx
+        .update(assinatura)
+        .set({ status: "inadimplente", atualizadaEm: new Date() })
+        .where(eq(assinatura.organizationId, organizationId));
+      return "inadimplente";
+    }
+    if (e.event === "subscription.cancelled") {
+      // Portal cancellations keep the paid month; every other cause ends now.
+      await tx
+        .update(assinatura)
+        .set({
+          status: "cancelada",
+          periodoAte:
+            subs.cancelPolicy === "NEXT_CYCLE"
+              ? atual?.periodoAte
+              : new Date(agora),
+          atualizadaEm: new Date(),
+        })
+        .where(eq(assinatura.organizationId, organizationId));
+      return "cancelada";
+    }
+    return "ignorado";
   });
-
-  if (payload.event !== "checkout.completed") {
-    return {
-      ok: true as const,
-      status: 200,
-      body: { ok: true, ignored: true },
-    };
-  }
-
-  const checkoutId = getCheckoutIdFromWebhook(payload);
-  if (!checkoutId) {
-    return {
-      ok: true as const,
-      status: 200,
-      body: { ok: true, ignored: true },
-    };
-  }
-
-  await markAbacatePayCheckoutCompleted({
-    checkoutId,
-    eventId: payload.id,
-    status: getCheckoutStatusFromWebhook(payload) ?? "PAID",
-  });
-
-  return { ok: true as const, status: 200, body: { ok: true } };
 }

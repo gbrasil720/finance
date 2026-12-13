@@ -1,26 +1,31 @@
-import { index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { tenantPolicy } from "./audit";
+import { organization } from "./auth";
 
-export const abacatePayCheckout = pgTable(
-  "abacatepay_checkout",
+/**
+ * The company's SaaS subscription, written only by the AbacatePay webhook.
+ * No row: free trial (see situacao in @gestor-financeiro/auth/planos).
+ * status: ativa | inadimplente (charge failed, still retrying) | cancelada.
+ * periodoAte: end of the paid period; a cancelled plan works until then.
+ */
+export const assinatura = pgTable(
+  "assinatura",
   {
-    localOrderId: text("local_order_id").primaryKey(),
-    userId: text("user_id"),
-    customerEmail: text("customer_email"),
-    abacatepayCheckoutId: text("abacatepay_checkout_id").notNull().unique(),
-    checkoutUrl: text("checkout_url").notNull(),
-    amountInCents: integer("amount_in_cents").notNull(),
+    organizationId: text("organization_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    plano: text("plano").notNull(),
     status: text("status").notNull(),
-    eventId: text("event_id").unique(),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
+    periodoAte: timestamp("periodo_ate", { withTimezone: true }),
+    abacatepayAssinaturaId: text("abacatepay_assinatura_id").notNull(),
+    abacatepayClienteId: text("abacatepay_cliente_id"),
+    abacatepayCheckoutId: text("abacatepay_checkout_id"),
+    atualizadaEm: timestamp("atualizada_em", { withTimezone: true })
       .defaultNow()
-      .$onUpdate(() => new Date())
       .notNull(),
   },
-  (table) => [
-    index("abacatepay_checkout_checkout_id_idx").on(table.abacatepayCheckoutId),
-  ],
-);
+  () => [tenantPolicy()],
+).enableRLS();
 
 export const abacatePayWebhookEvent = pgTable("abacatepay_webhook_event", {
   eventId: text("event_id").primaryKey(),
