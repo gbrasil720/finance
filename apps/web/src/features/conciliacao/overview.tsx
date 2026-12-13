@@ -4,17 +4,10 @@ import { Card } from "@gestor-financeiro/ui/components/card";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { Label } from "@gestor-financeiro/ui/components/label";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowLeftRight,
-  BookOpen,
-  Check,
-  CircleCheck,
-  Landmark,
-  Link2,
-  Plus,
-} from "lucide-react";
+import { ArrowLeftRight, Check, CircleCheck, Link2, Plus } from "lucide-react";
 import { useState } from "react";
 import { Retry, useAction } from "../company/common";
+import { Bank, Reconcile, Records } from "../company/icons";
 import { Footer, Modal } from "../company/modal";
 import { Money } from "../tesouraria/shared";
 import { Bulk } from "./bulk";
@@ -115,7 +108,7 @@ export function Overview(props: Context) {
             </>
           ) : (
             <>
-              <Landmark />
+              <Bank />
               <h2>Nenhum extrato importado</h2>
               <p>
                 {write
@@ -176,7 +169,7 @@ function Board(props: Context & { data: Pending }) {
           <header>
             <div>
               <h2>
-                <Link2 />
+                <Reconcile />
                 Encontramos no sistema <Badge>{found.length}</Badge>
               </h2>
               <p>
@@ -203,7 +196,7 @@ function Board(props: Context & { data: Pending }) {
           <header>
             <div>
               <h2>
-                <Landmark />
+                <Bank />
                 Só no banco <Badge variant="secondary">{bankOnly.length}</Badge>
               </h2>
               <p>
@@ -260,7 +253,7 @@ function Board(props: Context & { data: Pending }) {
           <header>
             <div>
               <h2>
-                <BookOpen />
+                <Records />
                 Só no sistema{" "}
                 <Badge variant="secondary">{systemOnly.length}</Badge>
               </h2>
