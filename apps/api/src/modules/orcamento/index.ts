@@ -59,27 +59,26 @@ export const orcamentoModule = {
     .input(z.object({ ano, centroCustoId: centro.optional() }))
     .handler(async ({ context: { tx }, input }) => {
       const c = input.centroCustoId;
-      const [contas, linhas, real] = await Promise.all([
-        tx
-          .select({
-            id: conta.id,
-            codigo: conta.codigo,
-            nome: conta.nome,
-            ativo: conta.ativo,
-          })
-          .from(conta)
-          .orderBy(sql`string_to_array(${conta.codigo}, '.')::int[]`),
-        tx
-          .select({
-            contaId: orcamento.contaId,
-            mes: orcamento.mes,
-            valor: sql<number>`sum(${orcamento.valor})::bigint`.mapWith(Number),
-          })
-          .from(orcamento)
-          .where(and(eq(orcamento.ano, input.ano), noCentro(c)))
-          .groupBy(orcamento.contaId, orcamento.mes),
-        realizado(tx, input.ano, c),
-      ]);
+      // Sequential: the tenant transaction is one connection.
+      const contas = await tx
+        .select({
+          id: conta.id,
+          codigo: conta.codigo,
+          nome: conta.nome,
+          ativo: conta.ativo,
+        })
+        .from(conta)
+        .orderBy(sql`string_to_array(${conta.codigo}, '.')::int[]`);
+      const linhas = await tx
+        .select({
+          contaId: orcamento.contaId,
+          mes: orcamento.mes,
+          valor: sql<number>`sum(${orcamento.valor})::bigint`.mapWith(Number),
+        })
+        .from(orcamento)
+        .where(and(eq(orcamento.ano, input.ano), noCentro(c)))
+        .groupBy(orcamento.contaId, orcamento.mes);
+      const real = await realizado(tx, input.ano, c);
       return { contas, orcado: linhas, realizado: real };
     }),
 

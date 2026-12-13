@@ -109,15 +109,7 @@ function Expenses({
     </Card>
   );
 }
-function Exports({
-  data,
-  month,
-  last12,
-}: {
-  data: Data;
-  month: string;
-  last12: { de: string; ate: string };
-}) {
+function Exports({ data, month }: { data: Data; month: string }) {
   function download() {
     const url = URL.createObjectURL(
       new Blob([csv(data)], { type: "text/csv;charset=utf-8" }),
@@ -128,26 +120,28 @@ function Exports({
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  // Google exports cover the 12 months ending at the selected one.
   const [busy, setBusy] = useState(false);
   async function google(target: "planilha" | "looker") {
     // Opened before the await so popup blockers allow it.
     const tab = window.open("about:blank", "_blank");
     setBusy(true);
     try {
-      const links = await client.relatorios.planilha(last12);
+      const links = await client.relatorios.planilha();
       const url = links[target];
       if (tab) {
         tab.opener = null;
         tab.location.href = url;
       }
       // Also offered here in case the browser blocked the new tab.
-      toast.success("Planilha criada no seu Google Drive.", {
-        action: {
-          label: target === "looker" ? "Abrir no Looker" : "Abrir planilha",
-          onClick: () => window.open(url, "_blank", "noopener"),
+      toast.success(
+        "Planilha pronta no seu Google Drive, com os últimos 24 meses. Ela se atualiza sozinha a cada hora.",
+        {
+          action: {
+            label: target === "looker" ? "Abrir no Looker" : "Abrir planilha",
+            onClick: () => window.open(url, "_blank", "noopener"),
+          },
         },
-      });
+      );
     } catch (error) {
       tab?.close();
       if (error instanceof ORPCError && error.code === "PRECONDITION_FAILED") {
@@ -222,19 +216,7 @@ export function ReportsPage({ company }: { company: string }) {
     <section className="budget report">
       <div className="cash-line">
         <h1>Relatórios</h1>
-        {data && !data.empty && (
-          <Exports
-            data={data}
-            month={range.ate}
-            last12={{
-              de:
-                month === 12
-                  ? `${year}-01`
-                  : `${year - 1}-${String(month + 1).padStart(2, "0")}`,
-              ate: `${year}-${String(month).padStart(2, "0")}`,
-            }}
-          />
-        )}
+        {data && !data.empty && <Exports data={data} month={range.ate} />}
       </div>
       <div className="cash-line report-controls">
         <div className="cash-options">

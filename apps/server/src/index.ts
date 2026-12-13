@@ -1,4 +1,5 @@
 import { createContext } from "@gestor-financeiro/api/context";
+import { sincronizarPlanilhas } from "@gestor-financeiro/api/modules/relatorios/planilha";
 import { appRouter } from "@gestor-financeiro/api/routers/index";
 import { auth } from "@gestor-financeiro/auth";
 import { env } from "@gestor-financeiro/env/server";
@@ -135,3 +136,11 @@ serve(
     console.log(`Server is running on http://localhost:${info.port}`);
   },
 );
+
+// Keeps exported Google spreadsheets current; each one refreshes about hourly.
+if (env.GOOGLE_CLIENT_ID) {
+  setInterval(
+    () => sincronizarPlanilhas().catch((e) => console.error("planilhas", e)),
+    15 * 60_000,
+  );
+}

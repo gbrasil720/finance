@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { linkLooker, meses, planilha } from "./planilha";
+import { formatos, janela, linkLooker, meses, planilha } from "./planilha";
 
 describe("planilha", () => {
   test("monthly DRE tab, flat data tab and Looker link", () => {
@@ -48,5 +48,13 @@ describe("planilha", () => {
     const url = new URL(linkLooker("abc", "DRE"));
     expect(url.searchParams.get("ds.spreadsheetId")).toBe("abc");
     expect(url.searchParams.get("ds.worksheetId")).toBe("2");
+    expect(janela("2026-12")).toEqual({ de: "2025-01", ate: "2026-12" });
+    expect(janela("2026-03")).toEqual({ de: "2024-04", ate: "2026-03" });
+    expect(meses(janela("2026-12").de, "2026-12")).toHaveLength(24);
+    expect(formatos()[1]?.repeatCell?.range).toMatchObject({
+      sheetId: 2,
+      startColumnIndex: 5,
+      endColumnIndex: 6,
+    });
   });
 });
