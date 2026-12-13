@@ -1,5 +1,5 @@
 export const template = "nome;documento;tipo;email;telefone\r\n";
-export function parseCsv(text: string) {
+export function csvRecords(text: string) {
   const source = text
     .replace(/^\uFEFF/, "")
     .replace(/\r\n?/g, "\n")
@@ -26,6 +26,10 @@ export function parseCsv(text: string) {
     } else field += c;
   }
   if (quoted) throw new Error("Há aspas sem fechamento na planilha.");
+  return records;
+}
+export function parseCsv(text: string) {
+  const records = csvRecords(text);
   const headers = records.shift()?.map((h) => h.toLowerCase()) ?? [];
   if (!headers.includes("nome") || !headers.includes("tipo"))
     throw new Error("Inclua as colunas nome e tipo no cabeçalho.");

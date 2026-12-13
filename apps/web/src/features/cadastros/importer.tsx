@@ -1,6 +1,4 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
-import { Input } from "@gestor-financeiro/ui/components/input";
-import { Label } from "@gestor-financeiro/ui/components/label";
 import {
   Table,
   TableBody,
@@ -12,6 +10,7 @@ import {
 import { CircleAlert, CircleCheck, Copy } from "lucide-react";
 import { useState } from "react";
 import { UserError, useAction } from "@/features/company/common";
+import { FileDrop } from "@/features/company/file-drop";
 import { parseCsv, template } from "./csv";
 import { api, formatDocument, Modal } from "./shared";
 export function Importer({ refresh }: { refresh: () => Promise<void> }) {
@@ -102,32 +101,26 @@ function Upload({
           >
             Baixar modelo CSV
           </a>
-          <Label>
-            Arquivo CSV (até 1.000 registros)
-            <Input
-              type="file"
-              accept=".csv,text/csv"
-              disabled={action.busy}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                setRows([]);
-                if (file)
-                  action.run(async () => {
-                    const buffer = await file.arrayBuffer();
-                    let text = new TextDecoder().decode(buffer);
-                    if (text.includes("�"))
-                      text = new TextDecoder("windows-1252").decode(buffer);
-                    try {
-                      setRows(parseCsv(text));
-                    } catch (err) {
-                      if (err instanceof Error)
-                        throw new UserError(err.message);
-                      throw err;
-                    }
-                  });
-              }}
-            />
-          </Label>
+          <FileDrop
+            accept=".csv,text/csv"
+            hint="Arquivo CSV · até 1.000 registros"
+            disabled={action.busy}
+            onFile={(file) => {
+              setRows([]);
+              action.run(async () => {
+                const buffer = await file.arrayBuffer();
+                let text = new TextDecoder().decode(buffer);
+                if (text.includes("�"))
+                  text = new TextDecoder("windows-1252").decode(buffer);
+                try {
+                  setRows(parseCsv(text));
+                } catch (err) {
+                  if (err instanceof Error) throw new UserError(err.message);
+                  throw err;
+                }
+              });
+            }}
+          />
           {!!rows.length && <Preview rows={rows} />}
         </>
       )}
