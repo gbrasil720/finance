@@ -6,7 +6,9 @@ export type Recurso =
   | "dre"
   | "aprovacao"
   | "google"
-  | "api";
+  | "api"
+  // Add-on bought on top of any plan (assinatura.fiscal); not in `tudo`.
+  | "fiscal";
 const tudo: Recurso[] = [
   "conciliacao",
   "orcamento",
@@ -49,6 +51,7 @@ export type Assinatura = {
   plano: string;
   status: string;
   periodoAte: Date | null;
+  fiscal?: boolean;
 } | null;
 
 /**
@@ -66,6 +69,7 @@ export function situacao(a: Assinatura, criadaEm: Date, agora = new Date()) {
       ate,
       bloqueada: ate <= agora,
       ...planos.empresarial,
+      recursos: [...tudo, "fiscal"] as Recurso[],
       nome: "Teste grátis",
     };
   }
@@ -77,6 +81,9 @@ export function situacao(a: Assinatura, criadaEm: Date, agora = new Date()) {
     (a.status === "cancelada" && !!a.periodoAte && a.periodoAte > agora);
   return {
     ...plano,
+    recursos: a.fiscal
+      ? [...plano.recursos, "fiscal" as const]
+      : plano.recursos,
     plano: a.plano as PlanoId,
     status: a.status as "ativa" | "cancelada" | "inadimplente",
     ate: a.periodoAte,
