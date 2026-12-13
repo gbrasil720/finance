@@ -14,6 +14,7 @@ const names: Record<Recurso, string> = {
   dre: "DRE e relatórios",
   aprovacao: "Aprovação de pagamentos",
   google: "Google Sheets e Looker Studio",
+  api: "API e integração com ERP",
 };
 const labels = {
   ativa: "Ativa",
