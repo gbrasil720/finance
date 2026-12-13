@@ -51,7 +51,7 @@ export function FileDrop({
           ? "Clique ou arraste outro para trocar"
           : "ou clique para escolher"}
       </span>
-      <small>{hint}</small>
+      <span className="file-drop-hint">{hint}</span>
     </label>
   );
 }
