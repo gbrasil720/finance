@@ -6,6 +6,7 @@ import { fluxoModule } from "./modules/fluxo";
 import { healthModule } from "./modules/health";
 import { orcamentoModule } from "./modules/orcamento";
 import { pagarModule, receberModule } from "./modules/pagar";
+import { relatoriosModule } from "./modules/relatorios";
 import { tesourariaModule } from "./modules/tesouraria";
 
 export const appRouter = {
@@ -18,6 +19,7 @@ export const appRouter = {
   receber: receberModule,
   fluxo: fluxoModule,
   orcamento: orcamentoModule,
+  relatorios: relatoriosModule,
 };
 export type AppRouter = typeof appRouter;
 export type AppRouterClient = RouterClient<typeof appRouter>;
