@@ -14,7 +14,7 @@ import { centroCusto, conta } from "@gestor-financeiro/db/schema/cadastros";
 import { planilhaGoogle } from "@gestor-financeiro/db/schema/relatorios";
 import { type Tx, withTenant } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { totais } from "./totais";
 
 const ESCOPO = "https://www.googleapis.com/auth/drive.file";
@@ -61,30 +61,21 @@ const mesAtual = () =>
 
 const NOME = "Relatórios · Gestor Financeiro";
 
-/**
- * Writes the last 24 months of reports to the user's spreadsheet for the
- * current company, creating it on first use or when the user deleted it.
- * RAW values: user-controlled names are stored as text, never as formulas.
- */
-export async function sincronizar(
-  tx: Tx,
-  organizationId: string,
-  userId: string,
-) {
-  const token = await tokenGoogle(userId);
+/** Reads everything the spreadsheet needs (one short tenant query batch). */
+async function ler(tx: Tx, userId: string) {
   const { de, ate } = janela(mesAtual());
-  // ponytail: Google calls run inside the tenant transaction; fine at this size.
-  const [linhas, contas, centros, [salva]] = await Promise.all([
-    totais(tx, de, ate),
-    tx
-      .select({ id: conta.id, codigo: conta.codigo, nome: conta.nome })
-      .from(conta),
-    tx.select({ id: centroCusto.id, nome: centroCusto.nome }).from(centroCusto),
-    tx
-      .select({ spreadsheetId: planilhaGoogle.spreadsheetId })
-      .from(planilhaGoogle)
-      .where(eq(planilhaGoogle.userId, userId)),
-  ]);
+  // Sequential: one transaction is one connection, which runs one query at a time.
+  const linhas = await totais(tx, de, ate);
+  const contas = await tx
+    .select({ id: conta.id, codigo: conta.codigo, nome: conta.nome })
+    .from(conta);
+  const centros = await tx
+    .select({ id: centroCusto.id, nome: centroCusto.nome })
+    .from(centroCusto);
+  const [salva] = await tx
+    .select({ spreadsheetId: planilhaGoogle.spreadsheetId })
+    .from(planilhaGoogle)
+    .where(eq(planilhaGoogle.userId, userId));
   const abas = planilha(
     linhas,
     new Map(contas.map((c) => [c.id, c])),
@@ -92,6 +83,19 @@ export async function sincronizar(
     de,
     ate,
   );
+  return { abas, salva: salva?.spreadsheetId };
+}
+
+/**
+ * Writes the tabs to the saved spreadsheet, or to a new one on first use or
+ * when the user deleted it; returns the spreadsheet id. No database here.
+ * RAW values: user-controlled names are stored as text, never as formulas.
+ */
+async function enviar(
+  token: string,
+  abas: ReturnType<typeof planilha>,
+  salva: string | undefined,
+) {
   const escrever = async (id: string) => {
     await google(token, `${SHEETS}/${id}/values:batchClear`, {
       ranges: ["DRE", "Dados"],
@@ -107,45 +111,67 @@ export async function sincronizar(
       requests: formatos(),
     });
   };
-  const criar = async () => {
-    const nova = await google<{ spreadsheetId: string }>(token, SHEETS, {
-      properties: { title: NOME, locale: "pt_BR" },
-      sheets: [
-        { properties: { sheetId: ABA_DRE, title: "DRE" } },
-        { properties: { sheetId: ABA_DADOS, title: "Dados" } },
-      ],
-    });
-    await escrever(nova.spreadsheetId);
-    return nova.spreadsheetId;
-  };
-  let id: string | undefined = salva?.spreadsheetId;
-  if (id) {
+  if (salva) {
     try {
-      await escrever(id);
+      await escrever(salva);
+      return salva;
     } catch (e) {
       if (!(e instanceof Sumiu)) throw e;
-      id = undefined;
     }
   }
-  id ??= await criar();
-  await tx
+  const nova = await google<{ spreadsheetId: string }>(token, SHEETS, {
+    properties: { title: NOME, locale: "pt_BR" },
+    sheets: [
+      { properties: { sheetId: ABA_DRE, title: "DRE" } },
+      { properties: { sheetId: ABA_DADOS, title: "Dados" } },
+    ],
+  });
+  await escrever(nova.spreadsheetId);
+  return nova.spreadsheetId;
+}
+
+function gravar(tx: Tx, organizationId: string, userId: string, id: string) {
+  return tx
     .insert(planilhaGoogle)
     .values({ organizationId, userId, spreadsheetId: id })
     .onConflictDoUpdate({
       target: [planilhaGoogle.organizationId, planilhaGoogle.userId],
       set: { spreadsheetId: id, sincronizadaEm: sql`now()`, erro: null },
     });
+}
+
+/**
+ * Writes the last 24 months of reports to the user's spreadsheet for the
+ * company. Without `tx` (background refresh) the reads and the final write use
+ * their own short transactions, so no connection waits on Google; a request
+ * passes the transaction it already holds.
+ */
+export async function sincronizar(
+  organizationId: string,
+  userId: string,
+  tx?: Tx,
+) {
+  const naEmpresa = <T>(fn: (t: Tx) => Promise<T>) =>
+    tx ? fn(tx) : withTenant(organizationId, fn);
+  const token = await tokenGoogle(userId);
+  const { abas, salva } = await naEmpresa((t) => ler(t, userId));
+  const id = await enviar(token, abas, salva);
+  await naEmpresa((t) => gravar(t, organizationId, userId, id));
   return {
     planilha: `https://docs.google.com/spreadsheets/d/${id}/edit`,
     looker: linkLooker(id, NOME),
   };
 }
 
+const LOTE = 50;
+const PARALELO = 5;
+
 /**
- * Background refresh: claims spreadsheets synced over an hour ago (a day ago
- * after a failure) and rewrites them. Stops for users who left the company or
- * lost report access, so no data keeps flowing to their Drive.
- * ponytail: sequential and in-process; move to a queue if it grows.
+ * Background refresh: claims up to LOTE spreadsheets synced over an hour ago
+ * (a day ago after a failure), oldest first, and rewrites them PARALELO at a
+ * time. SKIP LOCKED lets several server instances claim disjoint rows. Stops
+ * for users who left the company or lost report access, so no data keeps
+ * flowing to their Drive. What does not fit waits for the next tick.
  */
 export async function sincronizarPlanilhas() {
   // Runs outside any tenant: the claim spans every company.
@@ -153,16 +179,30 @@ export async function sincronizarPlanilhas() {
     .update(planilhaGoogle)
     .set({ sincronizadaEm: sql`now()` })
     .where(
-      or(
-        and(
-          isNull(planilhaGoogle.erro),
-          lt(planilhaGoogle.sincronizadaEm, sql`now() - interval '1 hour'`),
-        ),
-        lt(planilhaGoogle.sincronizadaEm, sql`now() - interval '1 day'`),
+      inArray(
+        planilhaGoogle.id,
+        db
+          .select({ id: planilhaGoogle.id })
+          .from(planilhaGoogle)
+          .where(
+            or(
+              and(
+                isNull(planilhaGoogle.erro),
+                lt(
+                  planilhaGoogle.sincronizadaEm,
+                  sql`now() - interval '1 hour'`,
+                ),
+              ),
+              lt(planilhaGoogle.sincronizadaEm, sql`now() - interval '1 day'`),
+            ),
+          )
+          .orderBy(planilhaGoogle.sincronizadaEm)
+          .limit(LOTE)
+          .for("update", { skipLocked: true }),
       ),
     )
     .returning();
-  for (const p of devidas) {
+  const processar = async (p: (typeof devidas)[number]) => {
     const vinculo = await db.query.member.findFirst({
       where: and(
         eq(member.organizationId, p.organizationId),
@@ -171,16 +211,20 @@ export async function sincronizarPlanilhas() {
     });
     if (!vinculo || !hasPermission(vinculo.role, { relatorio: ["ver"] })) {
       await db.delete(planilhaGoogle).where(eq(planilhaGoogle.id, p.id));
-      continue;
+      return;
     }
-    await withTenant(p.organizationId, (tx) =>
-      sincronizar(tx, p.organizationId, p.userId),
-    ).catch((e) =>
+    await sincronizar(p.organizationId, p.userId).catch((e) =>
       db
         .update(planilhaGoogle)
         .set({ erro: e instanceof Error ? e.message : String(e) })
         .where(eq(planilhaGoogle.id, p.id)),
     );
-  }
+  };
+  const fila = [...devidas];
+  await Promise.all(
+    Array.from({ length: PARALELO }, async () => {
+      for (let p = fila.shift(); p; p = fila.shift()) await processar(p);
+    }),
+  );
   return devidas.length;
 }

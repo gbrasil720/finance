@@ -26,6 +26,6 @@ export const relatoriosModule = {
    * The server keeps it updated afterwards (sincronizarPlanilhas).
    */
   planilha: ver.handler(({ context }) =>
-    sincronizar(context.tx, context.organizationId, context.session.user.id),
+    sincronizar(context.organizationId, context.session.user.id, context.tx),
   ),
 };
