@@ -4,7 +4,7 @@ import { sincronizar } from "./planilha";
 import { totais } from "./totais";
 
 const ver = can({ relatorio: ["ver"] });
-const mes = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+const mes = z.string().regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/);
 const indice = (m: string) => {
   const [a, b] = m.split("-").map(Number);
   return (a as number) * 12 + (b as number);
