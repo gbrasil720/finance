@@ -1,0 +1,156 @@
+// Integration test: needs a migrated Postgres.
+import { beforeAll, describe, expect, test } from "vitest";
+import { loadApp } from "./test-helpers";
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)("integração (API pública)", () => {
+  let mod: Awaited<ReturnType<typeof loadApp>>;
+  let api: typeof import("./modules/integracao/api")["apiPublica"];
+  const run = `in${Date.now()}`;
+  let admin: Headers;
+  let orgId: string;
+  const call = async <O = unknown>(fn: unknown, input: unknown) =>
+    mod.call(fn as never, input as never, {
+      context: await mod.ctx(admin),
+    }) as Promise<O>;
+  const erp = <O = unknown>(fn: unknown, input: unknown, chave: string) =>
+    mod.call(fn as never, input as never, {
+      context: { autorizacao: `Bearer ${chave}` },
+    }) as Promise<O>;
+  // The pull endpoint hides changes younger than 10 s; age them in tests.
+  const envelhecer = async () => {
+    const { titulo } = await import("@gestor-financeiro/db/schema/pagar");
+    const { sql } = await import("drizzle-orm");
+    await mod.db
+      .update(titulo)
+      .set({ atualizadoEm: sql`atualizado_em - interval '1 minute'` })
+      .where(mod.eq(titulo.organizationId, orgId));
+  };
+
+  beforeAll(async () => {
+    mod = await loadApp(url as string);
+    api = (await import("./modules/integracao/api")).apiPublica;
+    admin = await mod.signUp(`a${run}@teste.dev`);
+    const org = await mod.auth.api.createOrganization({
+      headers: admin,
+      body: {
+        name: run,
+        slug: run,
+        cnpj: "11222333000181",
+        regimeTributario: "simples",
+      },
+    });
+    orgId = org?.id as string;
+  });
+
+  test("keys, idempotent upserts, sync log and incremental pull", async () => {
+    const i = mod.appRouter.integracao;
+    const { chave, id } = await call<{ chave: string; id: string }>(
+      i.chaves.criar,
+      { nome: "ERP" },
+    );
+    expect(chave).toMatch(/^gf_/);
+    await expect(erp(api.empresa, {}, "gf_errada")).rejects.toThrow(
+      /Chave de API inválida/,
+    );
+    expect(await erp(api.empresa, {}, chave)).toMatchObject({ nome: run });
+
+    const fornecedor = { externoId: "F-1", nome: "Moinho", fornecedor: true };
+    const p1 = await erp<{ id: string }>(api.pessoa, fornecedor, chave);
+    const p2 = await erp<{ id: string }>(api.pessoa, fornecedor, chave);
+    expect(p2.id).toBe(p1.id);
+
+    const t = {
+      externoId: "NF-10",
+      natureza: "pagar",
+      descricao: "Farinha",
+      valor: 50_000,
+      vencimento: "2026-12-20",
+      pessoa: "F-1",
+      conta: "3.1",
+    };
+    await expect(erp(api.titulo, t, chave)).rejects.toThrow(
+      /Categoria 3.1 não está no plano de contas/,
+    );
+    await call(mod.appRouter.cadastros.conta.criar, {
+      codigo: "3",
+      nome: "Custos",
+    });
+    await call(mod.appRouter.cadastros.conta.criar, {
+      codigo: "3.1",
+      nome: "Insumos",
+    });
+    const criado = await erp<{ id: string; status: string }>(
+      api.titulo,
+      t,
+      chave,
+    );
+    expect(criado.status).toBe("aberto");
+    const editado = await erp<{ id: string; vencimento: string }>(
+      api.titulo,
+      { ...t, vencimento: "2026-12-27" },
+      chave,
+    );
+    expect(editado).toMatchObject({ id: criado.id, vencimento: "2026-12-27" });
+
+    // Pull: nothing settled yet, then the título; the cursor moves past it.
+    expect(
+      (await erp<{ itens: unknown[] }>(api.titulos, {}, chave)).itens,
+    ).toEqual([]);
+    await envelhecer();
+    const pagina = await erp<{
+      itens: { externoId: string }[];
+      proximo: string;
+    }>(api.titulos, {}, chave);
+    expect(pagina.itens.map((x) => x.externoId)).toEqual(["NF-10"]);
+    expect(
+      (
+        await erp<{ itens: unknown[] }>(
+          api.titulos,
+          { apos: pagina.proximo },
+          chave,
+        )
+      ).itens,
+    ).toEqual([]);
+
+    // Cancel is idempotent; a cancelled título cannot be edited; it shows up again.
+    await erp(api.cancelar, { externoId: "NF-10" }, chave);
+    expect(
+      await erp(api.cancelar, { externoId: "NF-10" }, chave),
+    ).toMatchObject({
+      status: "cancelado",
+    });
+    await expect(erp(api.titulo, t, chave)).rejects.toThrow(/cancelada/);
+    await envelhecer();
+    const depois = await erp<{ itens: { status: string }[] }>(
+      api.titulos,
+      { apos: pagina.proximo },
+      chave,
+    );
+    expect(depois.itens.map((x) => x.status)).toEqual(["cancelado"]);
+
+    const erros = await call<{ operacao: string; erro: string }[]>(i.log, {
+      apenasErros: true,
+    });
+    expect(erros.map((e) => e.erro)).toEqual([
+      expect.stringMatching(/cancelada/),
+      expect.stringMatching(/Categoria 3.1/),
+    ]);
+
+    // Read-only company: writes refused, reads still work. Revoked key: out.
+    const { organization } = await import("@gestor-financeiro/db/schema/auth");
+    await mod.db
+      .update(organization)
+      .set({ createdAt: new Date(Date.now() - 15 * 86_400_000) })
+      .where(mod.eq(organization.id, orgId));
+    await expect(erp(api.pessoa, fornecedor, chave)).rejects.toThrow(
+      /modo leitura/,
+    );
+    await erp(api.titulos, {}, chave);
+    await call(i.chaves.revogar, { id });
+    await expect(erp(api.empresa, {}, chave)).rejects.toThrow(
+      /Chave de API inválida/,
+    );
+  });
+});
