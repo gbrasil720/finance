@@ -33,21 +33,31 @@ app.use(
 
 app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
-app.post("/api/payments/abacatepay/webhook", async (c) => {
-  const rawBody = await c.req.text();
-  const secret =
-    c.req.header("X-Webhook-Secret") ?? c.req.query("webhookSecret");
-  if (!webhookAutentico(rawBody, secret, c.req.header("X-Webhook-Signature"))) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
-  let evento: Evento;
-  try {
-    evento = JSON.parse(rawBody);
-  } catch {
-    return c.json({ error: "Invalid JSON" }, 400);
-  }
-  return c.json({ ok: true, resultado: await aplicarEvento(evento, rawBody) });
-});
+// Events are a few KB; the body is read before the signature can be checked.
+app.post(
+  "/api/payments/abacatepay/webhook",
+  bodyLimit({ maxSize: 64 * 1024 }),
+  async (c) => {
+    const rawBody = await c.req.text();
+    const secret =
+      c.req.header("X-Webhook-Secret") ?? c.req.query("webhookSecret");
+    if (
+      !webhookAutentico(rawBody, secret, c.req.header("X-Webhook-Signature"))
+    ) {
+      return c.json({ error: "Unauthorized" }, 401);
+    }
+    let evento: Evento;
+    try {
+      evento = JSON.parse(rawBody);
+    } catch {
+      return c.json({ error: "Invalid JSON" }, 400);
+    }
+    return c.json({
+      ok: true,
+      resultado: await aplicarEvento(evento, rawBody),
+    });
+  },
+);
 
 export const apiHandler = new OpenAPIHandler(appRouter, {
   plugins: [
