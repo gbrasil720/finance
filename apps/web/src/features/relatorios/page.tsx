@@ -1,14 +1,16 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
+import { ORPCError } from "@orpc/client";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { authClient } from "@/features/auth/lib/auth-client";
 import { client } from "@/utils/orpc";
 import { Retry } from "../company/common";
 import { months } from "../orcamento/model";
 import { currency, Money } from "../tesouraria/shared";
-import { period, report, spreadsheet } from "./model";
+import { csv, period, report } from "./model";
 import "../fluxo/cash.css";
 import "../orcamento/budget.css";
 import "./report.css";
@@ -107,10 +109,18 @@ function Expenses({
     </Card>
   );
 }
-function Exports({ data, month }: { data: Data; month: string }) {
+function Exports({
+  data,
+  month,
+  last12,
+}: {
+  data: Data;
+  month: string;
+  last12: { de: string; ate: string };
+}) {
   function download() {
     const url = URL.createObjectURL(
-      new Blob([spreadsheet(data, true)], { type: "text/csv;charset=utf-8" }),
+      new Blob([csv(data)], { type: "text/csv;charset=utf-8" }),
     );
     const link = document.createElement("a");
     link.href = url;
@@ -118,14 +128,42 @@ function Exports({ data, month }: { data: Data; month: string }) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  async function copy() {
+  // Google exports cover the 12 months ending at the selected one.
+  const [busy, setBusy] = useState(false);
+  async function google(target: "planilha" | "looker") {
+    // Opened before the await so popup blockers allow it.
+    const tab = window.open("about:blank", "_blank");
+    setBusy(true);
     try {
-      await navigator.clipboard.writeText(spreadsheet(data, false));
-      toast.success("DRE copiada. Cole na primeira célula do Google Sheets.");
-    } catch {
+      const links = await client.relatorios.planilha(last12);
+      const url = links[target];
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = url;
+      }
+      // Also offered here in case the browser blocked the new tab.
+      toast.success("Planilha criada no seu Google Drive.", {
+        action: {
+          label: target === "looker" ? "Abrir no Looker" : "Abrir planilha",
+          onClick: () => window.open(url, "_blank", "noopener"),
+        },
+      });
+    } catch (error) {
+      tab?.close();
+      if (error instanceof ORPCError && error.code === "PRECONDITION_FAILED") {
+        toast.info("Conecte sua conta Google e clique de novo.");
+        await authClient.linkSocial({
+          provider: "google",
+          scopes: ["https://www.googleapis.com/auth/drive.file"],
+          callbackURL: window.location.href,
+        });
+        return;
+      }
       toast.error(
-        "Não foi possível copiar. Confira a permissão da área de transferência.",
+        error instanceof Error ? error.message : "Não foi possível exportar.",
       );
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -136,8 +174,19 @@ function Exports({ data, month }: { data: Data; month: string }) {
       <Button variant="outline" onClick={download}>
         Excel
       </Button>
-      <Button variant="outline" onClick={copy}>
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={() => google("planilha")}
+      >
         Google Sheets
+      </Button>
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={() => google("looker")}
+      >
+        Looker Studio
       </Button>
     </div>
   );
@@ -173,7 +222,19 @@ export function ReportsPage({ company }: { company: string }) {
     <section className="budget report">
       <div className="cash-line">
         <h1>Relatórios</h1>
-        {data && !data.empty && <Exports data={data} month={range.ate} />}
+        {data && !data.empty && (
+          <Exports
+            data={data}
+            month={range.ate}
+            last12={{
+              de:
+                month === 12
+                  ? `${year}-01`
+                  : `${year - 1}-${String(month + 1).padStart(2, "0")}`,
+              ate: `${year}-${String(month).padStart(2, "0")}`,
+            }}
+          />
+        )}
       </div>
       <div className="cash-line report-controls">
         <div className="cash-options">

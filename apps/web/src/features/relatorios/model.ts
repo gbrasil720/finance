@@ -129,7 +129,8 @@ export function report(
   };
 }
 
-export function spreadsheet(data: ReturnType<typeof report>, csv: boolean) {
+/** CSV for Excel (pt-BR: BOM, ";" separator, decimal comma). */
+export function csv(data: ReturnType<typeof report>) {
   const decimal = (n: number) => n.toFixed(2).replace(".", ",");
   const percent = (n: number | null) => (n === null ? "" : `${decimal(n)}%`);
   const rows = [
@@ -144,10 +145,6 @@ export function spreadsheet(data: ReturnType<typeof report>, csv: boolean) {
       ]),
     ),
   ];
-  const cell = (s: string) =>
-    csv ? `"${s.replaceAll('"', '""')}"` : s.replace(/[\t\r\n]/g, " ");
-  return (
-    (csv ? "\uFEFF" : "") +
-    rows.map((row) => row.map(cell).join(csv ? ";" : "\t")).join("\r\n")
-  );
+  const cell = (s: string) => `"${s.replaceAll('"', '""')}"`;
+  return `\uFEFF${rows.map((row) => row.map(cell).join(";")).join("\r\n")}`;
 }
