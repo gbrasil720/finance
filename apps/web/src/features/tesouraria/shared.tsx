@@ -21,7 +21,7 @@ export function iso(date = new Date()) {
     String(date.getDate()).padStart(2, "0"),
   ].join("-");
 }
-const currency = new Intl.NumberFormat("pt-BR", {
+export const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });

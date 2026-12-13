@@ -7,7 +7,7 @@ import { useState } from "react";
 import { client } from "@/utils/orpc";
 import { Retry, useAction } from "../company/common";
 import { Footer, Modal } from "../company/modal";
-import { cents, Money } from "../tesouraria/shared";
+import { cents, currency, Money } from "../tesouraria/shared";
 import { budget, compare, type Item, months, spread, sum } from "./model";
 import "../fluxo/cash.css";
 import "./budget.css";
@@ -158,7 +158,7 @@ export function BudgetPage({
             </Card>
             <Card className="panel">
               <p>Desvio até {months[month - 1]}</p>
-              <strong>R$ {format(accumulated.delta)}</strong>
+              <strong>{currency.format(accumulated.delta / 100)}</strong>
               <small>{percent(accumulated.pct)}</small>
             </Card>
           </div>
@@ -517,7 +517,7 @@ function Comparison({ result: r }: { result: ReturnType<typeof compare> }) {
       <td>
         <Money value={r.actual} />
       </td>
-      <td className={r.tone}>R$ {format(r.delta)}</td>
+      <td className={r.tone}>{currency.format(r.delta / 100)}</td>
       <td className={r.tone}>{percent(r.pct)}</td>
     </>
   );
