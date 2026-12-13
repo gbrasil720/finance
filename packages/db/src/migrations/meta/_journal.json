@@ -120,6 +120,20 @@
       "when": 1797175402581,
       "tag": "0016_assinatura_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797177453689,
+      "tag": "0017_modulo11_integracao",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797177466321,
+      "tag": "0018_integracao_grants",
+      "breakpoints": true
     }
   ]
 }
