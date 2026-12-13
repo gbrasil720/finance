@@ -36,6 +36,7 @@ import { activate, Brand, unwrap, useAction } from "./common";
 import {
   Audit,
   Bank,
+  CashFlow,
   CompanyIcon,
   Members,
   NewCompany,
@@ -66,6 +67,7 @@ export function Shell() {
       | "/cadastros"
       | "/contas"
       | "/conciliacao"
+      | "/fluxo-caixa"
       | "/contas-a-pagar"
       | "/contas-a-receber"
       | "/configuracoes/empresa"
@@ -122,6 +124,7 @@ export function Shell() {
         {item("Cadastros", Records, "/cadastros")}
         {item("Contas bancárias", Bank, "/contas")}
         {item("Conciliação", Reconcile, "/conciliacao")}
+        {item("Fluxo de caixa", CashFlow, "/fluxo-caixa")}
         {item("Contas a pagar", Payable, "/contas-a-pagar")}
         {item("Contas a receber", Receivable, "/contas-a-receber")}
         <small>Configurações</small>
