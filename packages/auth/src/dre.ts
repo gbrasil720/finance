@@ -66,3 +66,24 @@ export function margens(d: Dre) {
     liquida: pct(d.lucroLiquido, d.receitaLiquida),
   };
 }
+
+/** DRE lines in display order with their Portuguese labels. */
+export const linhasDre: [LinhaDre, string][] = [
+  ["receitaBruta", "Receita bruta"],
+  ["deducoes", "Deduções"],
+  ["receitaLiquida", "Receita líquida"],
+  ["custos", "Custos"],
+  ["lucroBruto", "Lucro bruto"],
+  ["despesas", "Despesas operacionais"],
+  ["ebitda", "EBITDA"],
+  ["financeiro", "Resultado financeiro"],
+  ["lair", "LAIR"],
+  ["impostos", "IR e CSLL"],
+  ["lucroLiquido", "Lucro líquido"],
+];
+
+/** DRE line label of a plan código, or null when its group is outside the DRE. */
+export function grupoDre(codigo: string) {
+  const linha = grupos[codigo.split(".")[0] ?? ""];
+  return linha ? (linhasDre.find(([l]) => l === linha)?.[1] ?? null) : null;
+}
