@@ -1,0 +1,103 @@
+.report {
+  overflow-wrap: anywhere;
+}
+.report-controls {
+  margin: 22px 0;
+  justify-content: flex-start;
+}
+.report-controls select:last-child {
+  flex: 1;
+}
+.report-actions {
+  justify-content: flex-start;
+  gap: 6px;
+}
+.report .budget-scroll {
+  max-height: none;
+  max-width: 100%;
+}
+.report th button {
+  display: flex;
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.report th svg {
+  flex: none;
+  color: #8a8b80;
+}
+.report th [aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.report .report-detail {
+  color: #67685f;
+}
+.workspace .report .budget-scroll table tr.report-detail th {
+  padding-left: 28px;
+}
+.report .subtotal {
+  font-weight: 600;
+}
+.report-print {
+  display: none;
+}
+@container (max-width: 520px) {
+  .report-controls select:last-child {
+    flex-basis: 100%;
+  }
+  .workspace .report-actions [data-slot="button"] {
+    padding-inline: 10px;
+  }
+}
+@media print {
+  .workspace.layout:has(.report) {
+    display: block;
+  }
+  .workspace.layout:has(.report) aside,
+  .report .report-actions,
+  .report .report-controls,
+  .report th svg,
+  body:has(.report) [data-sonner-toaster] {
+    display: none;
+  }
+  .workspace.layout main:has(.report) {
+    width: 100%;
+    padding: 0;
+  }
+  .report-print {
+    display: block;
+  }
+  .report {
+    container-type: normal;
+  }
+  .report .cash-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .workspace .report .panel {
+    padding: 8px;
+    margin-top: 8px;
+    gap: 6px;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+  .workspace .report .budget-scroll {
+    overflow: visible;
+    --first: 26%;
+  }
+  .workspace .report .budget-scroll table tr :is(th, td) {
+    position: static;
+    padding: 4px;
+    font-size: 9pt;
+  }
+  .report tr,
+  .report h2 {
+    break-inside: avoid;
+  }
+  .report h2 {
+    break-after: avoid;
+  }
+}

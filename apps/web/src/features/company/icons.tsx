@@ -49,3 +49,4 @@ export const CashFlow = glyph("M3 3v17h18M6 14l5-5 4 4 6-8m-5 0h5v5");
 export const Budget = glyph(
   "M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM7 2v4m10-4v4M3 9h18M7 17v-2m5 2v-5m5 5v-3",
 );
+export const Reports = glyph("M5 3h14v18H5zM8 7h8M8 17v-3m4 3v-7m4 7v-5");

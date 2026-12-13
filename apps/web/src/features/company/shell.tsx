@@ -46,6 +46,7 @@ import {
   Receivable,
   Reconcile,
   Records,
+  Reports,
 } from "./icons";
 export const workspace = getRouteApi("/_auth");
 export function Shell() {
@@ -70,6 +71,7 @@ export function Shell() {
       | "/conciliacao"
       | "/fluxo-caixa"
       | "/orcamento"
+      | "/relatorios"
       | "/contas-a-pagar"
       | "/contas-a-receber"
       | "/configuracoes/empresa"
@@ -128,6 +130,7 @@ export function Shell() {
         {item("Conciliação", Reconcile, "/conciliacao")}
         {item("Fluxo de caixa", CashFlow, "/fluxo-caixa")}
         {item("Orçamento", Budget, "/orcamento")}
+        {item("Relatórios", Reports, "/relatorios")}
         {item("Contas a pagar", Payable, "/contas-a-pagar")}
         {item("Contas a receber", Receivable, "/contas-a-receber")}
         <small>Configurações</small>

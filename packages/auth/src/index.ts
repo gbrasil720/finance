@@ -115,9 +115,15 @@ export function createAuth() {
             google: {
               clientId: env.GOOGLE_CLIENT_ID,
               clientSecret: env.GOOGLE_CLIENT_SECRET,
+              // Refresh token, so report exports keep working after an hour.
+              accessType: "offline",
+              prompt: "consent",
             },
           }
         : undefined,
+    // Linking Google only adds Drive access to a signed-in user (report export);
+    // the Google e-mail may differ from the login e-mail.
+    account: { accountLinking: { enabled: true, allowDifferentEmails: true } },
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
