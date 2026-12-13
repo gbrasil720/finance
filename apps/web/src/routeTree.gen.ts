@@ -20,6 +20,7 @@ import { Route as AuthContasRouteImport } from './routes/_auth/contas'
 import { Route as AuthContasAPagarRouteImport } from './routes/_auth/contas-a-pagar'
 import { Route as AuthContasAReceberRouteImport } from './routes/_auth/contas-a-receber'
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
+import { Route as AuthFluxoCaixaRouteImport } from './routes/_auth/fluxo-caixa'
 import { Route as ConviteIdRouteImport } from './routes/convite/$id'
 import { Route as AuthConfiguracoesAuditoriaRouteImport } from './routes/_auth/configuracoes/auditoria'
 import { Route as AuthConfiguracoesEmpresaRouteImport } from './routes/_auth/configuracoes/empresa'
@@ -81,6 +82,11 @@ const AuthDashboardRoute = AuthDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AuthRouteRoute,
 } as any)
+const AuthFluxoCaixaRoute = AuthFluxoCaixaRouteImport.update({
+  id: '/fluxo-caixa',
+  path: '/fluxo-caixa',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
 const ConviteIdRoute = ConviteIdRouteImport.update({
   id: '/convite/$id',
   path: '/convite/$id',
@@ -127,6 +133,7 @@ export interface FileRoutesByFullPath {
   '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/contas-a-receber': typeof AuthContasAReceberRoute
   '/dashboard': typeof AuthDashboardRoute
+  '/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
@@ -145,6 +152,7 @@ export interface FileRoutesByTo {
   '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/contas-a-receber': typeof AuthContasAReceberRoute
   '/dashboard': typeof AuthDashboardRoute
+  '/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
@@ -165,6 +173,7 @@ export interface FileRoutesById {
   '/_auth/contas-a-pagar': typeof AuthContasAPagarRoute
   '/_auth/contas-a-receber': typeof AuthContasAReceberRoute
   '/_auth/dashboard': typeof AuthDashboardRoute
+  '/_auth/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/convite/$id': typeof ConviteIdRoute
   '/_auth/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/_auth/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
@@ -185,6 +194,7 @@ export interface FileRouteTypes {
     | '/contas-a-pagar'
     | '/contas-a-receber'
     | '/dashboard'
+    | '/fluxo-caixa'
     | '/convite/$id'
     | '/configuracoes/auditoria'
     | '/configuracoes/empresa'
@@ -203,6 +213,7 @@ export interface FileRouteTypes {
     | '/contas-a-pagar'
     | '/contas-a-receber'
     | '/dashboard'
+    | '/fluxo-caixa'
     | '/convite/$id'
     | '/configuracoes/auditoria'
     | '/configuracoes/empresa'
@@ -222,6 +233,7 @@ export interface FileRouteTypes {
     | '/_auth/contas-a-pagar'
     | '/_auth/contas-a-receber'
     | '/_auth/dashboard'
+    | '/_auth/fluxo-caixa'
     | '/convite/$id'
     | '/_auth/configuracoes/auditoria'
     | '/_auth/configuracoes/empresa'
@@ -318,6 +330,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthDashboardRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/fluxo-caixa': {
+      id: '/_auth/fluxo-caixa'
+      path: '/fluxo-caixa'
+      fullPath: '/fluxo-caixa'
+      preLoaderRoute: typeof AuthFluxoCaixaRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/convite/$id': {
       id: '/convite/$id'
       path: '/convite/$id'
@@ -370,6 +389,7 @@ interface AuthRouteRouteChildren {
   AuthContasAPagarRoute: typeof AuthContasAPagarRoute
   AuthContasAReceberRoute: typeof AuthContasAReceberRoute
   AuthDashboardRoute: typeof AuthDashboardRoute
+  AuthFluxoCaixaRoute: typeof AuthFluxoCaixaRoute
   AuthConfiguracoesAuditoriaRoute: typeof AuthConfiguracoesAuditoriaRoute
   AuthConfiguracoesEmpresaRoute: typeof AuthConfiguracoesEmpresaRoute
   AuthConfiguracoesSegurancaRoute: typeof AuthConfiguracoesSegurancaRoute
@@ -384,6 +404,7 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthContasAPagarRoute: AuthContasAPagarRoute,
   AuthContasAReceberRoute: AuthContasAReceberRoute,
   AuthDashboardRoute: AuthDashboardRoute,
+  AuthFluxoCaixaRoute: AuthFluxoCaixaRoute,
   AuthConfiguracoesAuditoriaRoute: AuthConfiguracoesAuditoriaRoute,
   AuthConfiguracoesEmpresaRoute: AuthConfiguracoesEmpresaRoute,
   AuthConfiguracoesSegurancaRoute: AuthConfiguracoesSegurancaRoute,

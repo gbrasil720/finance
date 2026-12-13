@@ -45,3 +45,4 @@ export const UploadTray = glyph(
 export const Statement = glyph(
   "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8m-8 4h5",
 );
+export const CashFlow = glyph("M3 3v17h18M6 14l5-5 4 4 6-8m-5 0h5v5");
