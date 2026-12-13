@@ -60,11 +60,13 @@ export function Feature({
   return (
     <Card className="panel empty">
       <h2>
-        {resource === "dre"
-          ? "DRE e relatórios"
-          : resource === "orcamento"
-            ? "Orçamento"
-            : "Conciliação bancária"}
+        {resource === "api"
+          ? "Chaves de API"
+          : resource === "dre"
+            ? "DRE e relatórios"
+            : resource === "orcamento"
+              ? "Orçamento"
+              : "Conciliação bancária"}
       </h2>
       {link}
     </Card>
