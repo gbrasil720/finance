@@ -161,3 +161,14 @@
     width: 100%;
   }
 }
+/* Bar chart: square swatches instead of the cash-flow line legend. */
+.budget .cash-legend span::before {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 2px;
+  background: #46483f;
+}
+.budget .cash-legend span.actual::before {
+  background: #dc6328;
+}

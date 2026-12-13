@@ -203,8 +203,8 @@ export function BudgetPage({
               <>
                 <div className="cash-line">
                   <div className="cash-legend">
-                    <span>● Orçado</span>
-                    <span className="actual">● Realizado</span>
+                    <span>Orçado</span>
+                    <span className="actual">Realizado</span>
                   </div>
                   <div className="cash-options">
                     {["Mensal", "Acumulado"].map((label, i) => (
