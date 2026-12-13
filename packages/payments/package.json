@@ -17,7 +17,9 @@
   "dependencies": {
     "dotenv": "catalog:",
     "zod": "catalog:",
+    "@gestor-financeiro/auth": "workspace:*",
     "@gestor-financeiro/env": "workspace:*",
-    "@gestor-financeiro/db": "workspace:*"
+    "@gestor-financeiro/db": "workspace:*",
+    "drizzle-orm": "^0.45.4"
   }
 }

@@ -1,0 +1,101 @@
+import { type PlanoId, planoIds, planos } from "@gestor-financeiro/auth/planos";
+import { assinatura } from "@gestor-financeiro/db/schema/abacatepay";
+import { contaFinanceira } from "@gestor-financeiro/db/schema/tesouraria";
+import {
+  checkoutAssinatura,
+  portalCliente,
+  produtos,
+} from "@gestor-financeiro/payments/lib/abacatepay";
+import { ORPCError } from "@orpc/server";
+import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { can, orgProcedure } from "../../index";
+
+const gerenciar = can({ plano: ["gerenciar"] });
+const limite = (n: number) => (Number.isFinite(n) ? n : null);
+
+/** Plans on sale (a product is configured), with limits; null = unlimited. */
+const catalogo = () =>
+  planoIds
+    .filter((id) => produtos[id])
+    .map((id) => ({
+      id,
+      ...planos[id],
+      usuarios: limite(planos[id].usuarios),
+      contas: limite(planos[id].contas),
+    }));
+
+export const assinaturaModule = {
+  /** Current plan, usage against its limits, and the plans on sale. */
+  status: orgProcedure.handler(async ({ context }) => {
+    const p = context.plano;
+    const [row] = await context.tx.select().from(assinatura);
+    return {
+      plano: p.plano,
+      nome: p.nome,
+      status: p.status,
+      ate: p.ate,
+      bloqueada: p.bloqueada,
+      recursos: p.recursos,
+      limites: { usuarios: limite(p.usuarios), contas: limite(p.contas) },
+      uso: {
+        // Members plus pending invitations, as the invite limit counts them.
+        usuarios:
+          (
+            await context.tx.execute<{ n: number }>(
+              sql`select assentos_usados() as n`,
+            )
+          ).rows[0]?.n ?? 0,
+        contas: await context.tx.$count(
+          contaFinanceira,
+          eq(contaFinanceira.ativo, true),
+        ),
+      },
+      portal: !!row?.abacatepayClienteId && !!row.abacatepayCheckoutId,
+      planos: catalogo(),
+    };
+  }),
+
+  /** Hosted checkout for a plan; the webhook activates it once paid. */
+  assinar: gerenciar
+    .input(z.object({ plano: z.enum(planoIds as [PlanoId, ...PlanoId[]]) }))
+    .handler(async ({ context, input }) => {
+      const produto = produtos[input.plano];
+      if (!produto) {
+        throw new ORPCError("BAD_REQUEST", { message: "Plano indisponível" });
+      }
+      const p = context.plano;
+      if (p.plano === input.plano && p.status === "ativa") {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "A empresa já está neste plano",
+        });
+      }
+      const url = await checkoutAssinatura(
+        context.organizationId,
+        input.plano,
+        produto,
+      ).catch(() => {
+        throw new ORPCError("BAD_GATEWAY", {
+          message: "Não foi possível abrir o pagamento. Tente de novo.",
+        });
+      });
+      return { url };
+    }),
+
+  /** AbacatePay customer portal: payments, card and cancellation. */
+  portal: gerenciar.handler(async ({ context }) => {
+    const [row] = await context.tx.select().from(assinatura);
+    if (!row?.abacatepayClienteId || !row.abacatepayCheckoutId) {
+      throw new ORPCError("NOT_FOUND", { message: "Nenhuma assinatura" });
+    }
+    const url = await portalCliente(
+      row.abacatepayClienteId,
+      row.abacatepayCheckoutId,
+    ).catch(() => {
+      throw new ORPCError("BAD_GATEWAY", {
+        message: "Não foi possível abrir o portal. Tente de novo.",
+      });
+    });
+    return { url };
+  }),
+};

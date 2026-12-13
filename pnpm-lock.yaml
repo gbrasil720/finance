@@ -291,6 +291,9 @@ importers:
       '@gestor-financeiro/env':
         specifier: workspace:*
         version: link:../../packages/env
+      '@gestor-financeiro/payments':
+        specifier: workspace:*
+        version: link:../../packages/payments
       '@orpc/client':
         specifier: 'catalog:'
         version: 1.17.3(@opentelemetry/api@1.9.1)
@@ -625,6 +628,9 @@ importers:
 
   packages/payments:
     dependencies:
+      '@gestor-financeiro/auth':
+        specifier: workspace:*
+        version: link:../auth
       '@gestor-financeiro/db':
         specifier: workspace:*
         version: link:../db
@@ -634,6 +640,9 @@ importers:
       dotenv:
         specifier: 'catalog:'
         version: 17.4.2
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
       zod:
         specifier: 'catalog:'
         version: 4.6.7

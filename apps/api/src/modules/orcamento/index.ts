@@ -4,11 +4,11 @@ import { titulo } from "@gestor-financeiro/db/schema/pagar";
 import type { Tx } from "@gestor-financeiro/db/tenant";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { can, orgProcedure } from "../../index";
+import { can, exige, orgProcedure } from "../../index";
 import { log, referencia } from "../helpers";
 
 // Leitura: qualquer membro. Escrita: admin e financeiro.
-const editar = can({ cadastro: ["editar"] });
+const editar = can({ cadastro: ["editar"] }).use(exige("orcamento"));
 
 const LIMITE = 1_000_000_000_000; // R$ 10 bilhões em centavos
 const ano = z.number().int().min(2000).max(2100);
@@ -56,6 +56,7 @@ const contaInvalida = "Conta ou centro de custo não encontrado";
 export const orcamentoModule = {
   /** Budget and realised for one year, per plan account and month. */
   listar: orgProcedure
+    .use(exige("orcamento"))
     .input(z.object({ ano, centroCustoId: centro.optional() }))
     .handler(async ({ context: { tx }, input }) => {
       const c = input.centroCustoId;

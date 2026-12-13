@@ -12,8 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthRouteRouteImport } from './routes/_auth/route'
 import { Route as LoginRouteImport } from './routes/login'
-import { Route as SuccessRouteImport } from './routes/success'
 import { Route as VerificarRouteImport } from './routes/verificar'
+import { Route as AuthAssinaturaRouteImport } from './routes/_auth/assinatura'
 import { Route as AuthCadastrosRouteImport } from './routes/_auth/cadastros'
 import { Route as AuthConciliacaoRouteImport } from './routes/_auth/conciliacao'
 import { Route as AuthContasRouteImport } from './routes/_auth/contas'
@@ -26,6 +26,7 @@ import { Route as AuthRelatoriosRouteImport } from './routes/_auth/relatorios'
 import { Route as ConviteIdRouteImport } from './routes/convite/$id'
 import { Route as AuthConfiguracoesAuditoriaRouteImport } from './routes/_auth/configuracoes/auditoria'
 import { Route as AuthConfiguracoesEmpresaRouteImport } from './routes/_auth/configuracoes/empresa'
+import { Route as AuthConfiguracoesIntegracoesRouteImport } from './routes/_auth/configuracoes/integracoes'
 import { Route as AuthConfiguracoesSegurancaRouteImport } from './routes/_auth/configuracoes/seguranca'
 import { Route as AuthConfiguracoesUsuariosRouteImport } from './routes/_auth/configuracoes/usuarios'
 import { Route as AuthOnboardingEmpresaRouteImport } from './routes/_auth/onboarding/empresa'
@@ -44,15 +45,15 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SuccessRoute = SuccessRouteImport.update({
-  id: '/success',
-  path: '/success',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const VerificarRoute = VerificarRouteImport.update({
   id: '/verificar',
   path: '/verificar',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthAssinaturaRoute = AuthAssinaturaRouteImport.update({
+  id: '/assinatura',
+  path: '/assinatura',
+  getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthCadastrosRoute = AuthCadastrosRouteImport.update({
   id: '/cadastros',
@@ -116,6 +117,12 @@ const AuthConfiguracoesEmpresaRoute =
     path: '/configuracoes/empresa',
     getParentRoute: () => AuthRouteRoute,
   } as any)
+const AuthConfiguracoesIntegracoesRoute =
+  AuthConfiguracoesIntegracoesRouteImport.update({
+    id: '/configuracoes/integracoes',
+    path: '/configuracoes/integracoes',
+    getParentRoute: () => AuthRouteRoute,
+  } as any)
 const AuthConfiguracoesSegurancaRoute =
   AuthConfiguracoesSegurancaRouteImport.update({
     id: '/configuracoes/seguranca',
@@ -137,8 +144,8 @@ const AuthOnboardingEmpresaRoute = AuthOnboardingEmpresaRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
+  '/assinatura': typeof AuthAssinaturaRoute
   '/cadastros': typeof AuthCadastrosRoute
   '/conciliacao': typeof AuthConciliacaoRoute
   '/contas': typeof AuthContasRoute
@@ -151,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
+  '/configuracoes/integracoes': typeof AuthConfiguracoesIntegracoesRoute
   '/configuracoes/seguranca': typeof AuthConfiguracoesSegurancaRoute
   '/configuracoes/usuarios': typeof AuthConfiguracoesUsuariosRoute
   '/onboarding/empresa': typeof AuthOnboardingEmpresaRoute
@@ -158,8 +166,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
+  '/assinatura': typeof AuthAssinaturaRoute
   '/cadastros': typeof AuthCadastrosRoute
   '/conciliacao': typeof AuthConciliacaoRoute
   '/contas': typeof AuthContasRoute
@@ -172,6 +180,7 @@ export interface FileRoutesByTo {
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
+  '/configuracoes/integracoes': typeof AuthConfiguracoesIntegracoesRoute
   '/configuracoes/seguranca': typeof AuthConfiguracoesSegurancaRoute
   '/configuracoes/usuarios': typeof AuthConfiguracoesUsuariosRoute
   '/onboarding/empresa': typeof AuthOnboardingEmpresaRoute
@@ -181,8 +190,8 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_auth': typeof AuthRouteRouteWithChildren
   '/login': typeof LoginRoute
-  '/success': typeof SuccessRoute
   '/verificar': typeof VerificarRoute
+  '/_auth/assinatura': typeof AuthAssinaturaRoute
   '/_auth/cadastros': typeof AuthCadastrosRoute
   '/_auth/conciliacao': typeof AuthConciliacaoRoute
   '/_auth/contas': typeof AuthContasRoute
@@ -195,6 +204,7 @@ export interface FileRoutesById {
   '/convite/$id': typeof ConviteIdRoute
   '/_auth/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/_auth/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
+  '/_auth/configuracoes/integracoes': typeof AuthConfiguracoesIntegracoesRoute
   '/_auth/configuracoes/seguranca': typeof AuthConfiguracoesSegurancaRoute
   '/_auth/configuracoes/usuarios': typeof AuthConfiguracoesUsuariosRoute
   '/_auth/onboarding/empresa': typeof AuthOnboardingEmpresaRoute
@@ -204,8 +214,8 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/login'
-    | '/success'
     | '/verificar'
+    | '/assinatura'
     | '/cadastros'
     | '/conciliacao'
     | '/contas'
@@ -218,6 +228,7 @@ export interface FileRouteTypes {
     | '/convite/$id'
     | '/configuracoes/auditoria'
     | '/configuracoes/empresa'
+    | '/configuracoes/integracoes'
     | '/configuracoes/seguranca'
     | '/configuracoes/usuarios'
     | '/onboarding/empresa'
@@ -225,8 +236,8 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/login'
-    | '/success'
     | '/verificar'
+    | '/assinatura'
     | '/cadastros'
     | '/conciliacao'
     | '/contas'
@@ -239,6 +250,7 @@ export interface FileRouteTypes {
     | '/convite/$id'
     | '/configuracoes/auditoria'
     | '/configuracoes/empresa'
+    | '/configuracoes/integracoes'
     | '/configuracoes/seguranca'
     | '/configuracoes/usuarios'
     | '/onboarding/empresa'
@@ -247,8 +259,8 @@ export interface FileRouteTypes {
     | '/'
     | '/_auth'
     | '/login'
-    | '/success'
     | '/verificar'
+    | '/_auth/assinatura'
     | '/_auth/cadastros'
     | '/_auth/conciliacao'
     | '/_auth/contas'
@@ -261,6 +273,7 @@ export interface FileRouteTypes {
     | '/convite/$id'
     | '/_auth/configuracoes/auditoria'
     | '/_auth/configuracoes/empresa'
+    | '/_auth/configuracoes/integracoes'
     | '/_auth/configuracoes/seguranca'
     | '/_auth/configuracoes/usuarios'
     | '/_auth/onboarding/empresa'
@@ -270,7 +283,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthRouteRoute: typeof AuthRouteRouteWithChildren
   LoginRoute: typeof LoginRoute
-  SuccessRoute: typeof SuccessRoute
   VerificarRoute: typeof VerificarRoute
   ConviteIdRoute: typeof ConviteIdRoute
 }
@@ -298,19 +310,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/success': {
-      id: '/success'
-      path: '/success'
-      fullPath: '/success'
-      preLoaderRoute: typeof SuccessRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/verificar': {
       id: '/verificar'
       path: '/verificar'
       fullPath: '/verificar'
       preLoaderRoute: typeof VerificarRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_auth/assinatura': {
+      id: '/_auth/assinatura'
+      path: '/assinatura'
+      fullPath: '/assinatura'
+      preLoaderRoute: typeof AuthAssinaturaRouteImport
+      parentRoute: typeof AuthRouteRoute
     }
     '/_auth/cadastros': {
       id: '/_auth/cadastros'
@@ -396,6 +408,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthConfiguracoesEmpresaRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/configuracoes/integracoes': {
+      id: '/_auth/configuracoes/integracoes'
+      path: '/configuracoes/integracoes'
+      fullPath: '/configuracoes/integracoes'
+      preLoaderRoute: typeof AuthConfiguracoesIntegracoesRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/_auth/configuracoes/seguranca': {
       id: '/_auth/configuracoes/seguranca'
       path: '/configuracoes/seguranca'
@@ -421,6 +440,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthRouteRouteChildren {
+  AuthAssinaturaRoute: typeof AuthAssinaturaRoute
   AuthCadastrosRoute: typeof AuthCadastrosRoute
   AuthConciliacaoRoute: typeof AuthConciliacaoRoute
   AuthContasRoute: typeof AuthContasRoute
@@ -432,12 +452,14 @@ interface AuthRouteRouteChildren {
   AuthRelatoriosRoute: typeof AuthRelatoriosRoute
   AuthConfiguracoesAuditoriaRoute: typeof AuthConfiguracoesAuditoriaRoute
   AuthConfiguracoesEmpresaRoute: typeof AuthConfiguracoesEmpresaRoute
+  AuthConfiguracoesIntegracoesRoute: typeof AuthConfiguracoesIntegracoesRoute
   AuthConfiguracoesSegurancaRoute: typeof AuthConfiguracoesSegurancaRoute
   AuthConfiguracoesUsuariosRoute: typeof AuthConfiguracoesUsuariosRoute
   AuthOnboardingEmpresaRoute: typeof AuthOnboardingEmpresaRoute
 }
 
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
+  AuthAssinaturaRoute: AuthAssinaturaRoute,
   AuthCadastrosRoute: AuthCadastrosRoute,
   AuthConciliacaoRoute: AuthConciliacaoRoute,
   AuthContasRoute: AuthContasRoute,
@@ -449,6 +471,7 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthRelatoriosRoute: AuthRelatoriosRoute,
   AuthConfiguracoesAuditoriaRoute: AuthConfiguracoesAuditoriaRoute,
   AuthConfiguracoesEmpresaRoute: AuthConfiguracoesEmpresaRoute,
+  AuthConfiguracoesIntegracoesRoute: AuthConfiguracoesIntegracoesRoute,
   AuthConfiguracoesSegurancaRoute: AuthConfiguracoesSegurancaRoute,
   AuthConfiguracoesUsuariosRoute: AuthConfiguracoesUsuariosRoute,
   AuthOnboardingEmpresaRoute: AuthOnboardingEmpresaRoute,
@@ -462,7 +485,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthRouteRoute: AuthRouteRouteWithChildren,
   LoginRoute: LoginRoute,
-  SuccessRoute: SuccessRoute,
   VerificarRoute: VerificarRoute,
   ConviteIdRoute: ConviteIdRoute,
 }

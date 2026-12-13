@@ -1,0 +1,107 @@
+import { hasPermission } from "@gestor-financeiro/auth/permissions";
+import { Button } from "@gestor-financeiro/ui/components/button";
+import { Card } from "@gestor-financeiro/ui/components/card";
+import { Skeleton } from "@gestor-financeiro/ui/components/skeleton";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { Feature } from "@/features/assinatura/status";
+import { Retry } from "@/features/company/common";
+import { Guide } from "@/features/integracao/guide";
+import { Keys } from "@/features/integracao/keys";
+import { client } from "@/utils/orpc";
+
+export const Route = createFileRoute("/_auth/configuracoes/integracoes")({
+  component: Integrations,
+});
+
+function Integrations() {
+  const { active, role } = Route.useRouteContext();
+  if (!active || !hasPermission(role, { organization: ["update"] }))
+    return <p>Apenas administradores gerenciam integrações.</p>;
+  return (
+    <>
+      <h1>Integrações</h1>
+      <Feature resource="api">
+        <Keys key={active.id} company={active.id} />
+      </Feature>
+      <Guide />
+      <SyncLog company={active.id} />
+    </>
+  );
+}
+
+const operations: Record<string, string> = {
+  pessoa: "Pessoa",
+  titulo: "Título",
+  cancelar: "Cancelamento",
+};
+function SyncLog({ company }: { company: string }) {
+  const [errors, setErrors] = useState(false);
+  const query = useInfiniteQuery({
+    queryKey: ["integracao", "log", company, errors],
+    initialPageParam: undefined as Date | undefined,
+    queryFn: ({ pageParam }) =>
+      client.integracao.log({
+        antesDe: pageParam,
+        apenasErros: errors,
+        limite: 25,
+      }),
+    getNextPageParam: (page) =>
+      page.length === 25 ? page.at(-1)?.createdAt : undefined,
+  });
+  const rows = query.data?.pages.flat() ?? [];
+  return (
+    <Card className="panel" aria-busy={query.isFetching}>
+      <div className="line">
+        <h2>Log de sincronização</h2>
+        <Button
+          aria-pressed={errors}
+          variant={errors ? "default" : "outline"}
+          onClick={() => setErrors(!errors)}
+        >
+          Só erros
+        </Button>
+      </div>
+      {query.isPending ? (
+        <Skeleton className="h-20" />
+      ) : rows.length === 0 && !query.isError ? (
+        <p>
+          {errors ? "Nenhum erro registrado." : "Ainda não há sincronizações."}
+        </p>
+      ) : (
+        rows.map((row) => (
+          <div className="line [overflow-wrap:anywhere]" key={row.id}>
+            <div className="min-w-0">
+              <b>{operations[row.operacao] ?? "Outra operação"}</b> ·{" "}
+              <code className="text-sm">{row.externoId}</code>
+              <p>
+                <time>{row.createdAt.toLocaleString("pt-BR")}</time> ·{" "}
+                {row.chave ?? "Chave desconhecida"}
+              </p>
+            </div>
+            {row.ok ? (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs text-emerald-800">
+                OK
+              </span>
+            ) : (
+              <span className="min-w-0 flex-[1_1_260px] text-sm text-red-800">
+                {row.erro || "Erro na sincronização"}
+              </span>
+            )}
+          </div>
+        ))
+      )}
+      {query.isError && <Retry />}
+      {query.hasNextPage && (
+        <Button
+          variant="outline"
+          disabled={query.isFetching}
+          onClick={() => query.fetchNextPage()}
+        >
+          {query.isFetching ? "Carregando…" : "Carregar mais"}
+        </Button>
+      )}
+    </Card>
+  );
+}

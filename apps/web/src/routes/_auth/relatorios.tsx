@@ -1,7 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Feature } from "@/features/assinatura/status";
 import { ReportsPage } from "@/features/relatorios/page";
 export const Route = createFileRoute("/_auth/relatorios")({
-  component: Relatorios,
+  component: () => (
+    <Feature resource="dre">
+      <Relatorios />
+    </Feature>
+  ),
 });
 function Relatorios() {
   const { active } = Route.useRouteContext();

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { can } from "../../index";
+import { can, exige } from "../../index";
 import { sincronizar } from "./planilha";
 import { totais } from "./totais";
 
@@ -17,6 +17,7 @@ const periodo = z
 export const relatoriosModule = {
   /** Totals for the DRE and expense reports; the DRE is built client-side. */
   competencia: ver
+    .use(exige("dre"))
     .input(periodo)
     .handler(({ context: { tx }, input }) => totais(tx, input.de, input.ate)),
 
@@ -25,7 +26,9 @@ export const relatoriosModule = {
    * last 24 months, and returns its link plus a Looker Studio link on "Dados".
    * The server keeps it updated afterwards (sincronizarPlanilhas).
    */
-  planilha: ver.handler(({ context }) =>
-    sincronizar(context.organizationId, context.session.user.id, context.tx),
-  ),
+  planilha: ver
+    .use(exige("google"))
+    .handler(({ context }) =>
+      sincronizar(context.organizationId, context.session.user.id, context.tx),
+    ),
 };

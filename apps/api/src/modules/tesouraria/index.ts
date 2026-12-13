@@ -1,3 +1,4 @@
+import type { Situacao } from "@gestor-financeiro/auth/planos";
 import {
   contaFinanceira,
   movimento,
@@ -5,7 +6,7 @@ import {
 } from "@gestor-financeiro/db/schema/tesouraria";
 import type { Tx } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { can, orgProcedure } from "../../index";
 import { achou, log, referencia, unico } from "../helpers";
@@ -66,6 +67,29 @@ export async function contaAtiva(tx: Tx, id: string, data: string) {
   return conta;
 }
 
+/** Active accounts other than `exceto` must leave room in the plan. */
+async function cabeConta(
+  { tx, plano }: { tx: Tx; plano: Situacao },
+  exceto?: string,
+) {
+  // Serializes account-limit checks of the company until the write commits.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext('contas:' || current_setting('app.org_id', true)))`,
+  );
+  const ativas = await tx.$count(
+    contaFinanceira,
+    and(
+      eq(contaFinanceira.ativo, true),
+      exceto ? ne(contaFinanceira.id, exceto) : undefined,
+    ),
+  );
+  if (ativas >= plano.contas) {
+    throw new ORPCError("FORBIDDEN", {
+      message: `O plano ${plano.nome} permite ${plano.contas} contas ativas`,
+    });
+  }
+}
+
 const contaModule = {
   listar: orgProcedure
     .input(z.object({ incluirInativos: z.boolean().default(false) }))
@@ -91,6 +115,7 @@ const contaModule = {
     ),
 
   criar: editarConta.input(contaInput).handler(async ({ context, input }) => {
+    await cabeConta(context);
     const [row] = await unico(
       context.tx
         .insert(contaFinanceira)
@@ -115,6 +140,7 @@ const contaModule = {
     )
     .handler(async ({ context, input }) => {
       const dados = input.dados;
+      if ("ativo" in dados && dados.ativo) await cabeConta(context, input.id);
       if ("dataSaldoInicial" in dados) {
         const [anterior] = await context.tx
           .select({ id: movimento.id })

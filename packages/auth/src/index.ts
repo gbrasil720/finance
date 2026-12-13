@@ -5,10 +5,12 @@ import { audit } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { APIError, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { organization, twoFactor } from "better-auth/plugins";
-import { eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import { isValidCnpj, normalizeCnpj, regimesTributarios } from "./cnpj";
 import { ac, roles } from "./permissions";
+import { planoDaEmpresa } from "./plano-empresa";
 
 /** User who triggered the current better-auth endpoint (hooks only get the target). */
 async function actorId() {
@@ -91,6 +93,28 @@ export function createAuth() {
       schema,
     }),
     trustedOrigins: [env.CORS_ORIGIN],
+    hooks: {
+      // Covers resend too: Better Auth resends before beforeCreateInvitation.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/organization/invite-member") return;
+        const session = await getSessionFromCtx(ctx);
+        const org =
+          ctx.body?.organizationId ?? session?.session.activeOrganizationId;
+        if (!session || !org) return;
+        const membro = await db.$count(
+          schema.member,
+          and(
+            eq(schema.member.organizationId, org),
+            eq(schema.member.userId, session.user.id),
+          ),
+        );
+        if (membro && (await planoDaEmpresa(org)).bloqueada) {
+          throw new APIError("FORBIDDEN", {
+            message: "Assinatura inativa: assine um plano para convidar",
+          });
+        }
+      }),
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
@@ -160,6 +184,8 @@ export function createAuth() {
         creatorRole: "admin",
         requireEmailVerificationOnInvitation: true,
         sendInvitationEmail,
+        membershipLimit: async (_user, org) =>
+          (await planoDaEmpresa(org.id)).usuarios,
         schema: {
           organization: {
             additionalFields: {
@@ -169,6 +195,31 @@ export function createAuth() {
           },
         },
         organizationHooks: {
+          // Members plus pending invitations fit the plan's user limit.
+          // ponytail: check-then-insert outside a lock; two parallel invites can
+          // reserve one seat too many, and membershipLimit still caps members.
+          beforeCreateInvitation: async ({ invitation }) => {
+            const plano = await planoDaEmpresa(invitation.organizationId);
+            const org = invitation.organizationId;
+            const n =
+              (await db.$count(
+                schema.member,
+                eq(schema.member.organizationId, org),
+              )) +
+              (await db.$count(
+                schema.invitation,
+                and(
+                  eq(schema.invitation.organizationId, org),
+                  eq(schema.invitation.status, "pending"),
+                  gt(schema.invitation.expiresAt, new Date()),
+                ),
+              ));
+            if (n >= plano.usuarios) {
+              throw new APIError("FORBIDDEN", {
+                message: `O plano ${plano.nome} permite ${plano.usuarios} usuários`,
+              });
+            }
+          },
           beforeCreateOrganization: async ({ organization }) => ({
             data: { ...organization, ...checkEmpresa(organization) },
           }),

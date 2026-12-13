@@ -75,6 +75,8 @@ export function friendlyError(error: unknown): string | undefined {
     status?: number;
     message?: string;
   };
+  if (e.code === "FORBIDDEN" && e.message?.startsWith("Recurso fora do plano "))
+    return e.message;
   if (e.code && messages[e.code]) return messages[e.code];
   if (e.status === 429) return messages.TOO_MANY_REQUESTS;
   // Our own server errors are already written in Portuguese.

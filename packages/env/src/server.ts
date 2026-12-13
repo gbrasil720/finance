@@ -23,6 +23,10 @@ export const env = createEnv({
     ABACATEPAY_PUBLIC_KEY: z.string().min(1),
     ABACATEPAY_RETURN_URL: z.url(),
     ABACATEPAY_COMPLETION_URL: z.url(),
+    // Monthly products (prod_...) of each plan; unset = plan not for sale yet.
+    ABACATEPAY_PRODUTO_ESSENCIAL: z.string().min(1).optional(),
+    ABACATEPAY_PRODUTO_PROFISSIONAL: z.string().min(1).optional(),
+    ABACATEPAY_PRODUTO_EMPRESARIAL: z.string().min(1).optional(),
     CORS_ORIGIN: z.url(),
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),
     GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),

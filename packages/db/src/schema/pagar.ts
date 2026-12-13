@@ -11,6 +11,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { tenantPolicy } from "./audit";
@@ -57,8 +58,17 @@ export const titulo = pgTable(
     movimentoId: uuid("movimento_id"),
     canceladoEm: timestamp("cancelado_em", { withTimezone: true }),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    // Id in the company's ERP, for idempotent upserts through the API.
+    externoId: text("externo_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
+      .notNull(),
+    // Any change (payment, reversal, edit): the ERP pulls what changed since.
+    // Set by the app (millisecond precision, like the API cursor).
+    atualizadoEm: timestamp("atualizado_em", { withTimezone: true })
+      .defaultNow()
+      .$defaultFn(() => new Date())
+      .$onUpdate(() => new Date())
       .notNull(),
   },
   (t) => [
@@ -103,6 +113,10 @@ export const titulo = pgTable(
       t.vencimento,
     ),
     index("titulo_grupo_idx").on(t.grupoId),
+    uniqueIndex("titulo_org_externo_uidx")
+      .on(t.organizationId, t.externoId)
+      .where(sql`${t.externoId} is not null`),
+    index("titulo_org_atualizado_idx").on(t.organizationId, t.atualizadoEm),
     tenantPolicy(),
   ],
 ).enableRLS();

@@ -19,6 +19,7 @@
     "@gestor-financeiro/auth": "workspace:*",
     "@gestor-financeiro/db": "workspace:*",
     "@gestor-financeiro/env": "workspace:*",
+    "@gestor-financeiro/payments": "workspace:*",
     "@orpc/client": "catalog:",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",

@@ -32,6 +32,7 @@ import {
 import type { ComponentType } from "react";
 import { useEffect, useState } from "react";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { SubscriptionBanner } from "../assinatura/status";
 import { activate, Brand, unwrap, useAction } from "./common";
 import {
   Audit,
@@ -39,6 +40,7 @@ import {
   Budget,
   CashFlow,
   CompanyIcon,
+  Integration,
   Members,
   NewCompany,
   Overview,
@@ -47,6 +49,7 @@ import {
   Reconcile,
   Records,
   Reports,
+  Subscription,
 } from "./icons";
 export const workspace = getRouteApi("/_auth");
 export function Shell() {
@@ -65,6 +68,7 @@ export function Shell() {
     label: string,
     Icon: ComponentType,
     to?:
+      | "/assinatura"
       | "/dashboard"
       | "/cadastros"
       | "/contas"
@@ -76,6 +80,7 @@ export function Shell() {
       | "/contas-a-receber"
       | "/configuracoes/empresa"
       | "/configuracoes/usuarios"
+      | "/configuracoes/integracoes"
       | "/configuracoes/auditoria",
   ) {
     if (active && to)
@@ -136,6 +141,10 @@ export function Shell() {
         <small>Configurações</small>
         {item("Empresa", CompanyIcon, "/configuracoes/empresa")}
         {item("Usuários", Members, "/configuracoes/usuarios")}
+        {item("Assinatura", Subscription, "/assinatura")}
+        {active &&
+          hasPermission(role, { organization: ["update"] }) &&
+          item("Integrações", Integration, "/configuracoes/integracoes")}
         {(!active || hasPermission(role, { auditoria: ["ver"] })) &&
           item("Auditoria", Audit, "/configuracoes/auditoria")}
       </nav>
@@ -214,6 +223,7 @@ export function Shell() {
         {navigation}
       </aside>
       <main key={active?.id}>
+        {active && <SubscriptionBanner />}
         <Outlet />
       </main>
     </div>
