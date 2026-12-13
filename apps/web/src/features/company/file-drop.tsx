@@ -1,5 +1,5 @@
-import { FileText, Upload } from "lucide-react";
 import { useState } from "react";
+import { Statement, UploadTray } from "./icons";
 export function FileDrop({
   accept,
   hint,
@@ -44,7 +44,9 @@ export function FileDrop({
           e.target.value = "";
         }}
       />
-      <span className="file-drop-icon">{name ? <FileText /> : <Upload />}</span>
+      <span className="file-drop-icon">
+        {name ? <Statement /> : <UploadTray />}
+      </span>
       <strong>{name ?? "Arraste o arquivo aqui"}</strong>
       <span>
         {name
