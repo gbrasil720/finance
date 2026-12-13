@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthRouteRouteImport } from './routes/_auth/route'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as VerificarRouteImport } from './routes/verificar'
+import { Route as AuthAssinaturaRouteImport } from './routes/_auth/assinatura'
 import { Route as AuthCadastrosRouteImport } from './routes/_auth/cadastros'
 import { Route as AuthConciliacaoRouteImport } from './routes/_auth/conciliacao'
 import { Route as AuthContasRouteImport } from './routes/_auth/contas'
@@ -47,6 +48,11 @@ const VerificarRoute = VerificarRouteImport.update({
   id: '/verificar',
   path: '/verificar',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthAssinaturaRoute = AuthAssinaturaRouteImport.update({
+  id: '/assinatura',
+  path: '/assinatura',
+  getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthCadastrosRoute = AuthCadastrosRouteImport.update({
   id: '/cadastros',
@@ -132,6 +138,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/verificar': typeof VerificarRoute
+  '/assinatura': typeof AuthAssinaturaRoute
   '/cadastros': typeof AuthCadastrosRoute
   '/conciliacao': typeof AuthConciliacaoRoute
   '/contas': typeof AuthContasRoute
@@ -152,6 +159,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/verificar': typeof VerificarRoute
+  '/assinatura': typeof AuthAssinaturaRoute
   '/cadastros': typeof AuthCadastrosRoute
   '/conciliacao': typeof AuthConciliacaoRoute
   '/contas': typeof AuthContasRoute
@@ -174,6 +182,7 @@ export interface FileRoutesById {
   '/_auth': typeof AuthRouteRouteWithChildren
   '/login': typeof LoginRoute
   '/verificar': typeof VerificarRoute
+  '/_auth/assinatura': typeof AuthAssinaturaRoute
   '/_auth/cadastros': typeof AuthCadastrosRoute
   '/_auth/conciliacao': typeof AuthConciliacaoRoute
   '/_auth/contas': typeof AuthContasRoute
@@ -196,6 +205,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/verificar'
+    | '/assinatura'
     | '/cadastros'
     | '/conciliacao'
     | '/contas'
@@ -216,6 +226,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/verificar'
+    | '/assinatura'
     | '/cadastros'
     | '/conciliacao'
     | '/contas'
@@ -237,6 +248,7 @@ export interface FileRouteTypes {
     | '/_auth'
     | '/login'
     | '/verificar'
+    | '/_auth/assinatura'
     | '/_auth/cadastros'
     | '/_auth/conciliacao'
     | '/_auth/contas'
@@ -291,6 +303,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/verificar'
       preLoaderRoute: typeof VerificarRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_auth/assinatura': {
+      id: '/_auth/assinatura'
+      path: '/assinatura'
+      fullPath: '/assinatura'
+      preLoaderRoute: typeof AuthAssinaturaRouteImport
+      parentRoute: typeof AuthRouteRoute
     }
     '/_auth/cadastros': {
       id: '/_auth/cadastros'
@@ -401,6 +420,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthRouteRouteChildren {
+  AuthAssinaturaRoute: typeof AuthAssinaturaRoute
   AuthCadastrosRoute: typeof AuthCadastrosRoute
   AuthConciliacaoRoute: typeof AuthConciliacaoRoute
   AuthContasRoute: typeof AuthContasRoute
@@ -418,6 +438,7 @@ interface AuthRouteRouteChildren {
 }
 
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
+  AuthAssinaturaRoute: AuthAssinaturaRoute,
   AuthCadastrosRoute: AuthCadastrosRoute,
   AuthConciliacaoRoute: AuthConciliacaoRoute,
   AuthContasRoute: AuthContasRoute,
