@@ -50,24 +50,53 @@ const decodificar = (s: string) =>
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&");
 
-/** Inner text of the first <tag> (namespace prefix allowed) in the block. */
-const tag = (bloco: string, nome: string) =>
-  decodificar(
-    new RegExp(
-      `<(?:\\w+:)?${nome}(?:\\s[^>]*)?>([^<]*)</(?:\\w+:)?${nome}>`,
-    ).exec(bloco)?.[1] ?? "",
-  ).trim();
+// Linear scan (indexOf and sticky-free global regexes with bounded parts):
+// an uploaded file must not make a backtracking regex run for minutes.
+type Bloco = { attrs: string; corpo: string };
 
+/** Elements named `nome` (namespace prefix allowed), in order, not nested. */
+function blocos(
+  texto: string,
+  nome: string,
+  limite = Number.POSITIVE_INFINITY,
+) {
+  const abre = new RegExp(`<(?:\\w{1,10}:)?${nome}(?=[\\s>/])`, "g");
+  const fecha = new RegExp(`</(?:\\w{1,10}:)?${nome}>`, "g");
+  const out: Bloco[] = [];
+  while (out.length < limite) {
+    const a = abre.exec(texto);
+    if (!a) break;
+    const gt = texto.indexOf(">", a.index);
+    if (gt < 0) break;
+    fecha.lastIndex = gt;
+    const f = fecha.exec(texto);
+    if (!f) break;
+    out.push({
+      attrs: texto.slice(a.index, gt),
+      corpo: texto.slice(gt + 1, f.index),
+    });
+    abre.lastIndex = f.index + f[0].length;
+  }
+  return out;
+}
+
+const primeiro = (texto: string, nome: string) => blocos(texto, nome, 1)[0];
 const bloco = (texto: string, nome: string) =>
-  new RegExp(
-    `<(?:\\w+:)?${nome}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:\\w+:)?${nome}>`,
-  ).exec(texto)?.[1] ?? "";
+  primeiro(texto, nome)?.corpo ?? "";
+
+/** Text of the first element `nome`; "" when absent or not plain text. */
+const tag = (b: string, nome: string) => {
+  const t = bloco(b, nome);
+  return t.includes("<") ? "" : decodificar(t).trim();
+};
 
 const valor = (b: string, nome: string) => {
   const t = tag(b, nome);
   if (!t) return 0;
   const n = centavosDe(t);
-  if (n === null || n < 0) throw new Error(`Valor inválido em ${nome}`);
+  if (n === null || n < 0 || n > 1e15) {
+    throw new Error(`Valor inválido em ${nome}`);
+  }
   return n;
 };
 
@@ -89,12 +118,10 @@ export function lerNfe(xml: string): LeituraNfe {
     return { tipo: "cancelamento", chave };
   }
 
-  const inf =
-    /<(?:\w+:)?infNFe\s[^>]*Id="NFe(\d{44})"[^>]*>([\s\S]*?)<\/(?:\w+:)?infNFe>/.exec(
-      xml,
-    );
-  if (!inf) throw new Error("Arquivo não é uma NF-e");
-  const [, chave = "", corpo = ""] = inf;
+  const inf = primeiro(xml, "infNFe");
+  const chave = /\sId="NFe(\d{44})"/.exec(inf?.attrs ?? "")?.[1];
+  if (!inf || !chave) throw new Error("Arquivo não é uma NF-e");
+  const corpo = inf.corpo;
   const cStat = tag(bloco(xml, "protNFe"), "cStat");
   if (!["100", "150"].includes(cStat)) {
     throw new Error("NF-e sem autorização da SEFAZ");
@@ -108,11 +135,8 @@ export function lerNfe(xml: string): LeituraNfe {
   const dest = bloco(corpo, "dest");
   const tot = bloco(corpo, "ICMSTot");
 
-  const itens = [
-    ...corpo.matchAll(
-      /<(?:\w+:)?det\s[^>]*nItem="(\d+)"[^>]*>([\s\S]*?)<\/(?:\w+:)?det>/g,
-    ),
-  ].map(([, n = "0", det = ""]) => {
+  const itens = blocos(corpo, "det").map(({ attrs, corpo: det }) => {
+    const n = /\snItem="(\d{1,3})"/.exec(attrs)?.[1] ?? "0";
     const prod = bloco(det, "prod");
     const icms = bloco(det, "ICMS");
     return {

@@ -64,4 +64,16 @@ describe("lerNfe", () => {
     const ev = `<procEventoNFe><evento><infEvento Id="ID110111${chave}01"><chNFe>${chave}</chNFe><tpEvento>110111</tpEvento></infEvento></evento><retEvento><infEvento><cStat>135</cStat></infEvento></retEvento></procEventoNFe>`;
     expect(lerNfe(ev)).toEqual({ tipo: "cancelamento", chave });
   });
+
+  test("hostile files fail fast (no regex backtracking)", () => {
+    const inicio = Date.now();
+    for (const lixo of [
+      `<infNFe Id="NFe${"1".repeat(44)}">${'<det nItem="1"> '.repeat(80_000)}`,
+      "<ide>".repeat(200_000),
+      `<infEvento${" a".repeat(400_000)}`,
+    ]) {
+      expect(() => lerNfe(lixo)).toThrow();
+    }
+    expect(Date.now() - inicio).toBeLessThan(1000);
+  });
 });
