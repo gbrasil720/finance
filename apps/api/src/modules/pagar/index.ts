@@ -69,7 +69,13 @@ const cadastroInvalido =
   "Fornecedor, categoria, centro de custo ou conta não encontrado";
 
 /** Approval limit; plans without approvals never hold títulos for it. */
-async function limiteAprovacao({ tx, plano }: { tx: Tx; plano: Situacao }) {
+export async function limiteAprovacao({
+  tx,
+  plano,
+}: {
+  tx: Tx;
+  plano: Situacao;
+}) {
   if (!plano.recursos.includes("aprovacao")) return null;
   const [c] = await tx.select().from(configFinanceira).limit(1);
   return c?.limiteAprovacao ?? null;
@@ -88,7 +94,7 @@ async function travar(tx: Tx, natureza: Natureza, lista: string[]) {
   return rows;
 }
 
-function exigirAberta(t: typeof titulo.$inferSelect) {
+export function exigirAberta(t: typeof titulo.$inferSelect) {
   if (t.canceladoEm)
     throw new ORPCError("BAD_REQUEST", {
       message: `"${t.descricao}" está cancelada`,

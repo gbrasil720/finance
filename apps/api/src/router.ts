@@ -5,6 +5,8 @@ import { conciliacaoModule } from "./modules/conciliacao";
 import { empresaModule } from "./modules/empresa";
 import { fluxoModule } from "./modules/fluxo";
 import { healthModule } from "./modules/health";
+import { integracaoModule } from "./modules/integracao";
+import { apiPublica } from "./modules/integracao/api";
 import { orcamentoModule } from "./modules/orcamento";
 import { pagarModule, receberModule } from "./modules/pagar";
 import { relatoriosModule } from "./modules/relatorios";
@@ -22,6 +24,10 @@ export const appRouter = {
   orcamento: orcamentoModule,
   relatorios: relatoriosModule,
   assinatura: assinaturaModule,
+  integracao: integracaoModule,
 };
 export type AppRouter = typeof appRouter;
+
+/** Public REST API for ERPs (API key auth), served under /api/v1. */
+export const publicRouter = apiPublica;
 export type AppRouterClient = RouterClient<typeof appRouter>;

@@ -29,7 +29,7 @@ const nome = z.string().trim().min(1, "Informe o nome").max(200);
 const vazio = (v: unknown) =>
   typeof v === "string" && !v.trim() ? undefined : v;
 
-const pessoaInput = z
+export const pessoaInput = z
   .object({
     nome,
     documento: z.preprocess(
