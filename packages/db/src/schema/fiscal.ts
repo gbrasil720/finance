@@ -1,0 +1,123 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  date,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { tenantPolicy } from "./audit";
+import { organization, user } from "./auth";
+import { titulo } from "./pagar";
+
+const centavos = (nome: string) =>
+  bigint(nome, { mode: "number" }).default(0).notNull();
+
+/**
+ * An imported NF-e (module 12, fiscal add-on), with the totals of its XML.
+ * lado: saida (issued by the company) or entrada (bought by it).
+ * A cancellation event sets cancelada_em; cancelled notes leave the books.
+ */
+export const documentoFiscal = pgTable(
+  "documento_fiscal",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    chave: text("chave").notNull(),
+    modelo: text("modelo").notNull(),
+    serie: text("serie").notNull(),
+    numero: text("numero").notNull(),
+    emissao: date("emissao").notNull(),
+    lado: text("lado").notNull(),
+    emitenteDocumento: text("emitente_documento").notNull(),
+    emitenteNome: text("emitente_nome").notNull(),
+    destinatarioDocumento: text("destinatario_documento").notNull(),
+    destinatarioNome: text("destinatario_nome").notNull(),
+    total: centavos("total"),
+    produtos: centavos("produtos"),
+    baseIcms: centavos("base_icms"),
+    icms: centavos("icms"),
+    icmsSt: centavos("icms_st"),
+    ipi: centavos("ipi"),
+    pis: centavos("pis"),
+    cofins: centavos("cofins"),
+    canceladaEm: timestamp("cancelada_em", { withTimezone: true }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    check("documento_fiscal_lado", sql`${t.lado} in ('entrada', 'saida')`),
+    unique("documento_fiscal_chave_uq").on(t.organizationId, t.chave),
+    unique("documento_fiscal_org_id_uq").on(t.organizationId, t.id),
+    index("documento_fiscal_org_emissao_idx").on(t.organizationId, t.emissao),
+    tenantPolicy(),
+  ],
+).enableRLS();
+
+export const documentoItem = pgTable(
+  "documento_item",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    documentoId: uuid("documento_id").notNull(),
+    n: integer("n").notNull(),
+    descricao: text("descricao").notNull(),
+    ncm: text("ncm").notNull(),
+    cfop: text("cfop").notNull(),
+    cst: text("cst").notNull(),
+    valor: centavos("valor"),
+    baseIcms: centavos("base_icms"),
+    icms: centavos("icms"),
+    icmsSt: centavos("icms_st"),
+    ipi: centavos("ipi"),
+    pis: centavos("pis"),
+    cofins: centavos("cofins"),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.organizationId, t.documentoId],
+      foreignColumns: [documentoFiscal.organizationId, documentoFiscal.id],
+      name: "documento_item_documento_fk",
+    }).onDelete("cascade"),
+    index("documento_item_documento_idx").on(t.documentoId),
+    tenantPolicy(),
+  ],
+).enableRLS();
+
+/**
+ * Tax due for a month, launched as a título a pagar. One per tax and month;
+ * cancelling the título lets it be launched again.
+ */
+export const guiaFiscal = pgTable(
+  "guia_fiscal",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    competencia: text("competencia").notNull(), // YYYY-MM
+    tributo: text("tributo").notNull(),
+    tituloId: uuid("titulo_id")
+      .notNull()
+      .references(() => titulo.id),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    unique("guia_fiscal_uq").on(t.organizationId, t.competencia, t.tributo),
+    tenantPolicy(),
+  ],
+).enableRLS();
