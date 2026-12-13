@@ -40,6 +40,7 @@ import {
   Budget,
   CashFlow,
   CompanyIcon,
+  Integration,
   Members,
   NewCompany,
   Overview,
@@ -79,6 +80,7 @@ export function Shell() {
       | "/contas-a-receber"
       | "/configuracoes/empresa"
       | "/configuracoes/usuarios"
+      | "/configuracoes/integracoes"
       | "/configuracoes/auditoria",
   ) {
     if (active && to)
@@ -140,6 +142,9 @@ export function Shell() {
         {item("Empresa", CompanyIcon, "/configuracoes/empresa")}
         {item("Usuários", Members, "/configuracoes/usuarios")}
         {item("Assinatura", Subscription, "/assinatura")}
+        {active &&
+          hasPermission(role, { organization: ["update"] }) &&
+          item("Integrações", Integration, "/configuracoes/integracoes")}
         {(!active || hasPermission(role, { auditoria: ["ver"] })) &&
           item("Auditoria", Audit, "/configuracoes/auditoria")}
       </nav>

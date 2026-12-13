@@ -26,6 +26,7 @@ import { Route as AuthRelatoriosRouteImport } from './routes/_auth/relatorios'
 import { Route as ConviteIdRouteImport } from './routes/convite/$id'
 import { Route as AuthConfiguracoesAuditoriaRouteImport } from './routes/_auth/configuracoes/auditoria'
 import { Route as AuthConfiguracoesEmpresaRouteImport } from './routes/_auth/configuracoes/empresa'
+import { Route as AuthConfiguracoesIntegracoesRouteImport } from './routes/_auth/configuracoes/integracoes'
 import { Route as AuthConfiguracoesSegurancaRouteImport } from './routes/_auth/configuracoes/seguranca'
 import { Route as AuthConfiguracoesUsuariosRouteImport } from './routes/_auth/configuracoes/usuarios'
 import { Route as AuthOnboardingEmpresaRouteImport } from './routes/_auth/onboarding/empresa'
@@ -116,6 +117,12 @@ const AuthConfiguracoesEmpresaRoute =
     path: '/configuracoes/empresa',
     getParentRoute: () => AuthRouteRoute,
   } as any)
+const AuthConfiguracoesIntegracoesRoute =
+  AuthConfiguracoesIntegracoesRouteImport.update({
+    id: '/configuracoes/integracoes',
+    path: '/configuracoes/integracoes',
+    getParentRoute: () => AuthRouteRoute,
+  } as any)
 const AuthConfiguracoesSegurancaRoute =
   AuthConfiguracoesSegurancaRouteImport.update({
     id: '/configuracoes/seguranca',
@@ -151,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
+  '/configuracoes/integracoes': typeof AuthConfiguracoesIntegracoesRoute
   '/configuracoes/seguranca': typeof AuthConfiguracoesSegurancaRoute
   '/configuracoes/usuarios': typeof AuthConfiguracoesUsuariosRoute
   '/onboarding/empresa': typeof AuthOnboardingEmpresaRoute
@@ -172,6 +180,7 @@ export interface FileRoutesByTo {
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
+  '/configuracoes/integracoes': typeof AuthConfiguracoesIntegracoesRoute
   '/configuracoes/seguranca': typeof AuthConfiguracoesSegurancaRoute
   '/configuracoes/usuarios': typeof AuthConfiguracoesUsuariosRoute
   '/onboarding/empresa': typeof AuthOnboardingEmpresaRoute
@@ -195,6 +204,7 @@ export interface FileRoutesById {
   '/convite/$id': typeof ConviteIdRoute
   '/_auth/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/_auth/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
+  '/_auth/configuracoes/integracoes': typeof AuthConfiguracoesIntegracoesRoute
   '/_auth/configuracoes/seguranca': typeof AuthConfiguracoesSegurancaRoute
   '/_auth/configuracoes/usuarios': typeof AuthConfiguracoesUsuariosRoute
   '/_auth/onboarding/empresa': typeof AuthOnboardingEmpresaRoute
@@ -218,6 +228,7 @@ export interface FileRouteTypes {
     | '/convite/$id'
     | '/configuracoes/auditoria'
     | '/configuracoes/empresa'
+    | '/configuracoes/integracoes'
     | '/configuracoes/seguranca'
     | '/configuracoes/usuarios'
     | '/onboarding/empresa'
@@ -239,6 +250,7 @@ export interface FileRouteTypes {
     | '/convite/$id'
     | '/configuracoes/auditoria'
     | '/configuracoes/empresa'
+    | '/configuracoes/integracoes'
     | '/configuracoes/seguranca'
     | '/configuracoes/usuarios'
     | '/onboarding/empresa'
@@ -261,6 +273,7 @@ export interface FileRouteTypes {
     | '/convite/$id'
     | '/_auth/configuracoes/auditoria'
     | '/_auth/configuracoes/empresa'
+    | '/_auth/configuracoes/integracoes'
     | '/_auth/configuracoes/seguranca'
     | '/_auth/configuracoes/usuarios'
     | '/_auth/onboarding/empresa'
@@ -395,6 +408,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthConfiguracoesEmpresaRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/configuracoes/integracoes': {
+      id: '/_auth/configuracoes/integracoes'
+      path: '/configuracoes/integracoes'
+      fullPath: '/configuracoes/integracoes'
+      preLoaderRoute: typeof AuthConfiguracoesIntegracoesRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/_auth/configuracoes/seguranca': {
       id: '/_auth/configuracoes/seguranca'
       path: '/configuracoes/seguranca'
@@ -432,6 +452,7 @@ interface AuthRouteRouteChildren {
   AuthRelatoriosRoute: typeof AuthRelatoriosRoute
   AuthConfiguracoesAuditoriaRoute: typeof AuthConfiguracoesAuditoriaRoute
   AuthConfiguracoesEmpresaRoute: typeof AuthConfiguracoesEmpresaRoute
+  AuthConfiguracoesIntegracoesRoute: typeof AuthConfiguracoesIntegracoesRoute
   AuthConfiguracoesSegurancaRoute: typeof AuthConfiguracoesSegurancaRoute
   AuthConfiguracoesUsuariosRoute: typeof AuthConfiguracoesUsuariosRoute
   AuthOnboardingEmpresaRoute: typeof AuthOnboardingEmpresaRoute
@@ -450,6 +471,7 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthRelatoriosRoute: AuthRelatoriosRoute,
   AuthConfiguracoesAuditoriaRoute: AuthConfiguracoesAuditoriaRoute,
   AuthConfiguracoesEmpresaRoute: AuthConfiguracoesEmpresaRoute,
+  AuthConfiguracoesIntegracoesRoute: AuthConfiguracoesIntegracoesRoute,
   AuthConfiguracoesSegurancaRoute: AuthConfiguracoesSegurancaRoute,
   AuthConfiguracoesUsuariosRoute: AuthConfiguracoesUsuariosRoute,
   AuthOnboardingEmpresaRoute: AuthOnboardingEmpresaRoute,
