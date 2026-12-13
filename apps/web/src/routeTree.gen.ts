@@ -22,6 +22,7 @@ import { Route as AuthContasAReceberRouteImport } from './routes/_auth/contas-a-
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
 import { Route as AuthFluxoCaixaRouteImport } from './routes/_auth/fluxo-caixa'
 import { Route as AuthOrcamentoRouteImport } from './routes/_auth/orcamento'
+import { Route as AuthRelatoriosRouteImport } from './routes/_auth/relatorios'
 import { Route as ConviteIdRouteImport } from './routes/convite/$id'
 import { Route as AuthConfiguracoesAuditoriaRouteImport } from './routes/_auth/configuracoes/auditoria'
 import { Route as AuthConfiguracoesEmpresaRouteImport } from './routes/_auth/configuracoes/empresa'
@@ -93,6 +94,11 @@ const AuthOrcamentoRoute = AuthOrcamentoRouteImport.update({
   path: '/orcamento',
   getParentRoute: () => AuthRouteRoute,
 } as any)
+const AuthRelatoriosRoute = AuthRelatoriosRouteImport.update({
+  id: '/relatorios',
+  path: '/relatorios',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
 const ConviteIdRoute = ConviteIdRouteImport.update({
   id: '/convite/$id',
   path: '/convite/$id',
@@ -141,6 +147,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AuthDashboardRoute
   '/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/orcamento': typeof AuthOrcamentoRoute
+  '/relatorios': typeof AuthRelatoriosRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AuthDashboardRoute
   '/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/orcamento': typeof AuthOrcamentoRoute
+  '/relatorios': typeof AuthRelatoriosRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/_auth/dashboard': typeof AuthDashboardRoute
   '/_auth/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/_auth/orcamento': typeof AuthOrcamentoRoute
+  '/_auth/relatorios': typeof AuthRelatoriosRoute
   '/convite/$id': typeof ConviteIdRoute
   '/_auth/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
   '/_auth/configuracoes/empresa': typeof AuthConfiguracoesEmpresaRoute
@@ -205,6 +214,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/fluxo-caixa'
     | '/orcamento'
+    | '/relatorios'
     | '/convite/$id'
     | '/configuracoes/auditoria'
     | '/configuracoes/empresa'
@@ -225,6 +235,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/fluxo-caixa'
     | '/orcamento'
+    | '/relatorios'
     | '/convite/$id'
     | '/configuracoes/auditoria'
     | '/configuracoes/empresa'
@@ -246,6 +257,7 @@ export interface FileRouteTypes {
     | '/_auth/dashboard'
     | '/_auth/fluxo-caixa'
     | '/_auth/orcamento'
+    | '/_auth/relatorios'
     | '/convite/$id'
     | '/_auth/configuracoes/auditoria'
     | '/_auth/configuracoes/empresa'
@@ -356,6 +368,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthOrcamentoRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/relatorios': {
+      id: '/_auth/relatorios'
+      path: '/relatorios'
+      fullPath: '/relatorios'
+      preLoaderRoute: typeof AuthRelatoriosRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/convite/$id': {
       id: '/convite/$id'
       path: '/convite/$id'
@@ -410,6 +429,7 @@ interface AuthRouteRouteChildren {
   AuthDashboardRoute: typeof AuthDashboardRoute
   AuthFluxoCaixaRoute: typeof AuthFluxoCaixaRoute
   AuthOrcamentoRoute: typeof AuthOrcamentoRoute
+  AuthRelatoriosRoute: typeof AuthRelatoriosRoute
   AuthConfiguracoesAuditoriaRoute: typeof AuthConfiguracoesAuditoriaRoute
   AuthConfiguracoesEmpresaRoute: typeof AuthConfiguracoesEmpresaRoute
   AuthConfiguracoesSegurancaRoute: typeof AuthConfiguracoesSegurancaRoute
@@ -426,6 +446,7 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthDashboardRoute: AuthDashboardRoute,
   AuthFluxoCaixaRoute: AuthFluxoCaixaRoute,
   AuthOrcamentoRoute: AuthOrcamentoRoute,
+  AuthRelatoriosRoute: AuthRelatoriosRoute,
   AuthConfiguracoesAuditoriaRoute: AuthConfiguracoesAuditoriaRoute,
   AuthConfiguracoesEmpresaRoute: AuthConfiguracoesEmpresaRoute,
   AuthConfiguracoesSegurancaRoute: AuthConfiguracoesSegurancaRoute,
