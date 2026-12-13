@@ -1,6 +1,10 @@
+import { planoIds, planos, type Recurso } from "@gestor-financeiro/auth/planos";
+import { Card } from "@gestor-financeiro/ui/components/card";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { client } from "@/utils/orpc";
+import { Retry } from "../company/common";
 import { daysLeft } from "./model";
 
 const workspace = getRouteApi("/_auth");
@@ -30,5 +34,39 @@ export function SubscriptionBanner() {
     >
       {message}
     </Link>
+  );
+}
+
+export function Feature({
+  resource,
+  children,
+}: {
+  resource: Recurso;
+  children: ReactNode;
+}) {
+  const { data, isError } = useSubscription();
+  if (!data) return isError ? <Retry /> : <p>Carregando assinatura…</p>;
+  if (data.recursos.includes(resource)) return children;
+  const id = planoIds.find((id) =>
+    planos[id].recursos.some((r) => r === resource),
+  );
+  const link = (
+    <Link className="underline" to="/assinatura">
+      {id ? `Disponível no plano ${planos[id].nome}` : "Ver planos"}
+    </Link>
+  );
+  if (resource === "google")
+    return <p>Google Sheets e Looker Studio · {link}</p>;
+  return (
+    <Card className="panel empty">
+      <h2>
+        {resource === "dre"
+          ? "DRE e relatórios"
+          : resource === "orcamento"
+            ? "Orçamento"
+            : "Conciliação bancária"}
+      </h2>
+      {link}
+    </Card>
   );
 }

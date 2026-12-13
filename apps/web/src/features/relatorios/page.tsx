@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { Feature } from "@/features/assinatura/status";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { client } from "@/utils/orpc";
 import { Retry } from "../company/common";
@@ -168,20 +169,23 @@ function Exports({ data, month }: { data: Data; month: string }) {
       <Button variant="outline" onClick={download}>
         Excel
       </Button>
-      <Button
-        variant="outline"
-        disabled={busy}
-        onClick={() => google("planilha")}
-      >
-        Google Sheets
-      </Button>
-      <Button
-        variant="outline"
-        disabled={busy}
-        onClick={() => google("looker")}
-      >
-        Looker Studio
-      </Button>
+      <Feature resource="google">
+        {" "}
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => google("planilha")}
+        >
+          Google Sheets
+        </Button>
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => google("looker")}
+        >
+          Looker Studio
+        </Button>
+      </Feature>{" "}
     </div>
   );
 }

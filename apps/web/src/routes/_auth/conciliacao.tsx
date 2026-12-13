@@ -4,13 +4,18 @@ import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
+import { Feature } from "@/features/assinatura/status";
 import { Retry } from "@/features/company/common";
 import { Importer } from "@/features/conciliacao/importer";
 import { Overview } from "@/features/conciliacao/overview";
 import { api } from "@/features/tesouraria/shared";
 export const Route = createFileRoute("/_auth/conciliacao")({
   validateSearch: z.object({ conta: z.uuid().optional().catch(undefined) }),
-  component: Accounts,
+  component: () => (
+    <Feature resource="conciliacao">
+      <Accounts />
+    </Feature>
+  ),
 });
 function Accounts() {
   const { active, role } = Route.useRouteContext();
