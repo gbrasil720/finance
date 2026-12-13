@@ -40,8 +40,8 @@ export const NewCompany = glyph(
 );
 export const Reconcile = glyph("M3 5h10M3 12h6M3 19h10M12 12l3 3 6-7");
 export const UploadTray = glyph(
-  "M3 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5M3 14h5l1 2h6l1-2h5M12 11V3m-4 4 4-4 4 4",
+  "M3 14v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4M12 15V3M7 8l5-5 5 5",
 );
 export const Statement = glyph(
-  "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8m-8 4h5",
+  "M17 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-1M7 7h6m-6 4h3m-3 4h2m3-2 3 3 7-7",
 );
