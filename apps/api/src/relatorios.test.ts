@@ -132,4 +132,13 @@ describe.skipIf(!url)("relatórios", () => {
       ),
     ).rejects.toThrow();
   });
+  test("sheet export asks to connect Google first", async () => {
+    await expect(
+      call(
+        mod.appRouter.relatorios.planilha,
+        { de: "2032-04", ate: "2032-06" },
+        leitor,
+      ),
+    ).rejects.toThrow(/Conecte sua conta Google/);
+  });
 });
