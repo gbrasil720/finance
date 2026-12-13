@@ -1,3 +1,4 @@
+import type { Situacao } from "@gestor-financeiro/auth/planos";
 import {
   centroCusto,
   conta,
@@ -25,7 +26,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
-import { can, orgProcedure } from "../../index";
+import { can, exige, orgProcedure } from "../../index";
 import { achou, log, referencia } from "../helpers";
 import { contaAtiva } from "../tesouraria";
 import { hojeBR, somarDias, somarMeses, statusDe } from "./datas";
@@ -36,7 +37,7 @@ export { hojeBR, somarDias, somarMeses, statusDe };
 // cancelar e estornar: lancamento:editar. Aprovar: pagamento:aprovar.
 const lancar = can({ lancamento: ["criar"] });
 const editar = can({ lancamento: ["editar"] });
-const aprovar = can({ pagamento: ["aprovar"] });
+const aprovar = can({ pagamento: ["aprovar"] }).use(exige("aprovacao"));
 
 const LIMITE = 1_000_000_000_000;
 const valor = z
@@ -67,7 +68,9 @@ const dados = z.object({
 const cadastroInvalido =
   "Fornecedor, categoria, centro de custo ou conta não encontrado";
 
-async function limiteAprovacao(tx: Tx) {
+/** Approval limit; plans without approvals never hold títulos for it. */
+async function limiteAprovacao({ tx, plano }: { tx: Tx; plano: Situacao }) {
+  if (!plano.recursos.includes("aprovacao")) return null;
   const [c] = await tx.select().from(configFinanceira).limit(1);
   return c?.limiteAprovacao ?? null;
 }
@@ -176,7 +179,7 @@ function titulos(natureza: Natureza) {
     )
     .handler(async ({ context, input: { repetir, ...base } }) => {
       const limite = await (natureza === "pagar"
-        ? limiteAprovacao(context.tx)
+        ? limiteAprovacao(context)
         : null);
       // Approval looks at the whole purchase, not each installment.
       const requerAprovacao = limite !== null && base.valor >= limite;
@@ -226,7 +229,7 @@ function titulos(natureza: Natureza) {
       const t = achou(atual);
       exigirAberta(t);
       const limite = await (natureza === "pagar"
-        ? limiteAprovacao(context.tx)
+        ? limiteAprovacao(context)
         : null);
       const d = input.dados;
       const [row] = await referencia(
@@ -377,7 +380,7 @@ const aprovarTitulos = aprovar
 
 const config = {
   obter: orgProcedure.handler(async ({ context }) => ({
-    limiteAprovacao: await limiteAprovacao(context.tx),
+    limiteAprovacao: await limiteAprovacao(context),
   })),
   definir: can({ organization: ["update"] })
     .input(z.object({ limiteAprovacao: valor.nullable() }))

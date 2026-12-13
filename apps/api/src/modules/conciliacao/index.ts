@@ -7,19 +7,19 @@ import type { Tx } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, gte, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { can, orgProcedure } from "../../index";
+import { can, exige, orgProcedure } from "../../index";
 import { achou, log, unico } from "../helpers";
 import { somarDias } from "../pagar/datas";
 import { contaAtiva } from "../tesouraria";
 import { JANELA, sugerir } from "./sugerir";
 
 // Reading the queue: any member. Importing and reconciling: conciliacao.
-const conciliar = can({ conciliacao: ["executar"] });
+const conciliar = can({ conciliacao: ["executar"] }).use(exige("conciliacao"));
 // Posting a new movement is also a lançamento.
 const conciliarELancar = can({
   conciliacao: ["executar"],
   lancamento: ["criar"],
-});
+}).use(exige("conciliacao"));
 
 const dia = z.iso.date("Data inválida");
 const LIMITE = 1_000_000_000_000;
@@ -123,6 +123,7 @@ const importar = conciliar
 
 /** The reconciliation queue of one account, with suggested matches. */
 const pendentes = orgProcedure
+  .use(exige("conciliacao"))
   .input(z.object({ contaId: z.uuid() }))
   .handler(async ({ context, input }) => {
     const linhas = await context.tx
@@ -182,6 +183,7 @@ const pendentes = orgProcedure
 
 /** Lines already handled, newest first, with the movement they matched. */
 const historico = orgProcedure
+  .use(exige("conciliacao"))
   .input(
     z.object({
       contaId: z.uuid(),

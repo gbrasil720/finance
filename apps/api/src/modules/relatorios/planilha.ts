@@ -8,6 +8,7 @@ import {
   linkLooker,
   planilha,
 } from "@gestor-financeiro/auth/planilha";
+import { planoDaEmpresa } from "@gestor-financeiro/auth/plano-empresa";
 import { db } from "@gestor-financeiro/db";
 import { member } from "@gestor-financeiro/db/schema/auth";
 import { centroCusto, conta } from "@gestor-financeiro/db/schema/cadastros";
@@ -213,6 +214,9 @@ export async function sincronizarPlanilhas() {
       await db.delete(planilhaGoogle).where(eq(planilhaGoogle.id, p.id));
       return;
     }
+    // Plan without the export (or read-only): keep the row, retry next hour.
+    const plano = await planoDaEmpresa(p.organizationId);
+    if (plano.bloqueada || !plano.recursos.includes("google")) return;
     await sincronizar(p.organizationId, p.userId).catch((e) =>
       db
         .update(planilhaGoogle)

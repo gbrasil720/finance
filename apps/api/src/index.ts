@@ -2,6 +2,8 @@ import {
   hasPermission,
   type Permissions,
 } from "@gestor-financeiro/auth/permissions";
+import { planoDaEmpresa } from "@gestor-financeiro/auth/plano-empresa";
+import type { Recurso, Situacao } from "@gestor-financeiro/auth/planos";
 import { db } from "@gestor-financeiro/db";
 import { member } from "@gestor-financeiro/db/schema/auth";
 import { withTenant } from "@gestor-financeiro/db/tenant";
@@ -64,10 +66,13 @@ export const orgProcedure = protectedProcedure.use(
     if (!membership) {
       throw new ORPCError("FORBIDDEN");
     }
+    const plano = await planoDaEmpresa(organizationId);
     return withTenant(
       organizationId,
       async (tx) =>
-        await next({ context: { tx, organizationId, member: membership } }),
+        await next({
+          context: { tx, organizationId, member: membership, plano },
+        }),
     );
   },
 );
@@ -77,6 +82,27 @@ export function can(permissions: Permissions) {
     if (!hasPermission(context.member.role, permissions)) {
       throw new ORPCError("FORBIDDEN");
     }
+    // Read-only once the trial ends or the subscription lapses; paying stays open.
+    const escrita = Object.keys(permissions).some(
+      (k) => !["relatorio", "auditoria", "plano"].includes(k),
+    );
+    if (escrita && context.plano.bloqueada) {
+      throw new ORPCError("PAYMENT_REQUIRED", {
+        status: 402,
+        message: "Assinatura inativa: assine um plano para voltar a editar",
+      });
+    }
     return next();
   });
 }
+
+/** Feature that not every plan includes. */
+export const exige = (recurso: Recurso) =>
+  os.$context<{ plano: Situacao }>().middleware(({ context, next }) => {
+    if (!context.plano.recursos.includes(recurso)) {
+      throw new ORPCError("FORBIDDEN", {
+        message: `Recurso fora do plano ${context.plano.nome}`,
+      });
+    }
+    return next();
+  });
