@@ -54,3 +54,23 @@ it("exports details and localized decimals", () => {
   expect(csv(data)).toMatch(/^\uFEFF"DRE gerencial";/);
   expect(csv(data)).toContain('"4.2 · Taxas; ""PIX""";"-4,00"');
 });
+it("nets refunds in rankings and keeps a previous-only comparison", () => {
+  const refund = {
+    mes: "2026-01",
+    valor: 400,
+    centroCustoId: "x",
+    contaId: "b",
+  };
+  const data = report(range, [...rows, refund], accounts, [], "all");
+  expect(data.centers.map((c) => [c.name, c.value])).toEqual([
+    ["Sem centro", 300],
+  ]);
+  const old = report(
+    range,
+    [entry("2025-12", -200), { ...refund, mes: "2025-12", contaId: null }],
+    accounts,
+    [],
+    "all",
+  );
+  expect(old).toMatchObject({ empty: false, excluded: 1 });
+});
