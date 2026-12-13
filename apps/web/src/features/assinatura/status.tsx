@@ -14,6 +14,8 @@ export function useSubscription() {
     queryKey: ["assinatura", active?.id],
     queryFn: () => client.assinatura.status(),
     enabled: !!active,
+    // Picks up a trial or paid period that ends while the tab stays open.
+    refetchInterval: 5 * 60_000,
   });
 }
 export function SubscriptionBanner() {
