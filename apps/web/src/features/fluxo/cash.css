@@ -111,6 +111,7 @@
   position: absolute;
   top: calc(100% + 7px);
   font-size: inherit;
+  white-space: nowrap;
 }
 .cash-plot small:nth-last-child(2) {
   transform: translateX(-50%);

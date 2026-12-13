@@ -20,8 +20,12 @@ export function Chart({
     ...days.map((d) => d.saldo),
     ...(base ?? []).map((d) => d.saldo),
   ];
-  const low = Math.min(0, ...values);
-  const high = Math.max(0, ...values);
+  // Fit the real range; pull in zero only when the balance gets near it.
+  let low = Math.min(...values);
+  let high = Math.max(...values);
+  const pad = (high - low || Math.abs(high) || 1) * 0.15;
+  low = low - pad < 0 || low < pad * 3 ? Math.min(0, low - pad) : low - pad;
+  high += pad;
   const x = (i: number) => (1000 * i) / (days.length - 1);
   const y = (v: number) =>
     high === low ? 110 : 12 + (196 * (high - v)) / (high - low);
@@ -37,13 +41,11 @@ export function Chart({
         {base && <span>Base</span>}
       </div>
       <div className="cash-plot">
-        {[0, ...[high, low].filter((v) => Math.abs(y(v) - y(0)) > 18)].map(
-          (v) => (
-            <span key={v} style={{ top: `${y(v) / 2.2}%` }}>
-              {compact.format(v / 100)}
-            </span>
-          ),
-        )}
+        {[high, ...(low < 0 && y(low) - y(0) > 18 ? [0] : []), low].map((v) => (
+          <span key={v} style={{ top: `${y(v) / 2.2}%` }}>
+            {compact.format(v / 100)}
+          </span>
+        ))}
         <svg
           viewBox="0 0 1000 220"
           preserveAspectRatio="none"
@@ -51,11 +53,11 @@ export function Chart({
           aria-label={`Saldo em reais. Hoje: ${atual / 100}. Projeção em ${short(end.data)}: ${end.saldo / 100}. Selecione Diária na tabela para consultar cada dia.`}
         >
           <title>Saldo realizado e projeção diária em reais</title>
-          {low < 0 && (
+          {low < 0 && y(0) < 220 && (
             <rect y={y(0)} width="1000" height={220 - y(0)} fill="#fff1ed" />
           )}
           <path
-            d={`M0 ${y(0)}H1000 M${x(today)} 0v220`}
+            d={`${low <= 0 ? `M0 ${y(0)}H1000 ` : ""}M${x(today)} 0v220`}
             stroke="#a39f94"
             strokeDasharray="4 4"
             vectorEffect="non-scaling-stroke"
@@ -79,7 +81,7 @@ export function Chart({
           </g>
         </svg>
         {[0, today, days.length - 1].map((i) => (
-          <small key={i} style={{ left: `${x(i)}%` }}>
+          <small key={i} style={{ left: `${x(i) / 10}%` }}>
             {i === today ? "Hoje" : short(days[i].data)}
           </small>
         ))}
