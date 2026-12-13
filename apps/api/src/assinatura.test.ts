@@ -1,0 +1,150 @@
+// Integration test: needs a migrated Postgres.
+import { beforeAll, describe, expect, test } from "vitest";
+import { loadApp } from "./test-helpers";
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)("assinatura", () => {
+  let mod: Awaited<ReturnType<typeof loadApp>>;
+  let pay: typeof import("@gestor-financeiro/payments/lib/abacatepay");
+  const run = `as${Date.now()}`;
+  let admin: Headers;
+  let orgId: string;
+  const call = async <O = unknown>(
+    fn: Parameters<typeof mod.call>[0],
+    input: unknown,
+    headers = admin,
+  ) =>
+    mod.call(fn, input as never, {
+      context: await mod.ctx(headers),
+    }) as Promise<O>;
+  const evento = (n: number, event: string, plano: string, extra = {}) =>
+    pay.aplicarEvento(
+      {
+        id: `${run}-${n}`,
+        event,
+        data: {
+          subscription: { id: `subs_${run}`, ...extra },
+          customer: { id: "cust_1" },
+          checkout: { id: "bill_1", externalId: `${orgId}.${plano}.x` },
+        },
+      },
+      "{}",
+    );
+  const conta = (nome: string) =>
+    call(mod.appRouter.tesouraria.conta.criar, {
+      nome,
+      tipo: "caixa",
+      dataSaldoInicial: "2026-01-01",
+    });
+
+  beforeAll(async () => {
+    mod = await loadApp(url as string);
+    pay = await import("@gestor-financeiro/payments/lib/abacatepay");
+    admin = await mod.signUp(`a${run}@teste.dev`);
+    const org = await mod.auth.api.createOrganization({
+      headers: admin,
+      body: {
+        name: run,
+        slug: run,
+        cnpj: "11222333000181",
+        regimeTributario: "simples",
+      },
+    });
+    orgId = org?.id as string;
+  });
+
+  test("webhook needs our secret and AbacatePay's signature", async () => {
+    Object.assign(process.env, {
+      ABACATEPAY_PUBLIC_KEY: "chave",
+      ABACATEPAY_WEBHOOK_SECRET: "segredo",
+    });
+    const { createHmac } = await import("node:crypto");
+    const corpo = '{"id":"x"}';
+    const assinada = createHmac("sha256", "chave")
+      .update(corpo)
+      .digest("base64");
+    expect(pay.webhookAutentico(corpo, "segredo", assinada)).toBe(true);
+    expect(pay.webhookAutentico(corpo, "outro", assinada)).toBe(false);
+    expect(pay.webhookAutentico(`${corpo} `, "segredo", assinada)).toBe(false);
+    expect(pay.webhookAutentico(corpo, undefined, assinada)).toBe(false);
+  });
+
+  test("trial, read-only after it, plan limits and webhook lifecycle", async () => {
+    const a = mod.appRouter.assinatura;
+    expect(await call(a.status, {})).toMatchObject({
+      status: "teste",
+      bloqueada: false,
+      uso: { usuarios: 1, contas: 0 },
+    });
+
+    // Trial over: reads work, writes and invites are refused, paying is not.
+    const { organization } = await import("@gestor-financeiro/db/schema/auth");
+    await mod.db
+      .update(organization)
+      .set({ createdAt: new Date(Date.now() - 15 * 86_400_000) })
+      .where(mod.eq(organization.id, orgId));
+    expect(await call(a.status, {})).toMatchObject({
+      status: "expirada",
+      bloqueada: true,
+    });
+    await expect(conta("Caixa")).rejects.toThrow(/Assinatura inativa/);
+    await expect(
+      mod.auth.api.createInvitation({
+        headers: admin,
+        body: {
+          email: `b${run}@teste.dev`,
+          role: "leitor",
+          organizationId: orgId,
+        },
+      }),
+    ).rejects.toThrow(/Assinatura inativa/);
+    await expect(call(a.assinar, { plano: "essencial" })).rejects.toThrow(
+      /Plano indisponível/,
+    );
+    expect(await call(mod.appRouter.tesouraria.conta.listar, {})).toEqual([]);
+
+    // Paid Essencial: writes again, 2 accounts, no reconciliation or DRE.
+    expect(await evento(1, "subscription.completed", "essencial")).toBe(
+      "ativa",
+    );
+    expect(await evento(1, "subscription.completed", "essencial")).toBe(
+      "repetido",
+    );
+    await conta("Caixa");
+    await conta("Banco");
+    await expect(conta("Outra")).rejects.toThrow(/permite 2 contas/);
+    await expect(
+      call(mod.appRouter.relatorios.competencia, {
+        de: "2026-01",
+        ate: "2026-01",
+      }),
+    ).rejects.toThrow(/fora do plano/);
+    await expect(
+      call(mod.appRouter.orcamento.listar, { ano: 2026 }),
+    ).rejects.toThrow(/fora do plano/);
+
+    // Failed charge: warning only. Cancelled: read-only, and stays cancelled.
+    expect(await evento(2, "subscription.payment_failed", "essencial")).toBe(
+      "inadimplente",
+    );
+    expect(await call(a.status, {})).toMatchObject({
+      status: "inadimplente",
+      bloqueada: false,
+      portal: true,
+    });
+    expect(
+      await evento(3, "subscription.cancelled", "essencial", {
+        cancelPolicy: "NOW",
+      }),
+    ).toBe("cancelada");
+    expect(await evento(4, "subscription.renewed", "essencial")).toBe(
+      "ignorado",
+    );
+    expect(await call(a.status, {})).toMatchObject({
+      status: "cancelada",
+      bloqueada: true,
+    });
+    await expect(conta("Nova")).rejects.toThrow(/Assinatura inativa/);
+  });
+});
