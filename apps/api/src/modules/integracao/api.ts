@@ -313,8 +313,11 @@ export const apiPublica = {
           } catch (e) {
             throw new ORPCError("CONFLICT", { message: (e as Error).message });
           }
-          // A new amount goes through approval again.
-          const reaprovar = atual.valor !== input.valor;
+          // Like an edit in the app, any real change voids the approval (the
+          // supplier or boleto could be swapped); an identical resend does not.
+          const reaprovar = (Object.keys(dados) as (keyof typeof dados)[]).some(
+            (k) => dados[k] !== atual[k],
+          );
           const [row] = await context.tx
             .update(titulo)
             .set({
@@ -395,7 +398,10 @@ export const apiPublica = {
     .input(
       z.object({
         // Opaque cursor from the previous page ("proximo"); omit to start.
-        apos: z.string().max(100).optional(),
+        apos: z
+          .string()
+          .regex(/^[\d\-T:.]+Z_[0-9a-f-]{36}$/, "Cursor inválido")
+          .optional(),
         limite: z.coerce.number().int().min(1).max(500).default(100),
       }),
     )

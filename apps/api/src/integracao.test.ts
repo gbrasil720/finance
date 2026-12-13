@@ -93,6 +93,29 @@ describe.skipIf(!url)("integração (API pública)", () => {
       chave,
     );
     expect(editado).toMatchObject({ id: criado.id, vencimento: "2026-12-27" });
+    await expect(
+      erp(api.titulos, { apos: "2026-01-01T00:00:00.000Z_x" }, chave),
+    ).rejects.toThrow();
+
+    // Approval: a resend keeps it, a changed supplier voids it.
+    const pg = mod.appRouter.pagar;
+    await call(pg.config.definir, { limiteAprovacao: 10_000 });
+    const aprovado = { ...t, vencimento: "2026-12-27", valor: 60_000 };
+    await erp(api.titulo, aprovado, chave); // over the limit now: needs approval
+    await call(pg.aprovar, { ids: [criado.id] });
+    await erp(api.titulo, aprovado, chave);
+    const { titulo } = await import("@gestor-financeiro/db/schema/pagar");
+    const ver = async () =>
+      (
+        await mod.db
+          .select({ aprovadoEm: titulo.aprovadoEm })
+          .from(titulo)
+          .where(mod.eq(titulo.id, criado.id))
+      )[0]?.aprovadoEm;
+    expect(await ver()).not.toBeNull();
+    await erp(api.pessoa, { ...fornecedor, externoId: "F-2" }, chave);
+    await erp(api.titulo, { ...aprovado, pessoa: "F-2" }, chave);
+    expect(await ver()).toBeNull();
 
     // Pull: nothing settled yet, then the título; the cursor moves past it.
     expect(
