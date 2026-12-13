@@ -39,6 +39,10 @@ describe.skipIf(!url)("assinatura", () => {
     });
 
   beforeAll(async () => {
+    // No product on sale: assinar must never reach AbacatePay from a test.
+    for (const p of ["ESSENCIAL", "PROFISSIONAL", "EMPRESARIAL"]) {
+      process.env[`ABACATEPAY_PRODUTO_${p}`] = "";
+    }
     mod = await loadApp(url as string);
     pay = await import("@gestor-financeiro/payments/lib/abacatepay");
     admin = await mod.signUp(`a${run}@teste.dev`);
@@ -146,5 +150,31 @@ describe.skipIf(!url)("assinatura", () => {
       bloqueada: true,
     });
     await expect(conta("Nova")).rejects.toThrow(/Assinatura inativa/);
+
+    // A replayed completion of the cancelled subscription stays ignored, and
+    // so does one whose cancellation arrived first.
+    expect(await evento(5, "subscription.completed", "essencial")).toBe(
+      "ignorado",
+    );
+    const outra = { id: `subs_${run}b` };
+    expect(
+      await evento(6, "subscription.cancelled", "profissional", {
+        ...outra,
+        cancelPolicy: "NOW",
+      }),
+    ).toBe("ignorado");
+    expect(
+      await evento(7, "subscription.completed", "profissional", outra),
+    ).toBe("ignorado");
+    expect(await call(a.status, {})).toMatchObject({ status: "cancelada" });
+  });
+
+  test("paid month ends on the same day next month", () => {
+    expect(pay.fimDoMes(new Date("2026-01-31T12:00:00Z")).toISOString()).toBe(
+      "2026-02-28T12:00:00.000Z",
+    );
+    expect(pay.fimDoMes(new Date("2026-10-02T09:00:00Z")).toISOString()).toBe(
+      "2026-11-02T09:00:00.000Z",
+    );
   });
 });
