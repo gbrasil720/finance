@@ -17,6 +17,9 @@ function glyph(path: string) {
     );
   };
 }
+export const Subscription = glyph(
+  "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 10h18M7 15h4",
+);
 export const Overview = glyph("M3 20h18M5 16l1-5m4 5 2-10m3 10 3-13");
 export const Records = glyph(
   "M3 8V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v1M3 9h19l-2 10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2L3 9Zm5 4h6",
