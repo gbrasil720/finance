@@ -21,11 +21,12 @@ export function FileDrop({
   return (
     <label
       className="file-drop"
-      data-over={over}
+      data-over={over && !disabled}
+      data-chosen={!!name}
       data-disabled={!!disabled}
       onDragOver={(e) => {
         e.preventDefault();
-        setOver(true);
+        if (!disabled) setOver(true);
       }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => {
@@ -44,16 +45,18 @@ export function FileDrop({
           e.target.value = "";
         }}
       />
-      <span className="file-drop-icon">
-        {name ? <Statement /> : <UploadTray />}
+      {name && !over ? <Statement /> : <UploadTray />}
+      <span className="file-drop-copy">
+        <strong aria-live="polite">
+          {over && !disabled
+            ? "Solte o arquivo aqui"
+            : (name ?? "Arraste o arquivo aqui")}
+        </strong>
+        <span className="file-drop-hint">{hint}</span>
       </span>
-      <strong>{name ?? "Arraste o arquivo aqui"}</strong>
-      <span>
-        {name
-          ? "Clique ou arraste outro para trocar"
-          : "ou clique para escolher"}
+      <span className="file-drop-action">
+        {name ? "Trocar arquivo" : "Escolher arquivo"}
       </span>
-      <span className="file-drop-hint">{hint}</span>
     </label>
   );
 }

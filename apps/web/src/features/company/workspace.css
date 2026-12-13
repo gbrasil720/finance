@@ -498,49 +498,77 @@
   }
 }
 .workspace label.file-drop {
+  position: relative;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
-  padding: 28px 20px;
-  text-align: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 24px 20px;
   cursor: pointer;
-  background: #fff;
-  border: 1px dashed #c9c7bc;
-  border-radius: 12px;
-  transition:
-    background 0.15s,
-    border-color 0.15s;
-}
-.workspace label.file-drop:hover,
-.workspace label.file-drop[data-over="true"],
-.workspace label.file-drop:has(input:focus-visible) {
   background: var(--sidebar);
-  border-color: var(--ink);
-}
-.workspace label.file-drop[data-disabled="true"] {
-  cursor: progress;
-  opacity: 0.6;
-}
-.workspace .file-drop-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 8px;
+  border: 1px dashed color-mix(in srgb, var(--rule), var(--ink) 28%);
   border-radius: 10px;
-  border: 1px solid var(--rule);
-  background: var(--sidebar);
+  transition:
+    background 150ms,
+    border-color 150ms;
 }
-.workspace .file-drop strong {
-  font-size: 15px;
+.workspace .file-drop > * {
+  pointer-events: none;
+}
+.workspace .file-drop input {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+}
+.workspace .file-drop-copy {
+  display: grid;
+  flex: 1 1 220px;
+  min-width: 0;
+  gap: 4px;
   overflow-wrap: anywhere;
 }
-.workspace .file-drop > span:not(.file-drop-icon) {
-  color: #67685f;
-  font-weight: 400;
+.workspace .file-drop strong {
+  font-weight: 600;
 }
-.workspace .file-drop > span.file-drop-hint {
-  margin-top: 6px;
+.workspace .file-drop-hint {
   font-size: 13px;
+  font-weight: 400;
+  color: #67685f;
+}
+.workspace .file-drop-action {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.workspace label.file-drop[data-chosen="true"] {
+  background: white;
+  border: 1px solid var(--rule);
+}
+.workspace
+  label.file-drop:where([data-disabled="false"][data-over="false"]):hover {
+  background: white;
+  border-color: var(--ink);
+}
+.workspace label.file-drop[data-over="true"] {
+  border: 1px dashed var(--orange);
+  background: color-mix(in srgb, var(--orange) 6%, white);
+}
+.workspace label.file-drop:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.workspace label.file-drop[data-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+@media (max-width: 540px) {
+  .workspace label.file-drop {
+    flex-direction: column;
+    text-align: center;
+  }
+  .workspace .file-drop-copy {
+    flex: none;
+    width: 100%;
+  }
 }
