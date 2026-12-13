@@ -72,7 +72,10 @@ async function cabeConta(
   { tx, plano }: { tx: Tx; plano: Situacao },
   exceto?: string,
 ) {
-  // ponytail: count-then-insert, two parallel creates can pass one over the limit.
+  // Serializes account-limit checks of the company until the write commits.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext('contas:' || current_setting('app.org_id', true)))`,
+  );
   const ativas = await tx.$count(
     contaFinanceira,
     and(
