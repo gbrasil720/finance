@@ -276,7 +276,9 @@ function titulos(natureza: Natureza) {
       const rows = await travar(context.tx, natureza, input.ids);
       for (const t of rows) {
         exigirAberta(t);
-        if (t.requerAprovacao && !t.aprovadoEm) {
+        // A hold from a plan with approvals lapses on a plan without them.
+        const comAprovacao = context.plano.recursos.includes("aprovacao");
+        if (comAprovacao && t.requerAprovacao && !t.aprovadoEm) {
           throw new ORPCError("BAD_REQUEST", {
             message: `"${t.descricao}" aguarda aprovação`,
           });
