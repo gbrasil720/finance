@@ -99,7 +99,7 @@ export function SubscriptionPage({
         ) : null}
         <dl className="grid gap-4 border-t pt-4 sm:grid-cols-2">
           {(["usuarios", "contas"] as const).map((k) => (
-            <div key={k} className="line text-sm">
+            <div key={k} className="flex justify-between gap-4 text-sm">
               <dt>{k === "usuarios" ? "Usuários" : "Contas bancárias"}</dt>
               <dd className="font-medium tabular-nums">
                 {data.uso[k]} / {data.limites[k] ?? "ilimitado"}
