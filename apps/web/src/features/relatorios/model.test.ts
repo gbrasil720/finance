@@ -29,7 +29,7 @@ it("compares January to December and ranks expenses", () => {
     previous: -200,
     current: -400,
     av: -40,
-    change: -100,
+    change: 100,
   });
   expect(data.centers.map((c) => [c.name, c.share])).toEqual([
     ["Sem centro", 75],

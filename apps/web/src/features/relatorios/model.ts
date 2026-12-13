@@ -47,7 +47,11 @@ function line(name: string, current: number, previous: number, base: number) {
     current,
     previous,
     av: pct(current, base),
-    change: pct(current - previous, Math.abs(previous)),
+    // Same sign: growth of the amount (costs up = +). Sign flip: move over |previous|.
+    change:
+      current * previous >= 0
+        ? pct(Math.abs(current) - Math.abs(previous), Math.abs(previous))
+        : pct(current - previous, Math.abs(previous)),
   };
 }
 function ranking(values: Map<string, number>, names: Map<string, string>) {
