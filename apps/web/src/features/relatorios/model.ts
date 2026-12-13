@@ -55,13 +55,17 @@ function line(name: string, current: number, previous: number, base: number) {
   };
 }
 function ranking(values: Map<string, number>, names: Map<string, string>) {
-  const total = Array.from(values.values()).reduce((a, b) => a + b, 0);
-  return Array.from(values, ([id, value]) => ({
-    id,
-    name: names.get(id) ?? "Sem centro",
-    value,
-    share: pct(value, total),
-  })).sort((a, b) => b.value - a.value);
+  // Net of refunds and credits; accounts that net to a credit drop out.
+  const net = Array.from(values).filter(([, v]) => v > 0);
+  const total = net.reduce((a, [, v]) => a + v, 0);
+  return net
+    .map(([id, value]) => ({
+      id,
+      name: names.get(id) ?? "Sem centro",
+      value,
+      share: pct(value, total),
+    }))
+    .sort((a, b) => b.value - a.value);
 }
 export function report(
   range: ReturnType<typeof period>,
@@ -84,11 +88,11 @@ export function report(
     if (!now && (mes < range.de || mes > range.previousEnd)) continue;
     const account = contaId && plan.get(contaId);
     if (!account || !/^[1-6](\.|$)/.test(account.codigo)) {
-      if (now) excluded++;
+      excluded++;
       continue;
     }
     add(now ? current : previous, account.id, valor);
-    if (now && valor < 0 && !account.codigo.startsWith("1")) {
+    if (now && !account.codigo.startsWith("1")) {
       add(categories, account.id, -valor);
       add(costs, centroCustoId ?? "none", -valor);
     }
@@ -119,7 +123,7 @@ export function report(
   }));
   return {
     headers: range.headers,
-    empty: !current.size,
+    empty: !current.size && !previous.size,
     excluded,
     lines,
     d,
@@ -129,7 +133,8 @@ export function report(
   };
 }
 
-export function spreadsheet(data: ReturnType<typeof report>, csv: boolean) {
+/** CSV for Excel (pt-BR: BOM, ";" separator, decimal comma). */
+export function csv(data: ReturnType<typeof report>) {
   const decimal = (n: number) => n.toFixed(2).replace(".", ",");
   const percent = (n: number | null) => (n === null ? "" : `${decimal(n)}%`);
   const rows = [
@@ -144,10 +149,6 @@ export function spreadsheet(data: ReturnType<typeof report>, csv: boolean) {
       ]),
     ),
   ];
-  const cell = (s: string) =>
-    csv ? `"${s.replaceAll('"', '""')}"` : s.replace(/[\t\r\n]/g, " ");
-  return (
-    (csv ? "\uFEFF" : "") +
-    rows.map((row) => row.map(cell).join(csv ? ";" : "\t")).join("\r\n")
-  );
+  const cell = (s: string) => `"${s.replaceAll('"', '""')}"`;
+  return `\uFEFF${rows.map((row) => row.map(cell).join(";")).join("\r\n")}`;
 }

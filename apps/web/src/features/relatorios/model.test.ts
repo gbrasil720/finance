@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { period, report, spreadsheet } from "./model";
+import { csv, period, report } from "./model";
 
 const accounts = [
   { id: "a", codigo: "1.1", nome: "Vendas" },
@@ -51,9 +51,26 @@ it("compares equivalent YTD periods, skipping intervening months", () => {
 });
 it("exports details and localized decimals", () => {
   const data = report(range, rows, accounts, [], "all");
-  expect(spreadsheet(data, true)).toMatch(/^\uFEFF"DRE gerencial";/);
-  expect(spreadsheet(data, true)).toContain('"4.2 · Taxas; ""PIX""";"-4,00"');
-  expect(spreadsheet(data, false)).toContain(
-    "Receita bruta\t10,00\t100,00%\t0,00\t\r\n",
+  expect(csv(data)).toMatch(/^\uFEFF"DRE gerencial";/);
+  expect(csv(data)).toContain('"4.2 · Taxas; ""PIX""";"-4,00"');
+});
+it("nets refunds in rankings and keeps a previous-only comparison", () => {
+  const refund = {
+    mes: "2026-01",
+    valor: 400,
+    centroCustoId: "x",
+    contaId: "b",
+  };
+  const data = report(range, [...rows, refund], accounts, [], "all");
+  expect(data.centers.map((c) => [c.name, c.value])).toEqual([
+    ["Sem centro", 300],
+  ]);
+  const old = report(
+    range,
+    [entry("2025-12", -200), { ...refund, mes: "2025-12", contaId: null }],
+    accounts,
+    [],
+    "all",
   );
+  expect(old).toMatchObject({ empty: false, excluded: 1 });
 });
