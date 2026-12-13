@@ -83,3 +83,44 @@ export function linkLooker(spreadsheetId: string, nome: string) {
   });
   return `https://datastudio.google.com/reporting/create?${q}`;
 }
+
+/** Rolling window the synced spreadsheet covers: 24 months up to `mes`. */
+export function janela(mes: string) {
+  const [a, m] = mes.split("-").map(Number) as [number, number];
+  const inicio = a * 12 + m - 1 - 23;
+  const de = `${Math.floor(inicio / 12)}-${String((inicio % 12) + 1).padStart(2, "0")}`;
+  return { de, ate: mes };
+}
+
+const REAIS = {
+  numberFormat: { type: "CURRENCY", pattern: '"R$" #,##0.00' },
+};
+
+/** Sheets batchUpdate requests: R$ on amounts, frozen header rows. */
+export function formatos() {
+  const moeda = (sheetId: number, coluna?: number) => ({
+    repeatCell: {
+      range: {
+        sheetId,
+        startRowIndex: 1,
+        startColumnIndex: coluna ?? 1,
+        ...(coluna === undefined ? {} : { endColumnIndex: coluna + 1 }),
+      },
+      cell: { userEnteredFormat: REAIS },
+      fields: "userEnteredFormat.numberFormat",
+    },
+  });
+  const congelar = (sheetId: number) => ({
+    updateSheetProperties: {
+      properties: { sheetId, gridProperties: { frozenRowCount: 1 } },
+      fields: "gridProperties.frozenRowCount",
+    },
+  });
+  // Dados column F (index 5) holds the amount.
+  return [
+    moeda(ABA_DRE),
+    moeda(ABA_DADOS, 5),
+    congelar(ABA_DRE),
+    congelar(ABA_DADOS),
+  ];
+}
