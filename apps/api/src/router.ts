@@ -3,6 +3,7 @@ import { assinaturaModule } from "./modules/assinatura";
 import { cadastrosModule } from "./modules/cadastros";
 import { conciliacaoModule } from "./modules/conciliacao";
 import { empresaModule } from "./modules/empresa";
+import { fiscalModule } from "./modules/fiscal";
 import { fluxoModule } from "./modules/fluxo";
 import { healthModule } from "./modules/health";
 import { integracaoModule } from "./modules/integracao";
@@ -18,6 +19,7 @@ export const appRouter = {
   cadastros: cadastrosModule,
   tesouraria: tesourariaModule,
   conciliacao: conciliacaoModule,
+  fiscal: fiscalModule,
   pagar: pagarModule,
   receber: receberModule,
   fluxo: fluxoModule,
