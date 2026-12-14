@@ -93,3 +93,519 @@
   text-align: center;
   margin-top: 22px;
 }
+
+.compat-link {
+  display: inline-block;
+  margin-top: 18px;
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+.home .showcase {
+  background: var(--ink);
+  color: var(--paper);
+}
+.showcase .spread {
+  align-items: center;
+  border: 0;
+}
+.views button {
+  width: 100%;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 18px 0;
+  border-top: 1px solid #ffffff36;
+  color: #b5ccdc;
+  cursor: pointer;
+  font-size: 18px;
+}
+.views button svg:last-child {
+  margin-left: auto;
+  visibility: hidden;
+}
+.views button[aria-pressed="true"],
+.views button:hover {
+  color: white;
+}
+.views button[aria-pressed="true"] svg {
+  color: #ff986e;
+  visibility: visible;
+}
+.window {
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0 1.5% 1.5%;
+  border-radius: 14px;
+  box-shadow: 0 18px 45px #00142650;
+  overflow: hidden;
+}
+.window-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 14px 1.5%;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 600;
+}
+.window-title span {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+}
+.window picture img {
+  width: 100%;
+  aspect-ratio: 1.85;
+  object-fit: cover;
+  object-position: top;
+}
+.home .showcase figcaption {
+  font:
+    16px / 1.5 "Helvetica Neue",
+    Arial,
+    sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #cee0eb;
+  margin-top: 20px;
+}
+.home .formats {
+  display: block;
+  border: 0;
+}
+.compat-grid {
+  --gutter: clamp(14px, 1.45vw, 22px);
+  --inset: clamp(24px, 2.4vw, 36px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gutter);
+}
+.erp,
+.bank-example,
+.sheet-example {
+  min-width: 0;
+  padding: var(--inset);
+  border-radius: 22px;
+  display: flex;
+  flex-direction: column;
+}
+.compat-grid h3 {
+  font:
+    normal clamp(27px, 2.35vw, 38px) / 1.12 Georgia,
+    serif;
+  letter-spacing: -0.045em;
+}
+.erp {
+  background: var(--ink);
+  color: var(--paper);
+}
+.erp p {
+  max-width: 46ch;
+  margin-top: 14px;
+  color: #d2e1ea;
+  line-height: 1.6;
+}
+.erp-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  padding: 38px 0;
+  background: radial-gradient(ellipse closest-side, #37618380, transparent);
+}
+.erp-flow > span {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  width: clamp(70px, 7vw, 102px);
+  aspect-ratio: 1;
+  border: 1px solid #ffffff38;
+  border-radius: 20%;
+  background: #22445e;
+  font-weight: 600;
+  box-shadow: 0 10px 24px #001d3240;
+}
+.erp-flow > span:where(:last-child) {
+  background: var(--paper);
+  color: var(--ink);
+}
+.erp .erp-flow > div {
+  width: 48%;
+  max-width: 250px;
+}
+.erp .erp-flow > div > svg {
+  width: 100%;
+  height: 62px;
+}
+.erp-flow > div span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: 13px monospace;
+  color: #d1e3ee;
+}
+.connectors h4 {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font:
+    12px ui-monospace,
+    monospace;
+  color: #c7d9e5;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.connectors h4:after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: #ffffff30;
+}
+.erp ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 20px;
+  background: #ffffff08;
+  border: 1px solid #ffffff30;
+  border-radius: 12px;
+}
+.erp li {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: clamp(78px, 7.6vw, 115px);
+  font-size: clamp(13px, 1.2vw, 18px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+.erp li img {
+  width: 100px;
+  height: 38px;
+  object-fit: contain;
+}
+.erp li:last-child img {
+  filter: brightness(0) invert(1);
+}
+.erp li:first-child img {
+  width: 52px;
+}
+.erp li:nth-child(odd) {
+  border-right: 1px solid #ffffff30;
+}
+.erp li:nth-child(n + 3) {
+  border-top: 1px solid #ffffff30;
+}
+.sources {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: var(--gutter);
+  min-width: 0;
+}
+.bank-example {
+  background: #e1ebf0;
+}
+.sources p {
+  color: #445663;
+}
+.compat-grid .sources h3 svg {
+  flex: none;
+  stroke-width: 1.6;
+}
+.sheet-example {
+  background: #e1ece2;
+  color: #234c40;
+}
+.sources h3,
+.sources .bank-example button,
+.sources a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sources p {
+  margin: 10px 0 18px;
+}
+.sources .bank-example button,
+.sources a {
+  cursor: pointer;
+  align-self: start;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 6px 0;
+  border-bottom: 1px solid currentColor;
+}
+.sample {
+  background: #ffffffbf;
+  border-radius: 8px;
+  margin: auto 0 18px;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(13px, 1.1vw, 16px);
+}
+.sources .sample > div {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.sources .sample div + div {
+  border-top: 1px solid #142f4520;
+}
+.sources .sample span {
+  font: 12px monospace;
+  opacity: 0.8;
+}
+.bank-example .sample span {
+  width: 52px;
+}
+.sheet-example .sample span {
+  padding-right: 12px;
+  border-right: 1px solid #285d4c45;
+}
+.sample b {
+  font-weight: 550;
+}
+.bank-example:has([aria-pressed="true"]) .sample {
+  background: #f3fff5;
+  color: #20573b;
+  outline: 1px solid #82ae97;
+}
+@media (max-width: 900px) {
+  .compat-grid {
+    grid-template-columns: 1fr;
+    --inset: clamp(18px, 4vw, 30px);
+  }
+  .erp-flow {
+    padding: 30px 0;
+  }
+  .erp p {
+    max-width: none;
+  }
+  .sources {
+    grid-template-rows: auto auto;
+  }
+}
+@media (max-width: 440px) {
+  .compat-grid h3 {
+    font-size: 24px;
+  }
+  .erp-flow > span {
+    width: 62px;
+    font-size: 12px;
+    gap: 3px;
+  }
+  .erp-flow > div span {
+    font-size: 11px;
+  }
+  .erp li img {
+    width: 78px;
+  }
+  .erp p {
+    font-size: 15px;
+  }
+}
+@media (max-width: 950px) {
+  .views {
+    display: flex;
+  }
+  .views button {
+    justify-content: center;
+    font-size: clamp(13px, 2vw, 17px);
+    gap: 6px;
+  }
+  .views button svg:last-child {
+    display: none;
+  }
+  .views button[aria-pressed="true"] {
+    border-color: #ff986e;
+  }
+}
+@media (max-width: 600px) {
+  .window picture img {
+    aspect-ratio: 402 / 455;
+  }
+  .views button {
+    flex-direction: column;
+  }
+  .erp li:first-child {
+    flex-direction: column;
+    gap: 0;
+  }
+  .sources .sample > div {
+    padding: 13px 9px;
+    gap: 6px;
+  }
+  .bank-example .sample span {
+    width: 56px;
+  }
+  .sources p {
+    font-size: 15px;
+  }
+}
+
+.horizon {
+  background: var(--ink);
+  color: var(--paper);
+}
+.horizon-invite {
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  padding: clamp(32px, 5vw, 80px) 0 0;
+}
+.horizon-invite h2 {
+  font:
+    normal clamp(38px, 6.8vw, 110px) / 0.97 Georgia,
+    serif;
+  letter-spacing: -0.065em;
+}
+.horizon-invite em {
+  color: #c44119;
+}
+.horizon-invite .action {
+  margin-inline: auto;
+  position: relative;
+}
+.horizon-art {
+  background:
+    url("/horizon.svg") center bottom / cover no-repeat,
+    linear-gradient(var(--paper) 65%, var(--ink) 65%);
+  height: max(230px, 29vw);
+  margin-top: clamp(-110px, -6vw, -20px);
+}
+.horizon-base,
+.horizon-base nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(16px, 2.2vw, 38px);
+}
+.horizon-base {
+  width: min(89%, 1320px);
+  margin: auto;
+  padding: 36px 0 48px;
+  border-top: 1px solid #ffffff40;
+  font-size: 15px;
+}
+.horizon-base .brand {
+  justify-content: flex-start;
+  font-size: clamp(42px, 5vw, 76px);
+  letter-spacing: -0.075em;
+}
+footer .horizon-base .brand img {
+  width: 0.83em;
+}
+@media (max-width: 950px) {
+  .horizon-base {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .horizon-base nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: start;
+    flex-wrap: wrap;
+    font-size: 14px;
+  }
+}
+@media (max-width: 600px) {
+  .horizon-base nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-top: 12px;
+  }
+  .horizon-art {
+    margin-top: 0;
+  }
+}
+
+.fjord-frame {
+  overflow: hidden;
+}
+.erp-signals {
+  opacity: 0;
+}
+@keyframes konto-arrive {
+  from {
+    opacity: 0.35;
+    transform: translateY(12px);
+  }
+}
+@keyframes konto-fjord {
+  from {
+    transform: scale(1.045);
+  }
+}
+@keyframes konto-forecast {
+  from {
+    clip-path: inset(-5% 50% -5% 0);
+  }
+  to {
+    clip-path: inset(-5% -1% -5% 0);
+  }
+}
+@keyframes konto-signal {
+  from {
+    stroke-dashoffset: 12;
+  }
+  to {
+    stroke-dashoffset: -102;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home {
+    --settle: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .cover h1,
+  .cover p,
+  .showcase figure.in-view {
+    animation: konto-arrive 650ms var(--settle) backwards;
+  }
+  .cover p {
+    animation-delay: 90ms;
+  }
+  .fjord-frame img {
+    animation: konto-fjord 1800ms var(--settle);
+  }
+  .gf-plot.in-view svg g path:where(:last-child) {
+    animation: konto-forecast 650ms var(--settle);
+  }
+  .window picture img {
+    animation: konto-arrive 320ms var(--settle);
+  }
+  .erp-flow.in-view .erp-signals {
+    opacity: 1;
+    stroke-dasharray: 10 110;
+    stroke-dashoffset: 12;
+  }
+  .erp-flow.in-view .erp-signals path {
+    animation: konto-signal 1350ms ease-in-out;
+  }
+  .erp-flow.in-view .erp-signals path:last-child {
+    animation-delay: 400ms;
+  }
+  .bank-example .sample {
+    transition:
+      background-color 280ms,
+      color 280ms;
+  }
+  .home :is(.action, .enter, .sources a, .sources button) svg {
+    transition: transform 240ms var(--settle);
+  }
+  @media (hover: hover) {
+    .home :is(.enter, .horizon-invite .action):hover svg {
+      transform: translate(2px, -2px);
+    }
+    .home :is(.cover .action, .sources a):hover svg {
+      transform: translateY(3px);
+    }
+    .home .sources button[aria-pressed="false"]:hover svg {
+      transform: translateX(3px);
+    }
+  }
+}
