@@ -920,11 +920,16 @@ export function efdContribuicoes(
   }
   f.fecha("C");
 
-  // Bloco D: CT-e taken (D100/D101/D105, the freight credit the apuração
-  // already takes in the Real) and issued (D200/D201/D205, revenue).
+  // Bloco D: CT-e taken with credit (D100/D101/D105: the freight credit the
+  // apuração takes in the Real; the Guia keeps D100 to acquisitions with
+  // credit, so the Presumido lists none) and issued (D200/D201/D205).
   // ponytail: cancelled own CT-e stay out (no contribution); one D200 per
   // CT-e instead of daily ranges, which the Guia allows.
-  const tomados = ctes.filter((d) => !d.cancelada && !proprio(d, e.cnpj));
+  const creditaveis = (d: DocSped) =>
+    d.itens.filter((i) => cstPisCofins(d, i, real).base > 0);
+  const tomados = ctes.filter(
+    (d) => !d.cancelada && !proprio(d, e.cnpj) && creditaveis(d).length > 0,
+  );
   const prestados = ctes.filter((d) => !d.cancelada && proprio(d, e.cnpj));
   f.abre("D", tomados.length + prestados.length > 0);
   if (tomados.length + prestados.length) f.add("D010", e.cnpj);

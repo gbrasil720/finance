@@ -721,4 +721,14 @@ describe("NF-e + CT-e + NFS-e", () => {
       "100,00",
     );
   });
+
+  test("cancelled NFS-e keeps no key; Presumido lists no CT-e in D100", () => {
+    const r = contrib(todos);
+    const cancelada = r.find(([x, , , , sit]) => x === "A100" && sit === "02");
+    expect(cancelada?.[8]).toBe("");
+    expect(cancelada).toHaveLength(21);
+    const p = contrib(todos, "presumido");
+    expect(p.filter(([x]) => x === "D100")).toHaveLength(0);
+    expect(p.filter(([x]) => x === "D200")).toHaveLength(1);
+  });
 });
