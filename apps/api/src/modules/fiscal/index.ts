@@ -1,3 +1,4 @@
+import { nomesCampoFiscal } from "@gestor-financeiro/auth/cnpj";
 import {
   apurar,
   type ClasseItem,
@@ -11,6 +12,16 @@ import {
 } from "@gestor-financeiro/auth/fiscal";
 import { ladoDaEmpresa, lerNfe } from "@gestor-financeiro/auth/nfe";
 import {
+  arquivosSped,
+  camposFaltando,
+  type DocSped,
+  efdContribuicoes,
+  efdIcmsIpi,
+  latin1,
+} from "@gestor-financeiro/auth/sped";
+import { db } from "@gestor-financeiro/db";
+import { organization } from "@gestor-financeiro/db/schema/auth";
+import {
   documentoFiscal,
   documentoItem,
   guiaFiscal,
@@ -18,7 +29,18 @@ import {
 import { titulo } from "@gestor-financeiro/db/schema/pagar";
 import type { Tx } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import { can, exige, orgProcedure } from "../../index";
 import { achou, log, referencia } from "../helpers";
@@ -48,6 +70,13 @@ const incluiTotal = sql<boolean>`coalesce(${documentoItem.incluiTotalAjuste}, ${
 
 /** Monthly totals of valid notes up to `mes`, and the tax lines for it. */
 async function apuracaoDe(
+  context: { tx: Tx; empresa: { regime: string } },
+  mes: string,
+) {
+  return (await totaisEApuracao(context, mes)).linhas;
+}
+
+async function totaisEApuracao(
   { tx, empresa }: { tx: Tx; empresa: { regime: string } },
   mes: string,
 ) {
@@ -92,7 +121,51 @@ async function apuracaoDe(
       classe: r.classe as ClasseItem | null,
     })),
   );
-  return apurar(empresa.regime as Parameters<typeof apurar>[0], meses, mes);
+  return {
+    totais: meses.find((m) => m.mes === mes) ?? totaisPorMes([])[0],
+    linhas: apurar(empresa.regime as Parameters<typeof apurar>[0], meses, mes),
+  };
+}
+
+/**
+ * The month's notes for the SPED files, with their items. Cancelled notes stay
+ * only when issued by the company (C100 with COD_SIT 02).
+ */
+async function docsSped(tx: Tx, mes: string, cnpj: string) {
+  const docs = await tx
+    .select()
+    .from(documentoFiscal)
+    .where(
+      and(
+        gte(documentoFiscal.emissao, `${mes}-01`),
+        lte(documentoFiscal.emissao, fimDoMes(mes)),
+        or(
+          isNull(documentoFiscal.canceladaEm),
+          eq(documentoFiscal.emitenteDocumento, cnpj),
+        ),
+      ),
+    )
+    .orderBy(asc(documentoFiscal.emissao), asc(documentoFiscal.numero));
+  const itens = docs.length
+    ? await tx
+        .select()
+        .from(documentoItem)
+        .where(
+          inArray(
+            documentoItem.documentoId,
+            docs.map((d) => d.id),
+          ),
+        )
+        .orderBy(asc(documentoItem.n))
+    : [];
+  return docs.map(
+    (d): DocSped => ({
+      ...d,
+      lado: d.lado as DocSped["lado"],
+      cancelada: d.canceladaEm !== null,
+      itens: itens.filter((i) => i.documentoId === d.id),
+    }),
+  );
 }
 
 /** Guides launched for the month, with their título state. */
@@ -294,6 +367,68 @@ export const fiscalModule = {
             guia: guias.find((g) => g.tributo === l.tributo) ?? null,
           })) ?? null,
       };
+    }),
+
+  /**
+   * The month's SPED file (EFD ICMS/IPI or EFD-Contribuições) to validate in
+   * the PVA and transmit there; this does not sign or send anything.
+   */
+  sped: ler
+    .input(z.object({ mes: mesInput, arquivo: z.enum(arquivosSped) }))
+    .handler(async ({ context, input }) => {
+      const regime = context.empresa.regime;
+      if (regime !== "presumido" && regime !== "real") {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Simples e MEI não entregam estes arquivos (DAS/PGDAS)",
+        });
+      }
+      const [org] = await db
+        .select()
+        .from(organization)
+        .where(eq(organization.id, context.organizationId));
+      const empresa = { ...achou(org), nome: achou(org).name, regime };
+      const faltam = camposFaltando(empresa, input.arquivo);
+      if (faltam.length) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `Complete o cadastro da empresa: ${faltam.map((k) => nomesCampoFiscal[k]).join(", ")}`,
+          data: { faltam },
+        });
+      }
+      const docs = await docsSped(context.tx, input.mes, empresa.cnpj);
+      const { totais, linhas } = await totaisEApuracao(context, input.mes);
+      const linha = (t: Tributo) => {
+        const l = linhas?.find((x) => x.tributo === t);
+        if (!l) throw new ORPCError("INTERNAL_SERVER_ERROR");
+        return l;
+      };
+      const texto =
+        input.arquivo === "icms-ipi"
+          ? efdIcmsIpi(
+              empresa,
+              input.mes,
+              docs,
+              linha("icms"),
+              vencimentoPadrao(input.mes, "icms"),
+            )
+          : efdContribuicoes(
+              empresa,
+              input.mes,
+              docs,
+              achou(totais),
+              linha("pis"),
+              linha("cofins"),
+            );
+      await log(context, "gerar-sped", "sped", input.arquivo, {
+        competencia: input.mes,
+        notas: docs.length,
+      });
+      const nome =
+        input.arquivo === "icms-ipi" ? "EFD-ICMS-IPI" : "EFD-Contribuicoes";
+      return new File(
+        [latin1(texto)],
+        `${nome}-${empresa.cnpj}-${input.mes}.txt`,
+        { type: "text/plain; charset=iso-8859-1" },
+      );
     }),
 
   /** Launches the month's tax as a título a pagar (once per tax and month). */
