@@ -327,6 +327,97 @@ test("ler: 5xx and 408 do not prove a refusal; 4xx does", () => {
   expect(lido?.incerto).toBe(true);
 });
 
+test("a 2xx with nothing in it confirms no payment, reversal or absence", async () => {
+  const incerto = async (p: Promise<unknown> | undefined) => {
+    const e = await Promise.resolve(p).then(
+      () => null,
+      (x) => x,
+    );
+    expect(e).toBeInstanceOf(ErroErp);
+    expect(e.incerto).toBe(true);
+  };
+  const baixa = {
+    codigo: "K0000000000000000001",
+    natureza: "pagar" as const,
+    valor: 100,
+    data: "2026-12-18",
+  };
+  // Omie: only codigo_status "0" confirms; empty body and {} do not.
+  for (const r of [{ texto: "" }, { json: {} }]) {
+    const o = omie(
+      { appKey: "1", appSecret: "s" },
+      falso([[() => true, r]]).http,
+    );
+    await incerto(o.baixar?.({ ...baixa, externoId: "omie:cp:9" }));
+    await incerto(
+      o.estornar?.({ ...baixa, externoId: "omie:cp:9", baixaId: null }),
+    );
+  }
+  // Bling: {} to a payment, to the conta lookup or to a borderô lookup.
+  const credBling = {
+    clientId: "c",
+    clientSecret: "s",
+    accessToken: "t",
+    refreshToken: "r",
+    expiraEm: Date.now() + 3_600_000,
+  };
+  const b = { ...baixa, externoId: "bling:cp:7" };
+  const vazio = bling(
+    credBling,
+    falso([[() => true, { json: {} }]]).http,
+    async () => {},
+    0,
+  );
+  await incerto(vazio.baixar?.(b));
+  await incerto(vazio.procurar?.(b));
+  await incerto(vazio.estornar?.({ ...b, baixaId: "5" }));
+  const semBordero = bling(
+    credBling,
+    falso([
+      [
+        (p) => p.url.endsWith("/contas/pagar/7"),
+        { json: { data: { borderos: [5] } } },
+      ],
+      [() => true, { json: {} }],
+    ]).http,
+    async () => {},
+    0,
+  );
+  await incerto(semBordero.procurar?.(b));
+  // An explicit empty list is still "not there".
+  const nenhum = bling(
+    credBling,
+    falso([[() => true, { json: { data: { id: 7, borderos: [] } } }]]).http,
+    async () => {},
+    0,
+  );
+  expect(await nenhum.procurar?.(b)).toBeNull();
+  // SAP: {} to a payment or to the lookup; an empty list is "not there".
+  const credSap = {
+    url: "https://sap.cliente.com.br/b1s/v1",
+    companyDb: "DB",
+    usuario: "u",
+    senha: "s",
+    contaBaixa: "1.1",
+  };
+  const s = (json: unknown) =>
+    sap(
+      credSap,
+      falso([
+        [(p) => p.url.endsWith("/Login"), { json: { SessionId: "x" } }],
+        [
+          (p) => p.url.includes("/PurchaseInvoices(3)"),
+          { json: { CardCode: "F" } },
+        ],
+        [() => true, { json }],
+      ]).http,
+    );
+  const bs = { ...baixa, externoId: "sap:pinv:3" };
+  await incerto(s({}).baixar?.(bs));
+  await incerto(s({}).procurar?.(bs));
+  expect(await s({ value: [] }).procurar?.(bs)).toBeNull();
+});
+
 describe("Bling", () => {
   const cred = {
     clientId: "cid",

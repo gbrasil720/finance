@@ -266,8 +266,16 @@ type Resultado = {
   descricao_status?: string;
 } | null;
 
+/** Only an explicit codigo_status "0" confirms a payment or a reversal. */
 function conferir(r: Resultado) {
-  if (r?.codigo_status && r.codigo_status !== "0") {
+  if (r?.codigo_status === undefined || r.codigo_status === null) {
+    throw new ErroErp(
+      "O Omie respondeu sem confirmar a operação: não dá para saber se ela foi feita.",
+      undefined,
+      true,
+    );
+  }
+  if (String(r.codigo_status) !== "0") {
     throw new ErroErp(`Omie: ${r.descricao_status ?? r.codigo_status}`);
   }
 }

@@ -174,6 +174,22 @@ export const chave = (...partes: unknown[]) =>
     .join("-");
 
 /**
+ * A 2xx with nothing in it (empty body, `{}`, a shape that is not the
+ * documented one) proves nothing: the payment or reversal it answers may
+ * or may not be in the ERP, so it is taken as no answer at all.
+ */
+export function vazio(corpo: unknown, nome: string): never | undefined {
+  if (!corpo || typeof corpo !== "object" || !Object.keys(corpo).length) {
+    throw new ErroErp(
+      `O ${nome} respondeu sem conteúdo: não dá para saber se a operação foi feita.`,
+      undefined,
+      true,
+    );
+  }
+  return undefined;
+}
+
+/**
  * Parses an ERP answer, turning HTTP failures into messages a finance
  * analyst can act on. `erro` pulls the ERP's own message from the body.
  */

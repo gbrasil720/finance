@@ -27,6 +27,7 @@ import {
   ler,
   paginar,
   type TituloErp,
+  vazio,
 } from "./tipos";
 
 export type CredBling = {
@@ -204,12 +205,24 @@ export function bling(
    * thrown: null means Bling answered that the payment is not there.
    */
   async function procurar(b: Baixa) {
-    const r = await get<{ data?: { borderos?: number[] } }>(caminhoConta(b));
-    for (const id of (r?.data?.borderos ?? []).map(String).toReversed()) {
+    for (const id of (await borderos(b)).toReversed()) {
       const x = await get<{ data?: { historico?: string } }>(`/borderos/${id}`);
-      if (x?.data?.historico?.includes(`(${b.codigo})`)) return id;
+      if (!x?.data || typeof x.data !== "object") vazio(null, "Bling");
+      if (x.data?.historico?.includes(`(${b.codigo})`)) return id;
     }
     return null;
+  }
+
+  /**
+   * The conta's borderôs. An answer without the conta (`{}`, empty) is no
+   * answer: never read as "no payments there".
+   */
+  async function borderos(b: Baixa) {
+    const r = await get<{ data?: { borderos?: unknown } }>(caminhoConta(b));
+    if (!r?.data || typeof r.data !== "object") vazio(null, "Bling");
+    const lista = r.data?.borderos ?? [];
+    if (!Array.isArray(lista)) vazio(null, "Bling");
+    return (lista as unknown[]).map(String);
   }
 
   const tituloDe =
@@ -310,6 +323,7 @@ export function bling(
         // Same body for pagar and receber: valorRecebido is the gross amount.
         valorRecebido: b.valor / 100,
       });
+      vazio(r, "Bling");
       const bordero = r?.data?.bordero?.id ?? r?.bordero?.id;
       return { baixaId: bordero ? String(bordero) : null };
     },
@@ -326,10 +340,7 @@ export function bling(
         );
       }
       // Already undone by hand in Bling: the conta no longer lists it.
-      const conta = await get<{ data?: { borderos?: number[] } }>(
-        caminhoConta(b),
-      );
-      if (!conta?.data?.borderos?.map(String).includes(id)) return;
+      if (!(await borderos(b)).includes(id)) return;
       try {
         await get(`/borderos/${id}`, "DELETE");
       } catch (e) {

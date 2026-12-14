@@ -20,6 +20,7 @@ import {
   MAX_PAGINAS,
   semBarra,
   type TituloErp,
+  vazio,
 } from "./tipos";
 
 export type CredSap = {
@@ -134,6 +135,8 @@ export function sap(c: CredSap, http: Http): Adaptador {
     const r = await pedido<{ value?: { DocEntry: number }[] }>(
       `${pagamentos(b.natureza === "pagar")}?$select=DocEntry&$filter=${encodeURIComponent(`Remarks eq '${remark(b)}' and Cancelled eq 'tNO'`)}`,
     );
+    // `{}` or no list: not an answer that the payment is absent.
+    if (!Array.isArray(r?.value)) vazio(null, "SAP Business One");
     const achado = r?.value?.[0]?.DocEntry;
     return achado ? String(achado) : null;
   }
@@ -248,6 +251,7 @@ export function sap(c: CredSap, http: Http): Adaptador {
               ],
             },
           );
+          vazio(r, "SAP Business One");
           return { baixaId: r?.DocEntry ? String(r.DocEntry) : null };
         }
       : undefined,
