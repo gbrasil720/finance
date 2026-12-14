@@ -1,7 +1,6 @@
 import { createContext } from "@gestor-financeiro/api/context";
 import {
   concluirBling,
-  mensagem,
   sincronizarErps,
 } from "@gestor-financeiro/api/modules/integracao/erp/sincronizar";
 import { ErroErp } from "@gestor-financeiro/api/modules/integracao/erp/tipos";
@@ -74,16 +73,21 @@ app.get("/api/erp/bling/callback", async (c) => {
   const code = c.req.query("code");
   const estado = c.req.query("state");
   try {
-    if (!code || !estado) throw new ErroErp("Autorização recusada no Bling");
-    const sessao = await auth.api.getSession({ headers: c.req.raw.headers });
-    if (!sessao) {
-      throw new ErroErp("Entre no Konto e clique em Autorizar de novo");
+    if (!code || !estado) {
+      throw new ErroErp("Autorização recusada no Bling", "recusada");
     }
+    const sessao = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!sessao) throw new ErroErp("Sem sessão", "sessao");
     await concluirBling(estado, code, sessao.user.id);
     volta.searchParams.set("bling", "ok");
   } catch (e) {
+    // A fixed reason, never free text: this URL can be forged and opened by
+    // anyone. The real cause, when known, is in the card's último erro.
     volta.searchParams.set("bling", "erro");
-    volta.searchParams.set("mensagem", mensagem(e));
+    volta.searchParams.set(
+      "motivo",
+      (e instanceof ErroErp && e.codigo) || "falha",
+    );
   }
   return c.redirect(volta.toString());
 });

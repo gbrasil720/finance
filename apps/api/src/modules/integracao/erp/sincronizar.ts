@@ -87,12 +87,25 @@ export async function concluirBling(
     )
     .returning();
   if (row?.erp !== "bling") {
-    throw new ErroErp("Autorização expirada. Clique em Autorizar de novo.");
+    throw new ErroErp(
+      "Autorização expirada. Clique em Autorizar de novo.",
+      "expirada",
+    );
   }
-  const c = await blingToken(decifrarCred(row) as unknown as CredBling, http, {
-    grant_type: "authorization_code",
-    code,
-  });
+  let c: CredBling;
+  try {
+    c = await blingToken(decifrarCred(row) as unknown as CredBling, http, {
+      grant_type: "authorization_code",
+      code,
+    });
+  } catch (e) {
+    // The card shows why; the redirect only says it failed.
+    await db
+      .update(erpConexao)
+      .set({ ultimoErro: mensagem(e) })
+      .where(eq(erpConexao.id, row.id));
+    throw e;
+  }
   await withTenant(row.organizationId, async (tx) => {
     await tx
       .update(erpConexao)

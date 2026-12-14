@@ -48,8 +48,18 @@ export type Adaptador = {
   baixar?: (b: Baixa) => Promise<void>;
 };
 
-/** A message the company can act on (shown as "último erro"). */
-export class ErroErp extends Error {}
+/**
+ * A message the company can act on (shown as "último erro"). `codigo` is a
+ * fixed reason for places that cannot carry free text (the OAuth redirect).
+ */
+export class ErroErp extends Error {
+  constructor(
+    message: string,
+    readonly codigo?: string,
+  ) {
+    super(message);
+  }
+}
 
 // Lists stop here: a sync never pages forever through a huge account.
 export const MAX_PAGINAS = 50;
