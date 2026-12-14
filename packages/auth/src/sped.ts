@@ -1084,6 +1084,11 @@ export function efdContribuicoes(
   f.abre("M", true);
   // Same bases as apurar(): sales net of returns, plus credit reversals.
   const bruta = totais.saida.receita;
+  // VL_REC_BRT is gross: the A170 VL_ITEM before the unconditional discounts
+  // the base already left out (Lei 9.718/98 art. 3 §2 I).
+  const descontos = servicos
+    .filter((d) => d.lado === "saida")
+    .reduce((t, d) => t + (d.servico?.desconto ?? 0), 0);
   const creditavel = totais.entrada.base - totais.saida.devolucao;
   const estorno = real ? Math.max(0, -creditavel) : 0;
   const baseCredito = real ? Math.max(0, creditavel) : 0;
@@ -1187,7 +1192,7 @@ export function efdContribuicoes(
       f.add(
         reg.ajDet,
         real ? "01" : "51",
-        vl(bruta),
+        vl(bruta + descontos),
         vl(bruta + estorno),
         vl(0),
         vl(reducao),

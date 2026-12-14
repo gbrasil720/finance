@@ -623,7 +623,13 @@ describe("NF-e + CT-e + NFS-e", () => {
         .reduce((s, [, b]) => s + num(b), 0);
     // 1.000 sale + 200 own freight + 900 service (net of discount).
     expect(bases("01")).toBe(210000);
-    expect(num(regs.find(([r]) => r === "M210")?.[2])).toBe(210000);
+    // VL_REC_BRT is gross (A170 VL_ITEM 1.000 before its 100 discount);
+    // VL_BC_CONT is the net base.
+    for (const reg of ["M210", "M610"]) {
+      const m210 = regs.find(([r]) => r === reg);
+      expect(num(m210?.[2]), reg).toBe(220000);
+      expect(num(m210?.[3]), reg).toBe(210000);
+    }
     // Credit: 400 purchase + 500 freight taken.
     expect(bases("50")).toBe(90000);
     expect(num(regs.find(([r]) => r === "M105")?.[3])).toBe(90000);
