@@ -26,7 +26,7 @@ export const xmlNfse = (
 ${o.subst ? `<subst><chSubstda>${o.subst}</chSubstda><cMotivo>01</cMotivo></subst>` : ""}<prest><CNPJ>${o.prest ?? "11222333000181"}</CNPJ><regTrib><opSimpNac>1</opSimpNac></regTrib></prest>
 <toma><CNPJ>${o.toma ?? "99888777000166"}</CNPJ><xNome>Cliente SA</xNome></toma>
 <serv><locPrest><cLocPrestacao>3550308</cLocPrestacao></locPrest><cServ><cTribNac>170101</cTribNac><xDescServ>Assessoria</xDescServ></cServ></serv>
-<valores><vServPrest><vServ>${o.vServ ?? "1000.00"}</vServ></vServPrest>
+<valores><vServPrest><vServ>${o.vServ ?? "1000.00"}</vServ></vServPrest><vDescCondIncond><vDescIncond>100.00</vDescIncond><vDescCond>20.00</vDescCond></vDescCondIncond>
 <trib><tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>${o.tpRet ?? "1"}</tpRetISSQN><pAliq>5.00</pAliq></tribMun>
 <tribFed><piscofins><CST>01</CST><vPis>6.50</vPis><vCofins>30.00</vCofins><tpRetPisCofins>1</tpRetPisCofins></piscofins><vRetCP>0.00</vRetCP><vRetIRRF>15.00</vRetIRRF><vRetCSLL>10.00</vRetCSLL></tribFed></trib></valores>
 </infDPS></DPS></infNFSe></NFSe>`;
@@ -50,6 +50,7 @@ describe("lerNfse", () => {
       municipio: "3550308",
       municipioNome: "São Paulo",
       valor: 100000,
+      desconto: 10000, // only the unconditional one
       base: 100000,
       aliquota: 500,
       iss: 5000,

@@ -16,6 +16,7 @@ export type Nfse = {
   municipio: string; // cLocIncid, IBGE code of the incidence (LC 116 art. 3)
   municipioNome: string;
   valor: number; // vServ, centavos
+  desconto: number; // vDescIncond: unconditional discount, out of revenue
   base: number; // vBC
   aliquota: number; // pAliqAplic in hundredths of a percent (5.00% = 500)
   iss: number; // vISSQN
@@ -134,6 +135,7 @@ export function lerNfse(xml: string): LeituraNfse | null {
         tag(fora, "xLocIncid") || tag(fora, "xLocPrestacao")
       ).slice(0, 100),
       valor: valor(bloco(vDps, "vServPrest"), "vServ"),
+      desconto: valor(bloco(vDps, "vDescCondIncond"), "vDescIncond"),
       base: valor(vNfse, "vBC"),
       aliquota: aliquotaDe(tag(vNfse, "pAliqAplic") || tag(mun, "pAliq")),
       iss,
