@@ -102,7 +102,7 @@ const reinfInput = z.object({
   // Receipt of each event already transmitted, by file name.
   recibos: z
     .record(
-      z.string().regex(/^R-\d{4}(-\d{11,14})?\.xml$/),
+      z.string().regex(/^R-\d{4}(-[0-9A-Z]{11,14})?\.xml$/),
       z.string().regex(RECIBO_REINF, "Recibo inválido"),
     )
     .default({}),

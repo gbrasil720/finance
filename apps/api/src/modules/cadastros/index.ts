@@ -68,12 +68,13 @@ const pessoaModule = {
       if (input.papel) where.push(eq(pessoa[input.papel], true));
       if (input.busca?.trim()) {
         const termo = `%${input.busca.trim().replace(/[%_\\]/g, "\\$&")}%`;
-        const digitos = normalizeCnpj(input.busca);
+        // A CNPJ may hold letters now: any term with a digit can be one.
+        const doc = normalizeCnpj(input.busca);
         where.push(
           or(
             ilike(pessoa.nome, termo),
             ilike(pessoa.email, termo),
-            digitos ? ilike(pessoa.documento, `%${digitos}%`) : undefined,
+            /\d/.test(doc) ? ilike(pessoa.documento, `%${doc}%`) : undefined,
           ) as SQL,
         );
       }
