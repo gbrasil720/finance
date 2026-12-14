@@ -85,13 +85,17 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     erp: string,
     a: Adaptador,
     log: Parameters<typeof baixas.devolverBaixas>[3] = async () => {},
+    cursorBaixas: string | null = null,
   ) =>
     baixas.devolverBaixas(
-      { organizationId: org, erp, cursorBaixas: null },
+      { organizationId: org, erp, cursorBaixas },
       a,
       async () => {},
       log,
     );
+  /** A cursor past every change so far: only pending markers are seen. */
+  const agora = () =>
+    `${new Date(Date.now() + 1000).toISOString()}_00000000-0000-0000-0000-000000000000`;
   /** An ERP that records what it got and answers from `responde`. */
   const falso = (extra: Partial<Adaptador> = {}) => {
     const recebidas: Baixa[] = [];
@@ -210,5 +214,35 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     expect((await marcas(id))[0]).toMatchObject({ status: "enviada" });
     await rodar("l1", erp.a);
     expect(erp.recebidas).toHaveLength(1);
+  });
+
+  test("an unresolved old payment blocks the new one", async () => {
+    // Unknown whether it landed, and the ERP cannot be asked.
+    const id = await titulo("u1");
+    const cego = falso({ procurar: undefined });
+    cego.responder(gateway);
+    await rodar("u1", cego.a);
+    await pagarEm(id, null);
+    await pagarEm(id, "2026-12-11");
+    cego.responder(() => {});
+    for (const _ of [1, 2]) {
+      const r = await rodar("u1", cego.a);
+      expect(r.avisos.join()).toMatch(/confira no ERP/);
+    }
+    expect(cego.recebidas).toHaveLength(1);
+    expect((await marcas(id)).map((m) => m.status)).toEqual(["incerta"]);
+
+    // Sent, but this ERP has no reversal API: undone there by hand first.
+    const id2 = await titulo("u2");
+    const manual = falso({ estornar: undefined });
+    await rodar("u2", manual.a);
+    await pagarEm(id2, null);
+    await pagarEm(id2, "2026-12-11");
+    for (const _ of [1, 2]) {
+      const r = await rodar("u2", manual.a);
+      expect(r.avisos.join()).toMatch(/estorne no ERP/);
+    }
+    expect(manual.recebidas).toHaveLength(1);
+    expect((await marcas(id2)).map((m) => m.status)).toEqual(["enviada"]);
   });
 });

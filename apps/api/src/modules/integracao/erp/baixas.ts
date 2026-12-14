@@ -111,11 +111,12 @@ async function conciliar(
       // Sent without an answer: find out whether it got there.
       if (c.a.procurar) baixaId = await c.a.procurar(b);
       else if (!c.a.idempotente) {
+        // It may be in the ERP: no new payment until someone checks.
         await atualizar(c.org, m.id, { status: "incerta" });
         c.avisos.push(
           `confira no ERP a baixa de ${t.descricao} de ${m.pagoEm}`,
         );
-        continue;
+        return 0;
       }
       if (c.a.procurar && !baixaId) {
         await atualizar(c.org, m.id, {
@@ -126,10 +127,13 @@ async function conciliar(
       }
     }
     if (!c.a.estornar) {
-      await atualizar(c.org, m.id, { status: "estorno_manual" });
+      // Kept (with erro, so every sync reports it) and blocking: the old
+      // payment is still in the ERP.
+      const erro = "Estorne esta baixa no ERP";
+      await atualizar(c.org, m.id, { erro });
       c.avisos.push(`estorne no ERP a baixa de ${t.descricao} de ${m.pagoEm}`);
-      await c.log(`erp:${c.erp}:estorno`, false, ext, "Estorno manual no ERP");
-      continue;
+      await c.log(`erp:${c.erp}:estorno`, false, ext, erro);
+      return 0;
     }
     try {
       await c.a.estornar({ ...b, baixaId });
@@ -295,6 +299,8 @@ export async function devolverBaixas(
               inArray(erpBaixa.status, ["enviando", "falhou"]),
               lt(erpBaixa.tentativas, MAX_TENTATIVAS),
             ),
+            // Unknown whether it reached the ERP: reported every sync.
+            eq(erpBaixa.status, "incerta"),
             // A reversal the ERP refused: tried again (and reported) on
             // every sync until it goes through or is undone by hand.
             and(eq(erpBaixa.status, "enviada"), isNotNull(erpBaixa.erro)),
