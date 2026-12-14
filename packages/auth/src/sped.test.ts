@@ -691,4 +691,34 @@ describe("NF-e + CT-e + NFS-e", () => {
     expect(contrib([tomado(40)]).find(([x]) => x === "D100")?.[6]).toBe("001");
     expect(contrib([cte(42, {})]).find(([x]) => x === "D200")?.[3]).toBe("001");
   });
+
+  test("VL_NT is the service out of the base; D190 gives the reduction", () => {
+    const reduzido = tomado(43, {
+      itens: [
+        item({
+          cfop: "5353",
+          cst: "20",
+          valor: 50000,
+          baseIcms: 40000,
+          aliqIcms: 1200,
+          icms: 4800,
+        }),
+      ],
+    });
+    const r = icmsDe([reduzido]);
+    expect(r.find(([x]) => x === "D100")?.[20]).toBe("100,00");
+    expect(r.find(([x]) => x === "D190")?.slice(1, 9)).toEqual([
+      "020",
+      "1353",
+      "12,00",
+      "500,00",
+      "400,00",
+      "48,00",
+      "100,00",
+      "",
+    ]);
+    expect(contrib([reduzido]).find(([x]) => x === "D100")?.[20]).toBe(
+      "100,00",
+    );
+  });
 });

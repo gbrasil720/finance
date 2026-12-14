@@ -103,6 +103,8 @@ export type DocSped = {
 const ehCte = (d: DocSped) => d.modelo === "57";
 /** SER of a CT-e: 3 positions, "000" without series, as in its key. */
 const serieCte = (d: DocSped) => d.serie.padStart(3, "0");
+/** VL_NT: what of the service is not ICMS base. */
+const naoTributado = (d: DocSped, base: number) => Math.max(0, d.total - base);
 const ehNfse = (d: DocSped) => d.modelo === "nfse";
 
 export const arquivosSped = ["icms-ipi", "contribuicoes"] as const;
@@ -591,8 +593,7 @@ function registrosD100Icms(f: Arquivo, e: EmpresaSped, d: DocSped) {
     vl(d.total),
     vl(soma("base")),
     vl(soma("icms")),
-    // ponytail: VL_NT is the whole service only when nothing is taxed.
-    vl(soma("base") ? 0 : d.total),
+    vl(naoTributado(d, soma("base"))),
     "",
     "",
     // CT-e imported before 0036 have no route: import the XML again.
@@ -608,7 +609,8 @@ function registrosD100Icms(f: Arquivo, e: EmpresaSped, d: DocSped) {
       vl(g.opr),
       vl(g.base),
       vl(g.icms),
-      vl(0),
+      // VL_RED_BC: the reduced part of the base (CST x20 and x70).
+      vl(/^\d(20|70)$/.test(g.cst) ? g.opr - g.base : 0),
       "",
     );
   }
@@ -952,7 +954,7 @@ export function efdContribuicoes(
       vl(d.total),
       vl(soma("base")),
       vl(soma("icms")),
-      vl(soma("base") ? 0 : d.total),
+      vl(naoTributado(d, soma("base"))),
       "",
       "",
     );
