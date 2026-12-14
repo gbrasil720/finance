@@ -14,6 +14,9 @@ export type ConfigSimples = {
   fatorR: boolean; // activity of §5-J/§5-M: anexo III or V by Fator R
   folha12: number | null; // payroll of the 12 months before (art. 18 §24)
   rbt12Ajuste: number; // revenue outside the notes in those 12 months
+  // Month (YYYY-MM) that folha12 and rbt12Ajuste refer to: they count only
+  // for it and the month after, then must be informed again.
+  referencia: string | null;
   atividadeMei: AtividadeMei;
 };
 
@@ -23,6 +26,7 @@ export const configPadrao: ConfigSimples = {
   fatorR: false,
   folha12: null,
   rbt12Ajuste: 0,
+  referencia: null,
   atividadeMei: "comercio",
 };
 
@@ -92,8 +96,127 @@ export function aliquota(anexo: Anexo, rbt12: number) {
   };
 }
 
-/** Revenue of the month by kind: goods and services (CFOP x933). */
-export type ReceitaMes = { mes: string; mercadoria: number; servico: number };
+// Repartição dos tributos por faixa (LC 123, Anexos I a V, LC 155/2016), in %.
+// Faixa 6 has no ICMS/ISS: above the sublimit they are paid outside the DAS.
+type Tributo =
+  | "irpj"
+  | "csll"
+  | "cofins"
+  | "pis"
+  | "cpp"
+  | "ipi"
+  | "icms"
+  | "iss";
+const reparticao = (
+  ordem: Tributo[],
+  faixas: number[][],
+): Partial<Record<Tributo, number>>[] =>
+  faixas.map((f) => Object.fromEntries(ordem.map((t, i) => [t, f[i] ?? 0])));
+const FEDERAIS: Tributo[] = ["irpj", "csll", "cofins", "pis", "cpp"];
+const REPARTICAO: Record<Anexo, Partial<Record<Tributo, number>>[]> = {
+  1: reparticao(
+    [...FEDERAIS, "icms"],
+    [
+      [5.5, 3.5, 12.74, 2.76, 41.5, 34],
+      [5.5, 3.5, 12.74, 2.76, 41.5, 34],
+      [5.5, 3.5, 12.74, 2.76, 42, 33.5],
+      [5.5, 3.5, 12.74, 2.76, 42, 33.5],
+      [5.5, 3.5, 12.74, 2.76, 42, 33.5],
+      [13.5, 10, 28.27, 6.13, 42.1, 0],
+    ],
+  ),
+  2: reparticao(
+    [...FEDERAIS, "ipi", "icms"],
+    [
+      [5.5, 3.5, 11.51, 2.49, 37.5, 7.5, 32],
+      [5.5, 3.5, 11.51, 2.49, 37.5, 7.5, 32],
+      [5.5, 3.5, 11.51, 2.49, 37.5, 7.5, 32],
+      [5.5, 3.5, 11.51, 2.49, 37.5, 7.5, 32],
+      [5.5, 3.5, 11.51, 2.49, 37.5, 7.5, 32],
+      [8.5, 7.5, 20.96, 4.54, 23.5, 35, 0],
+    ],
+  ),
+  3: reparticao(
+    [...FEDERAIS, "iss"],
+    [
+      [4, 3.5, 12.82, 2.78, 43.4, 33.5],
+      [4, 3.5, 14.05, 3.05, 43.4, 32],
+      [4, 3.5, 13.64, 2.96, 43.4, 32.5],
+      [4, 3.5, 13.64, 2.96, 43.4, 32.5],
+      [4, 3.5, 12.82, 2.78, 43.4, 33.5],
+      [35, 15, 16.03, 3.47, 30.5, 0],
+    ],
+  ),
+  4: reparticao(
+    ["irpj", "csll", "cofins", "pis", "iss"],
+    [
+      [18.8, 15.2, 17.67, 3.83, 44.5],
+      [19.8, 15.2, 20.55, 4.45, 40],
+      [20.8, 15.2, 19.73, 4.27, 40],
+      [17.8, 19.2, 18.9, 4.1, 40],
+      [18.8, 19.2, 18.08, 3.92, 40],
+      [53.5, 21.5, 20.55, 4.45, 0],
+    ],
+  ),
+  5: reparticao(
+    [...FEDERAIS, "iss"],
+    [
+      [25, 15, 14.1, 3.05, 28.85, 14],
+      [23, 15, 14.1, 3.05, 27.85, 17],
+      [24, 15, 14.92, 3.23, 23.85, 19],
+      [21, 15, 15.74, 3.41, 23.85, 21],
+      [23, 12.5, 14.1, 3.05, 23.85, 23.5],
+      [35, 15.5, 16.44, 3.56, 29.5, 0],
+    ],
+  ),
+};
+
+/** Share (0..1) of the given taxes in the DAS of an anexo's band. */
+export function parteDe(anexo: Anexo, faixa: number, tributos: Tributo[]) {
+  const r = REPARTICAO[anexo][faixa - 1];
+  return r ? tributos.reduce((s, t) => s + (r[t] ?? 0), 0) / 100 : 0;
+}
+
+/**
+ * Kinds of revenue that the DAS treats apart, and the taxes that leave the
+ * DAS for each (art. 18 §4º-A): ICMS for goods resold as substituído
+ * (CFOP x405), and PIS, COFINS, ICMS, IPI and ISS for exports (CFOP 7xxx).
+ * ponytail: the substituto (x401-x403) still pays its own ICMS in the DAS,
+ * so only x405 leaves the ICMS out.
+ */
+export const tiposReceita = {
+  mercadoria: { rotulo: "Mercadorias", servico: false, fora: [] },
+  mercadoriaSt: {
+    rotulo: "Mercadorias com ICMS-ST",
+    servico: false,
+    fora: ["icms"],
+  },
+  exportacao: {
+    rotulo: "Exportação de mercadorias",
+    servico: false,
+    fora: ["pis", "cofins", "icms", "ipi"],
+  },
+  servico: { rotulo: "Serviços", servico: true, fora: [] },
+  servicoExportacao: {
+    rotulo: "Exportação de serviços",
+    servico: true,
+    fora: ["pis", "cofins", "iss"],
+  },
+} as const satisfies Record<
+  string,
+  { rotulo: string; servico: boolean; fora: Tributo[] }
+>;
+export type TipoReceita = keyof typeof tiposReceita;
+
+/** Revenue of the month by kind (see tiposReceita), in centavos. */
+export type ReceitaMes = { mes: string } & Partial<Record<TipoReceita, number>>;
+
+function tipoDe(cfop: string): TipoReceita {
+  const servico = cfop.slice(1) === "933";
+  if (cfop.startsWith("7")) return servico ? "servicoExportacao" : "exportacao";
+  if (servico) return "servico";
+  return cfop.slice(1) === "405" ? "mercadoriaSt" : "mercadoria";
+}
 
 /**
  * Net revenue per month from item sums of the valid notes: sales (CFOP
@@ -109,27 +232,31 @@ export function receitasPorMes(
 ) {
   const meses = new Map<string, ReceitaMes>();
   for (const l of linhas) {
-    const m = meses.get(l.mes) ?? { mes: l.mes, mercadoria: 0, servico: 0 };
+    const m = meses.get(l.mes) ?? { mes: l.mes };
     const classe = classeCfop(l.cfop, l.lado);
     if (l.lado === "saida" && classe === "receita") {
-      if (l.cfop.slice(1) === "933") m.servico += l.valor;
-      else m.mercadoria += l.valor;
+      const t = tipoDe(l.cfop);
+      m[t] = (m[t] ?? 0) + l.valor;
     }
-    if (l.lado === "entrada" && classe === "devolucao") m.mercadoria -= l.valor;
+    if (l.lado === "entrada" && classe === "devolucao") {
+      m.mercadoria = (m.mercadoria ?? 0) - l.valor;
+    }
     meses.set(l.mes, m);
   }
   return [...meses.values()];
 }
 
+const tipos = Object.keys(tiposReceita) as TipoReceita[];
 const total = (r?: ReceitaMes) =>
-  r ? Math.max(0, r.mercadoria) + Math.max(0, r.servico) : 0;
+  r ? tipos.reduce((s, t) => s + Math.max(0, r[t] ?? 0), 0) : 0;
 
-const mesesAntes = (mes: string, n: number) => {
+const somaMeses = (mes: string, n: number) => {
   const [a = 0, m = 0] = mes.split("-").map(Number);
-  return Array.from({ length: n }, (_, i) =>
-    new Date(Date.UTC(a, m - 2 - i, 1)).toISOString().slice(0, 7),
-  );
+  return new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 7);
 };
+const mesesAntes = (mes: string, n: number) =>
+  Array.from({ length: n }, (_, i) => somaMeses(mes, -1 - i));
+const mmaaaa = (mes: string) => `${mes.slice(5)}/${mes.slice(0, 4)}`;
 
 /** DAS of the month for a Simples Nacional company. */
 export function apurarSimples(
@@ -137,50 +264,88 @@ export function apurarSimples(
   receitas: ReceitaMes[],
   mes: string,
 ) {
-  const por = new Map(receitas.map((r) => [r.mes, r]));
-  const atual = por.get(mes) ?? { mes, mercadoria: 0, servico: 0 };
-  const receitaMes = total(atual);
-  const rbt12Notas = mesesAntes(mes, 12).reduce(
-    (s, m) => s + total(por.get(m)),
-    0,
-  );
   const avisos: string[] = [];
-  let rbt12 = rbt12Notas + config.rbt12Ajuste;
-  // art. 18 §2º: no first month of activity, the month's revenue × 12.
-  // ponytail: months 2 to 12 are not proportionalized; use rbt12Ajuste.
-  if (rbt12 === 0) {
-    rbt12 = receitaMes * 12;
-    if (receitaMes > 0) {
-      avisos.push(
-        "Sem receita nos 12 meses anteriores: RBT12 = receita do mês × 12 (início de atividade).",
-      );
-    }
+  const por = new Map(receitas.map((r) => [r.mes, r]));
+  const atual = por.get(mes) ?? { mes };
+  const receitaMes = total(atual);
+  const janela = mesesAntes(mes, 12);
+  const rbt12Notas = janela.reduce((s, m) => s + total(por.get(m)), 0);
+
+  // Folha and adjustment are informed for one month: they count only for it
+  // and the month after, so an old value never leaks into later months.
+  const ref = config.referencia;
+  const vale = ref !== null && (mes === ref || mes === somaMeses(ref, 1));
+  const informados = config.folha12 !== null || config.rbt12Ajuste > 0;
+  if (informados && !vale) {
+    avisos.push(
+      `Folha e ajuste da RBT12 foram informados para ${ref ? mmaaaa(ref) : "outra competência"} e não valem em ${mmaaaa(mes)}: atualize a configuração do DAS.`,
+    );
   }
-  const fatorR =
-    config.folha12 !== null && rbt12 > 0 ? config.folha12 / rbt12 : null;
+  const folha12 = vale ? config.folha12 : null;
+  const rbt12Ajuste = vale ? config.rbt12Ajuste : 0;
+
+  let rbt12 = rbt12Notas + rbt12Ajuste;
+  // art. 18 §2º: with less than 12 months of activity, the RBT12 is the
+  // average of the months before × 12 (the month's revenue × 12 in the first).
+  const inicio = receitas
+    .filter((r) => total(r) > 0 && r.mes <= mes)
+    .map((r) => r.mes)
+    .sort()[0];
+  if (rbt12Ajuste === 0 && inicio && inicio > (janela.at(-1) as string)) {
+    const meses = janela.filter((m) => m >= inicio).length;
+    rbt12 = meses ? Math.round((rbt12Notas / meses) * 12) : receitaMes * 12;
+    avisos.push(
+      meses
+        ? `Menos de 12 meses de atividade: RBT12 proporcional (média de ${meses} ${meses === 1 ? "mês" : "meses"} × 12).`
+        : "Primeiro mês de atividade: RBT12 = receita do mês × 12.",
+    );
+  }
+
+  const fatorR = folha12 !== null && rbt12 > 0 ? folha12 / rbt12 : null;
   const resolve = (anexo: Anexo): Anexo => {
     if (!config.fatorR || (anexo !== 3 && anexo !== 5)) return anexo;
     // Without the payroll, the conservative choice is the anexo V.
     return fatorR !== null && fatorR >= FATOR_R ? 3 : 5;
   };
-  if (config.fatorR && config.folha12 === null) {
+  if (config.fatorR && folha12 === null) {
     avisos.push(
       "Informe a folha dos 12 meses: sem ela o Fator R usa o anexo V.",
     );
   }
-  const grupos = new Map<Anexo, number>();
-  const soma = (anexo: Anexo, v: number) =>
-    v > 0 && grupos.set(anexo, (grupos.get(anexo) ?? 0) + v);
-  soma(resolve(config.anexo), Math.max(0, atual.mercadoria));
-  soma(
-    resolve(config.anexoServico ?? config.anexo),
-    Math.max(0, atual.servico),
-  );
-  const parcelas = [...grupos].map(([anexo, receita]) => {
+  // art. 19 e 20: above the sublimit, ICMS and ISS leave the DAS. Faixa 6 of
+  // the repartição already has no ICMS/ISS share, so this is a safety net.
+  const sublimite = rbt12 > SUBLIMITE;
+  // ponytail: the 5% cap of the ISS share (faixa 5, anexos III a V) is not
+  // applied; the share goes as in the table.
+  const parcelas = tipos.flatMap((tipo) => {
+    const receita = Math.max(0, atual[tipo] ?? 0);
+    if (!receita) return [];
+    const t = tiposReceita[tipo];
+    const anexo = resolve(
+      t.servico ? (config.anexoServico ?? config.anexo) : config.anexo,
+    );
     const a = aliquota(anexo, rbt12);
-    return { anexo, receita, ...a, valor: Math.round(receita * a.efetiva) };
+    const fora: Tributo[] = [...t.fora];
+    if (sublimite) fora.push("icms", "iss");
+    const excluida = parteDe(anexo, a.faixa, [...new Set(fora)]);
+    const efetiva = a.efetiva * (1 - excluida);
+    return [
+      {
+        tipo,
+        rotulo: t.rotulo,
+        anexo,
+        receita,
+        faixa: a.faixa,
+        nominal: a.nominal,
+        deducao: a.deducao,
+        efetivaCheia: a.efetiva,
+        excluida, // share of the band's DAS that is paid outside it
+        efetiva,
+        valor: Math.round(receita * efetiva),
+      },
+    ];
   });
-  if (grupos.has(4)) {
+  if (parcelas.some((p) => p.anexo === 4)) {
     avisos.push(
       "Anexo IV: a contribuição previdenciária patronal (CPP) é paga fora do DAS.",
     );
@@ -189,16 +354,16 @@ export function apurarSimples(
     avisos.push(
       "RBT12 acima de R$ 4,8 milhões: a empresa deve sair do Simples Nacional.",
     );
-  } else if (rbt12 > SUBLIMITE) {
+  } else if (sublimite) {
     avisos.push(
-      "RBT12 acima do sublimite de R$ 3,6 milhões: ICMS e ISS são recolhidos fora do DAS.",
+      "RBT12 acima do sublimite de R$ 3,6 milhões: ICMS e ISS ficam fora do DAS e são recolhidos à parte.",
     );
   }
   return {
     tipo: "simples" as const,
     receitaMes,
     rbt12Notas,
-    rbt12Ajuste: config.rbt12Ajuste,
+    rbt12Ajuste,
     rbt12,
     fatorR,
     parcelas,
