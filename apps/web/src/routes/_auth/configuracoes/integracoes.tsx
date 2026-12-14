@@ -4,25 +4,47 @@ import { Card } from "@gestor-financeiro/ui/components/card";
 import { Skeleton } from "@gestor-financeiro/ui/components/skeleton";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { z } from "zod";
 import { Feature } from "@/features/assinatura/status";
 import { Retry } from "@/features/company/common";
+import { Erps } from "@/features/integracao/erps";
 import { Guide } from "@/features/integracao/guide";
 import { Keys } from "@/features/integracao/keys";
 import { Webhooks } from "@/features/integracao/webhooks";
 import { client } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_auth/configuracoes/integracoes")({
+  validateSearch: z.object({
+    erp: z.string().optional().catch(undefined),
+    bling: z.enum(["ok", "erro"]).optional().catch(undefined),
+    mensagem: z.string().optional().catch(undefined),
+  }),
   component: Integrations,
 });
 
 function Integrations() {
   const { active, role } = Route.useRouteContext();
+  const { erp, bling, mensagem } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const [openBling] = useState(erp === "bling" && !!bling);
+  useEffect(() => {
+    if (erp !== "bling" || !bling) return;
+    if (bling === "ok")
+      toast.success("Bling autorizado.", { id: "bling-callback" });
+    else
+      toast.error(mensagem || "Não foi possível autorizar o Bling.", {
+        id: "bling-callback",
+      });
+    void navigate({ replace: true, search: {} });
+  }, [erp, bling, mensagem, navigate]);
   if (!active || !hasPermission(role, { organization: ["update"] }))
     return <p>Apenas administradores gerenciam integrações.</p>;
   return (
     <>
       <h1>Integrações</h1>
+      <Erps key={active.id} company={active.id} openBling={openBling} />
       <Feature resource="api">
         <Keys key={active.id} company={active.id} />
         <Webhooks key={`webhooks-${active.id}`} company={active.id} />
