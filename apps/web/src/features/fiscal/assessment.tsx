@@ -12,11 +12,16 @@ import { Footer, Modal } from "../company/modal";
 import { Choice } from "../pagar/choice";
 import { useRefresh } from "../pagar/shared";
 import { Money } from "../tesouraria/shared";
+import { DasPanel } from "./das";
 import type { Period } from "./page";
 
 type Line = NonNullable<
   Awaited<ReturnType<typeof client.fiscal.apuracao>>["linhas"]
 >[number];
+
+type GuideLine = Pick<Line, "nome" | "vencimento" | "aRecolher" | "guia"> & {
+  tributo: Line["tributo"] | "das";
+};
 
 function Launch({
   line,
@@ -24,7 +29,7 @@ function Launch({
   mes,
   close,
 }: {
-  line: Line;
+  line: GuideLine;
   company: string;
   mes: string;
   close: () => void;
@@ -99,24 +104,72 @@ function Launch({
     </Modal>
   );
 }
-export function Assessment({ company, mes, write }: Period) {
-  const [selected, select] = useState<Line>();
+function Guide({ line, company, mes, write }: Period & { line: GuideLine }) {
+  const [open, show] = useState(false);
+  const guide = line.guia;
+  return (
+    <>
+      {" "}
+      {guide && !guide.canceladoEm ? (
+        <Link
+          to="/contas-a-pagar"
+          className="inline-flex flex-col items-end gap-1 hover:underline"
+        >
+          <span className="rounded-full bg-stone-100 px-2 py-1">
+            {guide.pagoEm ? "Paga" : "Lançada"}
+          </span>
+          <span>
+            <Money value={guide.valor} /> ·{" "}
+            {guide.vencimento.split("-").reverse().join("/")}
+          </span>
+        </Link>
+      ) : line.aRecolher <= 0 ? (
+        "Nada a recolher"
+      ) : write ? (
+        <Button variant="outline" onClick={() => show(true)}>
+          Lançar guia
+        </Button>
+      ) : (
+        "Pendente"
+      )}
+      {open && write && (
+        <Launch
+          line={line}
+          company={company}
+          mes={mes}
+          close={() => show(false)}
+        />
+      )}
+    </>
+  );
+}
+export function Assessment({ company, mes, write, admin }: Period) {
   const { data, isError } = useQuery({
     queryKey: ["fiscal", company, "apuracao", mes],
     queryFn: () => client.fiscal.apuracao({ mes }),
   });
   if (isError) return <Retry />;
   if (!data) return <p>Carregando apuração…</p>;
-  if (!data.linhas)
+  if (!data.linhas) {
+    const das = data.das;
+    if (!das) return <Retry />;
     return (
-      <Card className="panel empty">
-        <h2>Recolhimento pelo DAS</h2>
-        <p>
-          Para empresas do Simples Nacional e MEI, os tributos são pagos pelo
-          DAS. A apuração desse regime é feita fora deste módulo.
-        </p>
-      </Card>
+      <DasPanel das={das} company={company} mes={mes} admin={admin}>
+        <Guide
+          company={company}
+          mes={mes}
+          write={write}
+          line={{
+            tributo: "das",
+            nome: "DAS",
+            aRecolher: das.valor,
+            vencimento: das.vencimento,
+            guia: das.guia,
+          }}
+        />
+      </DasPanel>
     );
+  }
   return (
     <Card className="panel">
       <h2>Apuração mensal</h2>
@@ -139,7 +192,6 @@ export function Assessment({ company, mes, write }: Period) {
           </thead>
           <tbody>
             {data.linhas.map((line) => {
-              const guide = line.guia;
               return (
                 <tr key={line.tributo}>
                   <th scope="row">{line.nome}</th>
@@ -161,28 +213,12 @@ export function Assessment({ company, mes, write }: Period) {
                     <Money value={line.saldoCredor} />
                   </td>
                   <td>
-                    {guide && !guide.canceladoEm ? (
-                      <Link
-                        to="/contas-a-pagar"
-                        className="inline-flex flex-col items-end gap-1 hover:underline"
-                      >
-                        <span className="rounded-full bg-stone-100 px-2 py-1">
-                          {guide.pagoEm ? "Paga" : "Lançada"}
-                        </span>
-                        <span>
-                          <Money value={guide.valor} /> ·{" "}
-                          {guide.vencimento.split("-").reverse().join("/")}
-                        </span>
-                      </Link>
-                    ) : line.aRecolher <= 0 ? (
-                      "Nada a recolher"
-                    ) : write ? (
-                      <Button variant="outline" onClick={() => select(line)}>
-                        Lançar guia
-                      </Button>
-                    ) : (
-                      "Pendente"
-                    )}
+                    <Guide
+                      line={line}
+                      company={company}
+                      mes={mes}
+                      write={write}
+                    />{" "}
                   </td>
                 </tr>
               );
@@ -253,14 +289,6 @@ export function Assessment({ company, mes, write }: Period) {
             ))}
           </div>
         </section>
-      )}
-      {selected && write && (
-        <Launch
-          line={selected}
-          company={company}
-          mes={mes}
-          close={() => select(undefined)}
-        />
       )}
     </Card>
   );

@@ -544,4 +544,198 @@ describe.skipIf(!url)("fiscal", () => {
     expect(rc.find(([r]) => r === "M600")?.[12]).toBe(brl(aRecolher("cofins")));
     expect(aRecolher("pis")).toBe(65); // 0,65% of 10.000,00
   });
+
+  test("Simples and MEI: the DAS of the month, launched once", async () => {
+    const SIMPLES = "11444777000161";
+    const dono = await mod.signUp(`d${run}@teste.dev`);
+    const org = await mod.auth.api.createOrganization({
+      headers: dono,
+      body: {
+        name: `d${run}`,
+        slug: `d${run}`,
+        cnpj: SIMPLES,
+        regimeTributario: "simples",
+      },
+    });
+    const { organization } = await import("@gestor-financeiro/db/schema/auth");
+    const f = mod.appRouter.fiscal;
+    const c = async <O = unknown>(
+      fn: Parameters<typeof mod.call>[0],
+      input: unknown,
+    ) =>
+      mod.call(fn, input as never, {
+        context: await mod.ctx(dono),
+      }) as Promise<O>;
+
+    // 500.000 of revenue in the 12 months, outside the notes; 50.000 now.
+    await c(f.salvarConfig, {
+      anexo: 1,
+      anexoServico: null,
+      fatorR: false,
+      folha12: null,
+      rbt12Ajuste: 50_000_000,
+      referencia: "2026-11",
+      atividadeMei: "comercio",
+    });
+    // Fator R only makes sense for the anexos III and V.
+    await expect(
+      c(f.salvarConfig, {
+        anexo: 1,
+        anexoServico: null,
+        fatorR: true,
+        folha12: null,
+        rbt12Ajuste: 0,
+        referencia: null,
+        atividadeMei: "comercio",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // The setup is a company setting: a financeiro member cannot change it.
+    const fin = await mod.signUp(`f${run}@teste.dev`);
+    const { member } = await import("@gestor-financeiro/db/schema/auth");
+    const [u] = await mod.db
+      .select({ id: mod.user.id })
+      .from(mod.user)
+      .where(mod.eq(mod.user.email, `f${run}@teste.dev`));
+    await mod.db.insert(member).values({
+      id: `m${run}`,
+      organizationId: org?.id as string,
+      userId: u?.id as string,
+      role: "financeiro",
+      createdAt: new Date(),
+    });
+    await mod.auth.api.setActiveOrganization({
+      headers: fin,
+      body: { organizationId: org?.id as string },
+    });
+    // The financeiro member reads it (active company set), but cannot save.
+    await mod.call(f.config, {}, { context: await mod.ctx(fin) });
+    await expect(
+      mod.call(
+        f.salvarConfig,
+        {
+          anexo: 2,
+          anexoServico: null,
+          fatorR: false,
+          folha12: null,
+          rbt12Ajuste: 0,
+          referencia: null,
+          atividadeMei: "comercio",
+        },
+        { context: await mod.ctx(fin) },
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await c(f.config, {})).toMatchObject({
+      anexo: 1,
+      referencia: "2026-11",
+    });
+    await c(f.importar, {
+      arquivos: [
+        {
+          nome: "v.xml",
+          xml: nfe(7, {
+            emit: SIMPLES,
+            dest: "99888777000166",
+            icms: "0",
+            vProd: "50000.00",
+          }).xml,
+        },
+      ],
+    });
+    type Ap = {
+      linhas: unknown;
+      das: { tipo: string; valor: number; guia: unknown } & Record<
+        string,
+        unknown
+      >;
+    };
+    const ap = await c<Ap>(f.apuracao, { mes: "2026-11" });
+    expect(ap.linhas).toBeNull();
+    // RBT12 500.000, anexo I faixa 3: 6,728% of 50.000 = 3.364,00
+    expect(ap.das).toMatchObject({
+      tipo: "simples",
+      rbt12: 50_000_000,
+      receitaMes: 5_000_000,
+      valor: 336_400,
+      vencimento: "2026-12-20",
+      guia: null,
+    });
+
+    const guia = await c<{
+      id: string;
+      valor: number;
+      descricao: string;
+      vencimento: string;
+    }>(f.lancarGuia, { mes: "2026-11", tributo: "das" });
+    expect(guia).toMatchObject({
+      valor: 336_400,
+      descricao: "DAS 11/2026",
+      vencimento: "2026-12-20",
+    });
+    await expect(
+      c(f.lancarGuia, { mes: "2026-11", tributo: "das" }),
+    ).rejects.toThrow(/já lançada/);
+    await expect(
+      c(f.lancarGuia, { mes: "2026-11", tributo: "icms" }),
+    ).rejects.toThrow(/não apurado/);
+    expect((await c<Ap>(f.apuracao, { mes: "2026-11" })).das.guia).toBeTruthy();
+
+    // A CT-e issued is freight revenue: anexo III without ISS plus the ICMS
+    // of the anexo I (art. 18 §5º-E). IBS/CBS stay informative-only (none).
+    await c(f.importar, {
+      arquivos: [
+        {
+          nome: "frete.xml",
+          xml: cte(8, SIMPLES, "99888777000166", "0", "2026-11-15").xml,
+        },
+      ],
+    });
+    const comFrete = await c<Ap & { reforma: unknown }>(f.apuracao, {
+      mes: "2026-11",
+    });
+    expect(comFrete.reforma).toBeNull();
+    // 1.000 × (9,972% × 67,5% + 6,728% × 33,5%) = 89,85
+    expect(comFrete.das.parcelas).toEqual([
+      expect.objectContaining({ tipo: "mercadoria", valor: 336_400 }),
+      expect.objectContaining({ tipo: "transporte", anexo: 3, valor: 8_985 }),
+    ]);
+    // The accountant's class wins over the CFOP, once the guide is cancelled.
+    const [doc] = await c<{ id: string; modelo: string }[]>(f.listar, {
+      mes: "2026-11",
+    }).then((d) => d.filter((x) => x.modelo === "57"));
+    const [item] = await c<{ id: string }[]>(f.itens, { id: doc?.id });
+    const sair = () =>
+      c(f.reclassificar, { id: item?.id, classe: "outro", incluiTotal: null });
+    await expect(sair()).rejects.toThrow(/Cancele antes/);
+    await c(mod.appRouter.pagar.cancelar, { id: guia.id });
+    await sair();
+    expect((await c<Ap>(f.apuracao, { mes: "2026-11" })).das.parcelas).toEqual([
+      expect.objectContaining({ tipo: "mercadoria" }),
+    ]);
+
+    // The adjustment was informed for 11/2026: two months later it is ignored.
+    const jan = await c<Ap>(f.apuracao, { mes: "2027-01" });
+    expect(jan.das).toMatchObject({ rbt12Ajuste: 0 });
+    expect(String(jan.das.avisos)).toMatch(/não valem em 01\/2027/);
+
+    // MEI: fixed value by activity, and the year's revenue past the limit.
+    await mod.db
+      .update(organization)
+      .set({ regimeTributario: "mei" })
+      .where(mod.eq(organization.id, org?.id as string));
+    const mei = await c<Ap>(f.apuracao, { mes: "2026-11" });
+    expect(mei.das).toMatchObject({
+      tipo: "mei",
+      valor: 8_205,
+      receitaAno: 5_000_000,
+      avisos: [],
+    });
+    // No minimum wage for the year: the guide is blocked, not guessed.
+    await expect(
+      c(f.lancarGuia, { mes: "2027-01", tributo: "das" }),
+    ).rejects.toThrow(/2027 não cadastrado/);
+    // The presumido company has no DAS.
+    await expect(
+      call(f.lancarGuia, { mes: "2026-11", tributo: "das" }),
+    ).rejects.toThrow(/não apurado/);
+  });
 });

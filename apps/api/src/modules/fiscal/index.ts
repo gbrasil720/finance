@@ -13,6 +13,18 @@ import {
 } from "@gestor-financeiro/auth/fiscal";
 import { ladoDaEmpresa, lerNfe, type Nfe } from "@gestor-financeiro/auth/nfe";
 import {
+  type Anexo,
+  type AtividadeMei,
+  anexos,
+  apurarMei,
+  apurarSimples,
+  atividadesMei,
+  type ConfigSimples,
+  configPadrao,
+  receitasPorMes,
+  vencimentoDas,
+} from "@gestor-financeiro/auth/simples";
+import {
   arquivosSped,
   camposFaltando,
   type DocSped,
@@ -23,6 +35,7 @@ import {
 import { db } from "@gestor-financeiro/db";
 import { organization } from "@gestor-financeiro/db/schema/auth";
 import {
+  configSimples,
   documentoFiscal,
   documentoItem,
   guiaFiscal,
@@ -63,6 +76,8 @@ const travarGuias = (tx: Tx) =>
 const mesInput = z
   .string()
   .regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/, "Mês inválido");
+// Up to R$ 100 bi, in centavos.
+const centavosInput = z.number().int().min(0).max(10_000_000_000_000);
 const fimDoMes = (mes: string) => {
   const [a = 0, m = 0] = mes.split("-").map(Number);
   return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
@@ -70,14 +85,25 @@ const fimDoMes = (mes: string) => {
 
 const incluiTotal = sql<boolean>`coalesce(${documentoItem.incluiTotalAjuste}, ${documentoItem.incluiTotal})`;
 
-/** Tax lines of `mes` from valid notes (NF-e and CT-e). null = Simples/MEI. */
-async function apuracaoDe(
-  context: { tx: Tx; empresa: { regime: string } },
-  mes: string,
-) {
-  return (await totaisEApuracao(context, mes)).linhas;
+/** The company's DAS setup, or the defaults before it is saved. */
+async function configDe(tx: Tx): Promise<ConfigSimples> {
+  const [c] = await tx.select().from(configSimples);
+  if (!c) return configPadrao;
+  return {
+    anexo: c.anexo as Anexo,
+    anexoServico: c.anexoServico as Anexo | null,
+    fatorR: c.fatorR,
+    folha12: c.folha12,
+    rbt12Ajuste: c.rbt12Ajuste,
+    referencia: c.referencia,
+    atividadeMei: c.atividadeMei as AtividadeMei,
+  };
 }
 
+/**
+ * Monthly totals of valid notes (NF-e and CT-e) up to `mes`: the tax lines
+ * (Presumido/Real, else null) and the DAS (Simples/MEI, else null).
+ */
 async function totaisEApuracao(
   { tx, empresa }: { tx: Tx; empresa: { regime: string } },
   mes: string,
@@ -125,18 +151,45 @@ async function totaisEApuracao(
       classe: r.classe as ClasseItem | null,
     })),
   );
-  const linhas = apurar(
-    empresa.regime as Parameters<typeof apurar>[0],
-    meses,
-    mes,
-  );
+  const regime = empresa.regime as Parameters<typeof apurar>[0];
+  const linhas = apurar(regime, meses, mes);
   return {
     totais: meses.find((m) => m.mes === mes) ?? totaisPorMes([])[0],
     linhas,
     // ponytail: Simples/MEI stay out of the 2026 test year (LC 214/2025);
     // add their lines when they can opt into IBS/CBS outside the DAS (2027).
     reforma: linhas && apurarReforma(meses, mes),
+    das: await dasDe(tx, regime, rows, mes),
   };
+}
+
+/** The DAS of the month for Simples and MEI; null for the other regimes. */
+async function dasDe(
+  tx: Tx,
+  regime: Parameters<typeof apurar>[0],
+  rows: {
+    mes: string;
+    lado: string;
+    cfop: string;
+    classe: string | null; // the accountant's override wins over the CFOP
+    valor: number;
+  }[],
+  mes: string,
+) {
+  if (regime !== "simples" && regime !== "mei") return null;
+  const config = await configDe(tx);
+  const receitas = receitasPorMes(
+    rows.map((r) => ({
+      ...r,
+      lado: r.lado as "entrada" | "saida",
+      classe: r.classe as ClasseItem | null,
+    })),
+  );
+  const das =
+    regime === "mei"
+      ? apurarMei(config.atividadeMei, receitas, mes)
+      : apurarSimples(config, receitas, mes);
+  return { ...das, vencimento: vencimentoDas(mes) };
 }
 
 /**
@@ -370,14 +423,24 @@ export const fiscalModule = {
       };
     }),
 
-  /** Taxes of the month and the guides already launched. null = Simples/MEI. */
+  /**
+   * Taxes of the month and the guides already launched: lines for Presumido
+   * and Real, the DAS for Simples and MEI (the other one is null).
+   */
   apuracao: ler
     .input(z.object({ mes: mesInput }))
     .handler(async ({ context, input }) => {
-      const { linhas, reforma } = await totaisEApuracao(context, input.mes);
+      const { linhas, reforma, das } = await totaisEApuracao(
+        context,
+        input.mes,
+      );
       const guias = await guiasDe(context.tx, input.mes);
       return {
         regime: context.empresa.regime,
+        das: das && {
+          ...das,
+          guia: guias.find((g) => g.tributo === "das") ?? null,
+        },
         linhas:
           linhas?.map((l) => ({
             ...l,
@@ -457,7 +520,7 @@ export const fiscalModule = {
     .input(
       z.object({
         mes: mesInput,
-        tributo: z.enum(tributos),
+        tributo: z.enum([...tributos, "das"]),
         vencimento: z.iso.date("Data inválida").optional(),
         contaId: z.uuid().optional(),
       }),
@@ -465,13 +528,27 @@ export const fiscalModule = {
     .handler(async ({ context, input }) => {
       // One launch at a time per company, so two clicks make one título.
       await travarGuias(context.tx);
-      const linha = (await apuracaoDe(context, input.mes))?.find(
-        (l) => l.tributo === input.tributo,
-      );
+      const { linhas, das } = await totaisEApuracao(context, input.mes);
+      const linha =
+        input.tributo === "das"
+          ? das && {
+              aRecolher: das.valor,
+              vencimento: das.vencimento,
+              bloqueio: das.bloqueio,
+            }
+          : linhas
+              ?.filter((l) => l.tributo === input.tributo)
+              .map((l) => ({
+                ...l,
+                vencimento: vencimentoPadrao(input.mes, l.tributo),
+              }))[0];
       if (!linha) {
         throw new ORPCError("BAD_REQUEST", {
-          message: "Regime sem apuração própria (DAS)",
+          message: "Tributo não apurado no regime da empresa",
         });
+      }
+      if ("bloqueio" in linha && linha.bloqueio) {
+        throw new ORPCError("BAD_REQUEST", { message: linha.bloqueio });
       }
       if (linha.aRecolher <= 0) {
         throw new ORPCError("BAD_REQUEST", { message: "Nada a recolher" });
@@ -484,7 +561,10 @@ export const fiscalModule = {
           message: "Guia já lançada em contas a pagar",
         });
       }
-      const nome = nomesTributo[input.tributo as Tributo];
+      const nome =
+        input.tributo === "das"
+          ? "DAS"
+          : nomesTributo[input.tributo as Tributo];
       const [a, m] = input.mes.split("-");
       const limite = await limiteAprovacao(context);
       const [t] = await referencia(
@@ -495,8 +575,7 @@ export const fiscalModule = {
             natureza: "pagar",
             descricao: `${nome} ${m}/${a}`,
             valor: linha.aRecolher,
-            vencimento:
-              input.vencimento ?? vencimentoPadrao(input.mes, input.tributo),
+            vencimento: input.vencimento ?? linha.vencimento,
             competencia: `${input.mes}-01`,
             contaId: input.contaId,
             documento: `Guia ${nome}`,
@@ -529,6 +608,47 @@ export const fiscalModule = {
         valor: criado.valor,
       });
       return criado;
+    }),
+
+  /** The company's DAS setup (anexo, Fator R, payroll, RBT12 adjustment). */
+  config: ler.handler(({ context }) => configDe(context.tx)),
+
+  // Company tax setup: admins only, like the other company settings.
+  salvarConfig: can({ organization: ["update"] })
+    .use(exige("fiscal"))
+    .input(
+      z
+        .object({
+          anexo: z.union(anexos.map((a) => z.literal(a))),
+          anexoServico: z.union(anexos.map((a) => z.literal(a))).nullable(),
+          fatorR: z.boolean(),
+          folha12: centavosInput.nullable(),
+          rbt12Ajuste: centavosInput,
+          // Month the payroll and the adjustment refer to.
+          referencia: mesInput.nullable(),
+          atividadeMei: z.enum(atividadesMei),
+        })
+        .refine(
+          (c) =>
+            !c.fatorR ||
+            [c.anexo, c.anexoServico].some((a) => a === 3 || a === 5),
+          {
+            message: "O Fator R só se aplica aos anexos III e V",
+            path: ["fatorR"],
+          },
+        ),
+    )
+    .handler(async ({ context, input }) => {
+      const valores = { ...input, updatedAt: new Date() };
+      await context.tx
+        .insert(configSimples)
+        .values({ ...valores, organizationId: context.organizationId })
+        .onConflictDoUpdate({
+          target: configSimples.organizationId,
+          set: valores,
+        });
+      await log(context, "configurar-das", "config_simples", "", input);
+      return input;
     }),
 };
 
