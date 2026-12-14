@@ -1,7 +1,11 @@
 // ERP adapters against fixtures shaped like each vendor's documented
 // answers. No network: `http` is a fake that records what was sent.
 import { describe, expect, test } from "vitest";
-import { bling, blingAutorizacao } from "./modules/integracao/erp/bling";
+import {
+  bling,
+  blingAutorizacao,
+  blingToken,
+} from "./modules/integracao/erp/bling";
 import { omie } from "./modules/integracao/erp/omie";
 import { sap } from "./modules/integracao/erp/sap";
 import {
@@ -343,6 +347,24 @@ describe("Bling", () => {
       client_id: "cid",
       state: "abc",
     });
+  });
+
+  test("a token answer without tokens is refused", async () => {
+    const troca = (json: unknown) =>
+      blingToken(cred, falso([[() => true, { json }]]).http, {
+        grant_type: "authorization_code",
+        code: "c",
+      });
+    for (const json of [
+      {},
+      { access_token: "a" },
+      { access_token: "a", refresh_token: "" },
+      { access_token: "a", refresh_token: "r", expires_in: "6h" },
+    ])
+      await expect(troca(json)).rejects.toThrow(/não devolveu os tokens/);
+    await expect(
+      troca({ access_token: "a", refresh_token: "r", expires_in: 60 }),
+    ).resolves.toMatchObject({ accessToken: "a", refreshToken: "r" });
   });
 
   test("refreshes on 401, persists the new tokens, pages and maps", async () => {

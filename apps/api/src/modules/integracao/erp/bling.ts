@@ -89,15 +89,29 @@ export async function blingToken(
     );
   }
   const t = ler<{
-    access_token: string;
-    refresh_token: string;
-    expires_in?: number;
-  }>(r, "Bling", erroBling);
+    access_token?: unknown;
+    refresh_token?: unknown;
+    expires_in?: unknown;
+  } | null>(r, "Bling", erroBling);
+  // A 200 without usable tokens would show "conectado" and then fail every
+  // sync: refused here like any other failed exchange.
+  const texto = (v: unknown): v is string => typeof v === "string" && !!v;
+  if (
+    !texto(t?.access_token) ||
+    !texto(t.refresh_token) ||
+    (t.expires_in !== undefined &&
+      !(typeof t.expires_in === "number" && t.expires_in > 0))
+  ) {
+    throw new ErroErp(
+      "O Bling não devolveu os tokens da autorização. Autorize de novo.",
+    );
+  }
   return {
     ...c,
     accessToken: t.access_token,
     refreshToken: t.refresh_token,
-    expiraEm: Date.now() + (t.expires_in ?? 21_600) * 1000,
+    expiraEm:
+      Date.now() + ((t.expires_in as number | undefined) ?? 21_600) * 1000,
   };
 }
 
