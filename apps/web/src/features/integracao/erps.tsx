@@ -319,6 +319,7 @@ function ErpCard({
                         run(async () => {
                           await api.ligarBaixas({
                             erp: erp as "totvs" | "sap",
+                            versao: c.versao,
                           });
                           setLigar(false);
                           toast.success(

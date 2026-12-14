@@ -1290,6 +1290,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
             erp: string;
             recebeBaixas: boolean;
             baixasAguardando: boolean;
+            versao: number;
           }[];
         }>(erp().listar, {})
       ).conexoes.find((c) => c.erp === e);
@@ -1303,9 +1304,12 @@ describe.skipIf(!url)("conectores de ERP", () => {
       baixasAguardando: false,
     });
     // Not before the admin has seen a first import.
-    await expect(call(erp().ligarBaixas, { erp: "sap" })).rejects.toThrow(
-      /primeira sincronização/,
-    );
+    await expect(
+      call(erp().ligarBaixas, {
+        erp: "sap",
+        versao: (await card())?.versao,
+      }),
+    ).rejects.toThrow(/primeira sincronização/);
     const linha = async () =>
       (
         await mod.db
@@ -1337,10 +1341,20 @@ describe.skipIf(!url)("conectores de ERP", () => {
       ).filter((a) => a.action === "ligar_baixas");
     // Only admins turn it on.
     await expect(
-      call(erp().ligarBaixas, { erp: "sap" }, leitor),
+      call(
+        erp().ligarBaixas,
+        {
+          erp: "sap",
+          versao: (await card())?.versao,
+        },
+        leitor,
+      ),
     ).rejects.toThrow();
     expect(await auditoria()).toHaveLength(0);
-    await call(erp().ligarBaixas, { erp: "sap" });
+    await call(erp().ligarBaixas, {
+      erp: "sap",
+      versao: (await card())?.versao,
+    });
     const [registro] = await auditoria();
     expect(registro).toMatchObject({
       organizationId: orgA,
@@ -1357,10 +1371,25 @@ describe.skipIf(!url)("conectores de ERP", () => {
       { status: "enviada", externoId: "77" },
     ]);
     // Turning it on again changes nothing and logs nothing.
-    await call(erp().ligarBaixas, { erp: "sap" });
+    await call(erp().ligarBaixas, {
+      erp: "sap",
+      versao: (await card())?.versao,
+    });
     expect(await auditoria()).toHaveLength(1);
-    // A reconnection (maybe another server) starts import-only again.
+    // A reconnection (maybe another server) starts import-only again, and
+    // what was imported before does not count for the new credentials.
+    const vista = (await card())?.versao as number;
     await call(erp().conectar, credSap);
+    expect(await card()).toMatchObject({ baixasAguardando: true });
+    expect((await linha()).ultimaSincronizacao).toBeNull();
+    await expect(
+      call(erp().ligarBaixas, { erp: "sap", versao: (await card())?.versao }),
+    ).rejects.toThrow(/primeira sincronização/);
+    await sync.sincronizarConexao(await linha());
+    // The admin's screen still showed the old connection: refused.
+    await expect(
+      call(erp().ligarBaixas, { erp: "sap", versao: vista }),
+    ).rejects.toThrow(/A conexão mudou/);
     expect(await card()).toMatchObject({ baixasAguardando: true });
 
     await call(erp().desconectar, { erp: "sap" });
