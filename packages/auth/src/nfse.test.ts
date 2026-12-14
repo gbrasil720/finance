@@ -43,6 +43,7 @@ describe("lerNfse", () => {
       numero: "77",
       serie: "900",
       competencia: "2026-11-05",
+      emissao: "2026-11-10",
       prestador: {
         documento: "11222333000181",
         nome: "Padaria & Cia",

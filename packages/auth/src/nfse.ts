@@ -9,6 +9,7 @@ export type Nfse = {
   numero: string; // nNFSe
   serie: string; // DPS serie
   competencia: string; // dCompet, YYYY-MM-DD: the ISS month (LC 116 art. 12)
+  emissao: string; // DPS dhEmi, YYYY-MM-DD: SPED A100 DT_DOC
   // cadastro: the party's address, for SPED 0150 (no IE on an NFS-e).
   prestador: { documento: string; nome: string; cadastro: Cadastro };
   tomador: { documento: string; nome: string; cadastro: Cadastro };
@@ -107,6 +108,8 @@ export function lerNfse(xml: string): LeituraNfse | null {
     tag(dps, "dCompet") || tag(dps, "dhEmi").slice(0, 10),
   )?.[0];
   if (!competencia) throw new Error("Data de competência inválida");
+  const emissao =
+    /^\d{4}-\d{2}-\d{2}/.exec(tag(dps, "dhEmi"))?.[0] ?? competencia;
 
   const prest = bloco(dps, "prest");
   if (!documento(prest)) throw new Error("NFS-e sem prestador");
@@ -143,6 +146,7 @@ export function lerNfse(xml: string): LeituraNfse | null {
       numero: tag(fora, "nNFSe"),
       serie: tag(dps, "serie"),
       competencia,
+      emissao,
       prestador: {
         documento: documento(prest),
         // The NFS-e emit is the prestador; the DPS often leaves the name out.
