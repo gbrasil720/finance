@@ -73,7 +73,7 @@ export function omie(c: CredOmie, http: Http): Adaptador {
     }
     if (/app_key|app_secret|chave de acesso/i.test(falha)) {
       throw new ErroErp(
-        "O Omie recusou a App Key ou o App Secret. Copie os dois de novo em Configurações > Desenvolvedor.",
+        "O Omie recusou a App Key ou o App Secret. Copie os dois de novo no Portal do Desenvolvedor Omie.",
       );
     }
     return ler<T>(
