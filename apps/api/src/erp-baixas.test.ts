@@ -157,4 +157,45 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     await rodar("g2", cego.a);
     expect(cego.recebidas).toHaveLength(1);
   });
+
+  test("a refused cancel of an unanswered send keeps it and blocks the new one", async () => {
+    const id = await titulo("c1");
+    let estorno: () => void = () => {};
+    const erp = falso({
+      procurar: undefined,
+      idempotente: true,
+      async estornar(b) {
+        erp.estornadas.push(b);
+        estorno();
+      },
+    });
+    erp.responder(() => {
+      throw new Error("socket hang up");
+    });
+    await rodar("c1", erp.a);
+    expect((await marcas(id))[0]).toMatchObject({ status: "enviando" });
+
+    // Reversed and paid on another day; the ERP throttles the cancel.
+    await pagarEm(id, null);
+    await pagarEm(id, "2026-12-11");
+    erp.responder(() => {});
+    estorno = () => {
+      throw new tipos.ErroErp("Limite de requisições do ERP atingido.");
+    };
+    await rodar("c1", erp.a);
+    expect((await marcas(id)).map((m) => [m.pagoEm, m.status])).toEqual([
+      ["2026-12-10", "enviando"],
+    ]);
+    expect(erp.recebidas).toHaveLength(1);
+
+    // The ERP says the code is not there: undone, the new one goes.
+    estorno = () => {
+      throw new tipos.ErroErp("Baixa não encontrada.");
+    };
+    await rodar("c1", erp.a);
+    expect((await marcas(id)).map((m) => [m.pagoEm, m.status])).toEqual([
+      ["2026-12-10", "estornada"],
+      ["2026-12-11", "enviada"],
+    ]);
+  });
 });

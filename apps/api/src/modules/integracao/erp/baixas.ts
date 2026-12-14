@@ -19,6 +19,12 @@ const repetido = (e: unknown) =>
   e instanceof ErroErp &&
   /j[aá] (foi )?(cadastrad|utilizad|existe)|duplic|repetid/i.test(e.message);
 
+// A cancel answered "no such payment". ponytail: by wording, undocumented.
+const naoExiste = (e: unknown) =>
+  e instanceof ErroErp &&
+  !e.incerto &&
+  /n[aã]o (foi |foram )?encontrad|n[aã]o exist/i.test(e.message);
+
 type Ctx = {
   org: string;
   erp: string;
@@ -131,8 +137,9 @@ async function conciliar(
       await c.log(`erp:${c.erp}:estorno`, true, ext);
     } catch (e) {
       const erro = e instanceof Error ? e.message : String(e);
-      // Omie's cancel of a code it never got: nothing was there.
-      if (m.status !== "enviada" && c.a.idempotente && e instanceof ErroErp) {
+      // The ERP says that code is not there: a send that never landed.
+      // Anything else (limit, credentials, outage) proves nothing: kept.
+      if (m.status !== "enviada" && naoExiste(e)) {
         await atualizar(c.org, m.id, { status: "estornada", erro });
         continue;
       }
