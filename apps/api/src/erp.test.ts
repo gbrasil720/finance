@@ -612,9 +612,31 @@ describe.skipIf(!url)("conectores de ERP", () => {
       sync.concluirBling(estado, "c0de", await usuarioAdmin()),
     ).rejects.toThrow(/expirada/);
     expect((await listar())?.status).toBe("conectada");
+    // While the ERP answers, the test holds the lease (committed: the
+    // scheduler sees it) and no tenant transaction stays open.
+    const http = sync.transporte.http;
+    const durante: { presas: number; lease: unknown }[] = [];
+    sync.transporte.http = async (u, init) => {
+      const presas = await mod.db.execute(
+        sql`select 1 from pg_stat_activity where datname = current_database() and state = 'idle in transaction' and query ilike '%from "erp_conexao" where "erp_conexao"."erp"%'`,
+      );
+      const [l] = await mod.db
+        .select({ emExecucao: schema.erpConexao.emExecucao })
+        .from(schema.erpConexao)
+        .where(
+          and(
+            mod.eq(schema.erpConexao.organizationId, orgA),
+            mod.eq(schema.erpConexao.erp, "bling"),
+          ),
+        );
+      durante.push({ presas: presas.rows.length, lease: l?.emExecucao });
+      return http(u, init);
+    };
     expect(await call(erp().testar, { erp: "bling" })).toMatchObject({
       ok: true,
     });
+    sync.transporte.http = http;
+    expect(durante).toEqual([{ presas: 0, lease: expect.any(Date) }]);
     // While a sync holds the connection the test waits its turn: both would
     // spend the same refresh token. It never touches the sync's lease.
     const linha = (

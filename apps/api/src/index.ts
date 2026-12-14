@@ -48,10 +48,11 @@ const requireAuth = o.middleware(async ({ context, next }) => {
 export const protectedProcedure = publicProcedure.use(requireAuth);
 
 /**
- * Requires an active company the user belongs to, and runs the handler inside
- * withTenant(): use context.tx for every tenant-table query so RLS applies.
+ * Requires an active company the user belongs to. No tenant transaction:
+ * for a handler that waits on an outside service, which must not hold a
+ * pool client meanwhile. Open short ones with withTenant(organizationId).
  */
-export const orgProcedure = protectedProcedure.use(
+export const orgSemTransacao = protectedProcedure.use(
   async ({ context, next }) => {
     const organizationId = context.session.session.activeOrganizationId;
     if (!organizationId) {
@@ -67,39 +68,61 @@ export const orgProcedure = protectedProcedure.use(
       throw new ORPCError("FORBIDDEN");
     }
     const { plano, empresa } = await empresaEPlano(organizationId);
-    return withTenant(
-      organizationId,
-      async (tx) =>
-        await next({
-          context: { tx, organizationId, member: membership, plano, empresa },
-        }),
-    );
+    return next({
+      context: { organizationId, member: membership, plano, empresa },
+    });
   },
 );
+
+/**
+ * Requires an active company the user belongs to, and runs the handler inside
+ * withTenant(): use context.tx for every tenant-table query so RLS applies.
+ */
+export const orgProcedure = orgSemTransacao.use(({ context, next }) =>
+  withTenant(
+    context.organizationId,
+    async (tx) => await next({ context: { tx } }),
+  ),
+);
+
+/**
+ * The permissions check of can(), for a procedure built on another base
+ * (orgSemTransacao).
+ */
+export const permitir = (
+  permissions: Permissions,
+  { mesmoBloqueada = false } = {},
+) =>
+  os
+    .$context<{ member: { role: string }; plano: Situacao }>()
+    .middleware(({ context, next }) => {
+      if (!hasPermission(context.member.role, permissions)) {
+        throw new ORPCError("FORBIDDEN");
+      }
+      // Read-only once the trial ends or the subscription lapses; paying stays open.
+      const escrita =
+        !mesmoBloqueada &&
+        Object.keys(permissions).some(
+          (k) => !["relatorio", "auditoria", "plano"].includes(k),
+        );
+      if (escrita && context.plano.bloqueada) {
+        throw new ORPCError("PAYMENT_REQUIRED", {
+          status: 402,
+          message: "Assinatura inativa: assine um plano para voltar a editar",
+        });
+      }
+      return next();
+    });
 
 /**
  * Requires the permissions. `mesmoBloqueada`: also allowed in read-only mode
  * (actions that only reduce access, like revoking a key).
  */
-export function can(permissions: Permissions, { mesmoBloqueada = false } = {}) {
-  return orgProcedure.use(({ context, next }) => {
-    if (!hasPermission(context.member.role, permissions)) {
-      throw new ORPCError("FORBIDDEN");
-    }
-    // Read-only once the trial ends or the subscription lapses; paying stays open.
-    const escrita =
-      !mesmoBloqueada &&
-      Object.keys(permissions).some(
-        (k) => !["relatorio", "auditoria", "plano"].includes(k),
-      );
-    if (escrita && context.plano.bloqueada) {
-      throw new ORPCError("PAYMENT_REQUIRED", {
-        status: 402,
-        message: "Assinatura inativa: assine um plano para voltar a editar",
-      });
-    }
-    return next();
-  });
+export function can(
+  permissions: Permissions,
+  opcoes: { mesmoBloqueada?: boolean } = {},
+) {
+  return orgProcedure.use(permitir(permissions, opcoes));
 }
 
 /** Feature that not every plan includes. */

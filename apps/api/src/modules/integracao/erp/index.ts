@@ -1,10 +1,11 @@
 import { db } from "@gestor-financeiro/db";
 import { erpConexao } from "@gestor-financeiro/db/schema/integracao";
+import { withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { ORPCError } from "@orpc/server";
 import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { can, exige } from "../../../index";
+import { can, exige, orgSemTransacao, permitir } from "../../../index";
 import { log } from "../../helpers";
 import {
   type Credenciais,
@@ -187,53 +188,64 @@ const autorizarBling = admin.handler(async ({ context }) => {
   return { autorizarUrl: blingAutorizacao(c.clientId, estado.estado) };
 });
 
-/** One cheap call to the ERP with the saved credentials. */
-const testar = admin.input(erpInput).handler(async ({ context, input }) => {
-  semChave();
-  const row = await achar(context.tx, input.erp);
-  if (row.status === "pendente") {
-    return { ok: false, mensagem: "Falta autorizar o Konto no Bling" };
-  }
-  // The test may refresh Bling's tokens: never next to a sync, or both
-  // spend the same refresh token and Bling revokes the authorization. It
-  // takes the sync's lease for the call (committed, so the scheduler sees
-  // it) and reads the credentials again under it.
-  const [lease] = await db
-    .update(erpConexao)
-    .set({ emExecucao: sql`date_trunc('milliseconds', now())` })
-    .where(
-      and(
-        eq(erpConexao.id, row.id),
-        or(
-          isNull(erpConexao.emExecucao),
-          lt(erpConexao.emExecucao, sql`now() - interval '2 hours'`),
-        ),
-      ),
-    )
-    .returning();
-  if (!lease?.emExecucao) {
-    return {
-      ok: false,
-      mensagem:
-        "Uma sincronização está em andamento. Teste de novo quando ela terminar.",
-    };
-  }
-  try {
-    return { ok: true, mensagem: await adaptadorDe(lease).testar() };
-  } catch (e) {
-    return { ok: false, mensagem: mensagem(e) };
-  } finally {
-    await db
+/**
+ * One cheap call to the ERP with the saved credentials. No tenant
+ * transaction around it: the ERP may take its time, and a pool client held
+ * meanwhile (with the test's own lease and token writes needing others)
+ * could starve the pool.
+ */
+const testar = orgSemTransacao
+  .use(permitir({ organization: ["update"] }))
+  .use(exige("api"))
+  .input(erpInput)
+  .handler(async ({ context, input }) => {
+    semChave();
+    const row = await withTenant(context.organizationId, (tx) =>
+      achar(tx, input.erp),
+    );
+    if (row.status === "pendente") {
+      return { ok: false, mensagem: "Falta autorizar o Konto no Bling" };
+    }
+    // The test may refresh Bling's tokens: never next to a sync, or both
+    // spend the same refresh token and Bling revokes the authorization. It
+    // takes the sync's lease for the call (committed, so the scheduler sees
+    // it) and reads the credentials again under it.
+    const [lease] = await db
       .update(erpConexao)
-      .set({ emExecucao: null })
+      .set({ emExecucao: sql`date_trunc('milliseconds', now())` })
       .where(
         and(
           eq(erpConexao.id, row.id),
-          eq(erpConexao.emExecucao, lease.emExecucao),
+          or(
+            isNull(erpConexao.emExecucao),
+            lt(erpConexao.emExecucao, sql`now() - interval '2 hours'`),
+          ),
         ),
-      );
-  }
-});
+      )
+      .returning();
+    if (!lease?.emExecucao) {
+      return {
+        ok: false,
+        mensagem:
+          "Uma sincronização está em andamento. Teste de novo quando ela terminar.",
+      };
+    }
+    try {
+      return { ok: true, mensagem: await adaptadorDe(lease).testar() };
+    } catch (e) {
+      return { ok: false, mensagem: mensagem(e) };
+    } finally {
+      await db
+        .update(erpConexao)
+        .set({ emExecucao: null })
+        .where(
+          and(
+            eq(erpConexao.id, row.id),
+            eq(erpConexao.emExecucao, lease.emExecucao),
+          ),
+        );
+    }
+  });
 
 /** Queues a sync now; the server picks it up within about 30 seconds. */
 const sincronizar = admin
