@@ -6,20 +6,28 @@ export const regimesTributarios = [
 ] as const;
 export type RegimeTributario = (typeof regimesTributarios)[number];
 
+/**
+ * CPF or CNPJ without mask, uppercase. Keeps letters: since jul/2026 the CNPJ
+ * may have A–Z in its first 12 positions (IN RFB 2.229/2024).
+ */
 export function normalizeCnpj(value: string) {
-  return value.replace(/\D/g, "");
+  return value.toUpperCase().replace(/[^0-9A-Z]/g, "");
 }
 
-/** Validates the two check digits of a numeric CNPJ. */
+/**
+ * Validates the two check digits of a CNPJ, numeric or alphanumeric: each
+ * character is worth its ASCII code minus 48 ("A" = 17), then module 11 as
+ * before (IN RFB 2.229/2024, Anexo XV). The check digits stay numeric.
+ */
 export function isValidCnpj(value: string) {
   const cnpj = normalizeCnpj(value);
-  if (cnpj.length !== 14 || /^(\d)\1+$/.test(cnpj)) return false;
+  if (!/^[0-9A-Z]{12}\d{2}$/.test(cnpj) || /^(.)\1+$/.test(cnpj)) return false;
 
   const weights = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
   const digit = (len: number) => {
     const w = weights.slice(13 - len);
     let sum = 0;
-    for (let i = 0; i < len; i++) sum += Number(cnpj[i]) * w[i]!;
+    for (let i = 0; i < len; i++) sum += (cnpj.charCodeAt(i) - 48) * w[i]!;
     const rest = sum % 11;
     return rest < 2 ? 0 : 11 - rest;
   };
@@ -27,10 +35,10 @@ export function isValidCnpj(value: string) {
   return digit(12) === Number(cnpj[12]) && digit(13) === Number(cnpj[13]);
 }
 
-/** Validates the two check digits of a CPF. */
+/** Validates the two check digits of a CPF (numbers only). */
 export function isValidCpf(value: string) {
   const cpf = normalizeCnpj(value);
-  if (cpf.length !== 11 || /^(\d)\1+$/.test(cpf)) return false;
+  if (!/^\d{11}$/.test(cpf) || /^(\d)\1+$/.test(cpf)) return false;
   const digit = (len: number) => {
     let sum = 0;
     for (let i = 0; i < len; i++) sum += Number(cpf[i]) * (len + 1 - i);
