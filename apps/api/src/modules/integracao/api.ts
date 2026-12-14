@@ -146,17 +146,7 @@ async function registrar<T>(
   }
 }
 
-const auditar = (c: Ctx, action: string, entityId: string, data?: unknown) =>
-  recordAudit(c.tx, {
-    organizationId: c.organizationId,
-    userId: null,
-    action,
-    entity: "titulo",
-    entityId,
-    data: { ...(data as object), chave: c.chave.nome },
-  });
-
-const externoId = z
+export const externoId = z
   .string()
   .trim()
   .min(1)
@@ -164,7 +154,7 @@ const externoId = z
   .regex(/^[\w.:-]+$/, "Use letras, números, ponto, hífen ou dois-pontos");
 const dia = z.iso.date("Data inválida");
 
-const tituloInput = z.object({
+export const tituloInput = z.object({
   natureza: z.enum(["pagar", "receber"]),
   descricao: z.string().trim().min(1, "Informe a descrição").max(200),
   valor: z.number().int("Valor em centavos").positive().max(1_000_000_000_000),
@@ -261,6 +251,145 @@ async function resolver(tx: Tx, input: z.infer<typeof tituloInput>) {
   };
 }
 
+type Escrita = { tx: Tx; organizationId: string; plano: Situacao };
+
+const auditar = (
+  c: Escrita,
+  action: string,
+  entityId: string,
+  data: Record<string, unknown>,
+) =>
+  recordAudit(c.tx, {
+    organizationId: c.organizationId,
+    userId: null,
+    action,
+    entity: "titulo",
+    entityId,
+    data,
+  });
+
+/**
+ * Creates or updates a cliente/fornecedor by the ERP's id. Shared by the
+ * public API and the ERP connectors.
+ */
+export async function gravarPessoa(
+  c: Escrita,
+  ext: string,
+  dados: z.infer<typeof pessoaInput>,
+) {
+  // Same id, or the same CPF/CNPJ already registered by hand.
+  const [atual] = await c.tx
+    .select({ id: pessoa.id })
+    .from(pessoa)
+    .where(
+      or(
+        eq(pessoa.externoId, ext),
+        dados.documento
+          ? and(eq(pessoa.documento, dados.documento), isNull(pessoa.externoId))
+          : undefined,
+      ),
+    )
+    .orderBy(asc(pessoa.externoId))
+    .limit(1);
+  const valores = {
+    ...dados,
+    documento: dados.documento ?? null,
+    email: dados.email ?? null,
+    telefone: dados.telefone ?? null,
+    externoId: ext,
+  };
+  const [row] = await unico(
+    atual
+      ? c.tx
+          .update(pessoa)
+          .set(valores)
+          .where(eq(pessoa.id, atual.id))
+          .returning()
+      : c.tx
+          .insert(pessoa)
+          .values({ ...valores, organizationId: c.organizationId })
+          .returning(),
+    "Já existe outro cadastro com este CPF/CNPJ",
+  );
+  return { id: row?.id as string, externoId: ext };
+}
+
+/**
+ * Creates or updates an open título by the ERP's id (idempotent). `origem`
+ * goes to the audit trail: the API key or the connector.
+ */
+export async function gravarTitulo(
+  c: Escrita,
+  input: z.infer<typeof tituloInput> & { externoId: string },
+  origem: Record<string, unknown>,
+) {
+  const ref = await resolver(c.tx, input);
+  const [atual] = await c.tx
+    .select()
+    .from(titulo)
+    .where(eq(titulo.externoId, input.externoId))
+    .for("update");
+  const limite = input.natureza === "pagar" ? await limiteAprovacao(c) : null;
+  const requerAprovacao = limite !== null && input.valor >= limite;
+  const dados = {
+    descricao: input.descricao,
+    valor: input.valor,
+    vencimento: input.vencimento,
+    competencia: input.competencia ?? null,
+    documento: input.documento ?? null,
+    observacao: input.observacao ?? null,
+    ...ref,
+  };
+  if (atual) {
+    if (atual.natureza !== input.natureza) {
+      throw new ORPCError("CONFLICT", {
+        message: "Não é possível trocar a natureza de um título",
+      });
+    }
+    try {
+      exigirAberta(atual);
+    } catch (e) {
+      throw new ORPCError("CONFLICT", { message: (e as Error).message });
+    }
+    // The ERP sends the gross amount and knows no guides.
+    if (await temRetencao(c.tx, atual.id))
+      throw new ORPCError("CONFLICT", { message: comRetencoes });
+    // Like an edit in the app, any real change voids the approval (the
+    // supplier or boleto could be swapped); an identical resend does not.
+    const reaprovar = (Object.keys(dados) as (keyof typeof dados)[]).some(
+      (k) => dados[k] !== atual[k],
+    );
+    if (!reaprovar) return saida(atual);
+    const [row] = await c.tx
+      .update(titulo)
+      .set({ ...dados, requerAprovacao, aprovadoEm: null, aprovadoPor: null })
+      .where(eq(titulo.id, atual.id))
+      .returning();
+    await auditar(c, "editar", atual.id, {
+      externoId: input.externoId,
+      ...origem,
+    });
+    return saida(row as typeof titulo.$inferSelect);
+  }
+  const [row] = await c.tx
+    .insert(titulo)
+    .values({
+      ...dados,
+      organizationId: c.organizationId,
+      natureza: input.natureza,
+      externoId: input.externoId,
+      requerAprovacao,
+    })
+    .returning();
+  const t = row as typeof titulo.$inferSelect;
+  await auditar(c, "criar", t.id, {
+    externoId: input.externoId,
+    valor: t.valor,
+    ...origem,
+  });
+  return saida(t);
+}
+
 export const apiPublica = {
   empresa: api
     .route({ method: "GET", path: "/empresa", summary: "Empresa da chave" })
@@ -284,46 +413,9 @@ export const apiPublica = {
     })
     .input(z.object({ externoId }).and(pessoaInput))
     .handler(({ context, input: { externoId: ext, ...dados } }) =>
-      registrar(context, "pessoa", ext, async () => {
-        // Same id, or the same CPF/CNPJ already registered by hand.
-        const [atual] = await context.tx
-          .select({ id: pessoa.id })
-          .from(pessoa)
-          .where(
-            or(
-              eq(pessoa.externoId, ext),
-              dados.documento
-                ? and(
-                    eq(pessoa.documento, dados.documento),
-                    isNull(pessoa.externoId),
-                  )
-                : undefined,
-            ),
-          )
-          .orderBy(asc(pessoa.externoId))
-          .limit(1);
-        const valores = {
-          ...dados,
-          documento: dados.documento ?? null,
-          email: dados.email ?? null,
-          telefone: dados.telefone ?? null,
-          externoId: ext,
-        };
-        const [row] = await unico(
-          atual
-            ? context.tx
-                .update(pessoa)
-                .set(valores)
-                .where(eq(pessoa.id, atual.id))
-                .returning()
-            : context.tx
-                .insert(pessoa)
-                .values({ ...valores, organizationId: context.organizationId })
-                .returning(),
-          "Já existe outro cadastro com este CPF/CNPJ",
-        );
-        return { id: row?.id as string, externoId: ext };
-      }),
+      registrar(context, "pessoa", ext, () =>
+        gravarPessoa(context, ext, dados),
+      ),
     ),
 
   titulo: escrita
@@ -334,76 +426,9 @@ export const apiPublica = {
     })
     .input(z.object({ externoId }).and(tituloInput))
     .handler(({ context, input }) =>
-      registrar(context, "titulo", input.externoId, async () => {
-        const ref = await resolver(context.tx, input);
-        const [atual] = await context.tx
-          .select()
-          .from(titulo)
-          .where(eq(titulo.externoId, input.externoId))
-          .for("update");
-        const limite =
-          input.natureza === "pagar" ? await limiteAprovacao(context) : null;
-        const requerAprovacao = limite !== null && input.valor >= limite;
-        const dados = {
-          descricao: input.descricao,
-          valor: input.valor,
-          vencimento: input.vencimento,
-          competencia: input.competencia ?? null,
-          documento: input.documento ?? null,
-          observacao: input.observacao ?? null,
-          ...ref,
-        };
-        if (atual) {
-          if (atual.natureza !== input.natureza) {
-            throw new ORPCError("CONFLICT", {
-              message: "Não é possível trocar a natureza de um título",
-            });
-          }
-          try {
-            exigirAberta(atual);
-          } catch (e) {
-            throw new ORPCError("CONFLICT", { message: (e as Error).message });
-          }
-          // The ERP sends the gross amount and knows no guides.
-          if (await temRetencao(context.tx, atual.id))
-            throw new ORPCError("CONFLICT", { message: comRetencoes });
-          // Like an edit in the app, any real change voids the approval (the
-          // supplier or boleto could be swapped); an identical resend does not.
-          const reaprovar = (Object.keys(dados) as (keyof typeof dados)[]).some(
-            (k) => dados[k] !== atual[k],
-          );
-          const [row] = await context.tx
-            .update(titulo)
-            .set({
-              ...dados,
-              ...(reaprovar
-                ? { requerAprovacao, aprovadoEm: null, aprovadoPor: null }
-                : {}),
-            })
-            .where(eq(titulo.id, atual.id))
-            .returning();
-          await auditar(context, "editar", atual.id, {
-            externoId: input.externoId,
-          });
-          return saida(row as typeof titulo.$inferSelect);
-        }
-        const [row] = await context.tx
-          .insert(titulo)
-          .values({
-            ...dados,
-            organizationId: context.organizationId,
-            natureza: input.natureza,
-            externoId: input.externoId,
-            requerAprovacao,
-          })
-          .returning();
-        const t = row as typeof titulo.$inferSelect;
-        await auditar(context, "criar", t.id, {
-          externoId: input.externoId,
-          valor: t.valor,
-        });
-        return saida(t);
-      }),
+      registrar(context, "titulo", input.externoId, () =>
+        gravarTitulo(context, input, { chave: context.chave.nome }),
+      ),
     ),
 
   cancelar: escrita
@@ -439,6 +464,7 @@ export const apiPublica = {
           .returning();
         await auditar(context, "cancelar", t.id, {
           externoId: input.externoId,
+          chave: context.chave.nome,
         });
         return saida(row as typeof titulo.$inferSelect);
       }),
