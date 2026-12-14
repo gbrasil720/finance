@@ -64,7 +64,7 @@ export const titulo = pgTable(
       .defaultNow()
       .notNull(),
     // Any change (payment, reversal, edit): the ERP pulls what changed since.
-    // Set by the app (millisecond precision, like the API cursor).
+    // Stamped by the trigger titulo_carimbo (milliseconds, like the API cursor).
     atualizadoEm: timestamp("atualizado_em", { withTimezone: true })
       .defaultNow()
       .$defaultFn(() => new Date())

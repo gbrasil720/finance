@@ -15,7 +15,7 @@ import {
 import { titulo } from "@gestor-financeiro/db/schema/pagar";
 import { recordAudit, type Tx, withTenant } from "@gestor-financeiro/db/tenant";
 import { ORPCError, os } from "@orpc/server";
-import { and, asc, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { pessoaInput } from "../cadastros";
 import { unico } from "../helpers";
@@ -30,6 +30,24 @@ type Ctx = {
   chave: typeof chaveApi.$inferSelect;
   plano: Situacao;
 };
+
+export const LIMITE_POR_MINUTO = 300;
+const janelas = new Map<string, { inicio: number; n: number }>();
+
+/**
+ * Fixed one-minute window per key.
+ * ponytail: in memory, per process; move to Postgres or Redis when the API
+ * runs on more than one instance.
+ */
+export function dentroDoLimite(chaveId: string, agora = Date.now()) {
+  const j = janelas.get(chaveId);
+  if (!j || agora - j.inicio >= 60_000) {
+    janelas.set(chaveId, { inicio: agora, n: 1 });
+    return true;
+  }
+  j.n++;
+  return j.n <= LIMITE_POR_MINUTO;
+}
 
 /**
  * Public REST API for ERPs, authenticated by a company API key
@@ -54,6 +72,12 @@ const api = os
       throw new ORPCError("UNAUTHORIZED", { message: "Chave de API inválida" });
     }
     const chave = achada;
+    if (!dentroDoLimite(chave.id)) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        status: 429,
+        message: `Limite de ${LIMITE_POR_MINUTO} requisições por minuto por chave`,
+      });
+    }
     const plano = await planoDaEmpresa(chave.organizationId);
     if (!plano.recursos.includes("api")) {
       throw new ORPCError("FORBIDDEN", {
@@ -405,38 +429,59 @@ export const apiPublica = {
         limite: z.coerce.number().int().min(1).max(500).default(100),
       }),
     )
-    .handler(async ({ context, input }) => {
-      const [data, id] = input.apos?.split("_") ?? [];
-      const desde = data ? new Date(data) : null;
-      if (desde && (Number.isNaN(desde.getTime()) || !id)) {
-        throw new ORPCError("BAD_REQUEST", { message: "Cursor inválido" });
-      }
-      // Changes made in the same instant are ordered by id, so no page skips one.
-      // ponytail: a 10 s settle window so a slow transaction that commits an
-      // older timestamp is not skipped; use a change sequence if that is not enough.
-      const ate = new Date(Date.now() - 10_000);
-      const rows = await context.tx
-        .select()
-        .from(titulo)
-        .where(
-          and(
-            lt(titulo.atualizadoEm, ate),
-            desde && id
-              ? or(
-                  gt(titulo.atualizadoEm, desde),
-                  and(eq(titulo.atualizadoEm, desde), gt(titulo.id, id)),
-                )
-              : undefined,
-          ),
-        )
-        .orderBy(asc(titulo.atualizadoEm), asc(titulo.id))
-        .limit(input.limite);
-      const ultimo = rows.at(-1);
-      return {
-        itens: rows.map(saida),
-        proximo: ultimo
-          ? `${ultimo.atualizadoEm.toISOString()}_${ultimo.id}`
-          : (input.apos ?? null),
-      };
-    }),
+    .handler(({ context, input }) =>
+      titulosDesde(context.tx, input.apos, input.limite),
+    ),
 };
+
+/**
+ * Títulos changed after the cursor, oldest first, and the next cursor. Shared
+ * by GET /titulos and the outbound webhooks.
+ */
+export async function titulosDesde(
+  tx: Tx,
+  apos: string | null | undefined,
+  limite: number,
+) {
+  const [data, id] = apos?.split("_") ?? [];
+  const desde = data ? new Date(data) : null;
+  if (desde && (Number.isNaN(desde.getTime()) || !id)) {
+    throw new ORPCError("BAD_REQUEST", { message: "Cursor inválido" });
+  }
+  // Changes made in the same instant are ordered by id, so no page skips one.
+  // Writers hold this lock shared until they commit (trigger titulo_carimbo,
+  // migration 0025): taking it exclusively waits for them, so no change older
+  // than the cutoff can still appear.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext('titulos:' || current_setting('app.org_id')))`,
+  );
+  const [corte] = (
+    await tx.execute<{ ms: string }>(
+      sql`select floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text as ms`,
+    )
+  ).rows;
+  const ate = new Date(Number(corte?.ms ?? Date.now()));
+  const rows = await tx
+    .select()
+    .from(titulo)
+    .where(
+      and(
+        lt(titulo.atualizadoEm, ate),
+        desde && id
+          ? or(
+              gt(titulo.atualizadoEm, desde),
+              and(eq(titulo.atualizadoEm, desde), gt(titulo.id, id)),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(asc(titulo.atualizadoEm), asc(titulo.id))
+    .limit(limite);
+  const ultimo = rows.at(-1);
+  return {
+    itens: rows.map(saida),
+    proximo: ultimo
+      ? `${ultimo.atualizadoEm.toISOString()}_${ultimo.id}`
+      : (apos ?? null),
+  };
+}

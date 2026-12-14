@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { client } from "@/utils/orpc";
 import { friendlyError, Retry } from "../company/common";
 import { Footer, Modal } from "../company/modal";
+import { Choice } from "../pagar/choice";
 import { useRefresh } from "../pagar/shared";
 import { Money } from "../tesouraria/shared";
 import type { Period } from "./page";
@@ -29,10 +30,19 @@ function Launch({
   close: () => void;
 }) {
   const cache = useQueryClient();
+  const categories = useQuery({
+    queryKey: ["cadastros", company, "categorias-ativas"],
+    queryFn: () => client.cadastros.conta.listar({ incluirInativos: false }),
+  });
   const refresh = useRefresh(company, "pagar");
   const mutation = useMutation({
-    mutationFn: (vencimento: string) =>
-      client.fiscal.lancarGuia({ mes, tributo: line.tributo, vencimento }),
+    mutationFn: (fields: FormData) =>
+      client.fiscal.lancarGuia({
+        mes,
+        tributo: line.tributo,
+        vencimento: String(fields.get("vencimento")),
+        contaId: String(fields.get("contaId") ?? "") || undefined,
+      }),
     onSuccess: () => {
       toast.success("Guia lançada em contas a pagar.");
       close();
@@ -54,9 +64,7 @@ function Launch({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          mutation.mutate(
-            String(new FormData(e.currentTarget).get("vencimento")),
-          );
+          mutation.mutate(new FormData(e.currentTarget));
         }}
       >
         <p>
@@ -75,6 +83,17 @@ function Launch({
             defaultValue={line.vencimento}
           />
         </label>
+        {categories.data ? (
+          <Choice
+            label="Categoria (opcional)"
+            name="contaId"
+            options={categories.data}
+          />
+        ) : categories.isError ? (
+          <Retry />
+        ) : (
+          <p>Carregando categorias…</p>
+        )}
         <Footer busy={mutation.isPending} label="Lançar guia" />
       </form>
     </Modal>

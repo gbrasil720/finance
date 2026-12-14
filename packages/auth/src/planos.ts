@@ -42,6 +42,9 @@ export const planos = {
   },
 };
 export type PlanoId = keyof typeof planos;
+
+/** Fiscal add-on, bought on top of a paid plan. Price is illustrative. */
+export const addonFiscal = { nome: "Fiscal e tributário", preco: 19900 };
 export const planoIds = Object.keys(planos) as PlanoId[];
 
 export const TESTE_DIAS = 14;
@@ -52,6 +55,7 @@ export type Assinatura = {
   status: string;
   periodoAte: Date | null;
   fiscal?: boolean;
+  fiscalAte?: Date | null;
 } | null;
 
 /**
@@ -81,9 +85,11 @@ export function situacao(a: Assinatura, criadaEm: Date, agora = new Date()) {
     (a.status === "cancelada" && !!a.periodoAte && a.periodoAte > agora);
   return {
     ...plano,
-    recursos: a.fiscal
-      ? [...plano.recursos, "fiscal" as const]
-      : plano.recursos,
+    // The add-on works while active, or until the end of a cancelled month.
+    recursos:
+      a.fiscal || (a.fiscalAte && a.fiscalAte > agora)
+        ? [...plano.recursos, "fiscal" as const]
+        : plano.recursos,
     plano: a.plano as PlanoId,
     status: a.status as "ativa" | "cancelada" | "inadimplente",
     ate: a.periodoAte,

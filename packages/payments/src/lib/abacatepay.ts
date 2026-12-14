@@ -34,6 +34,7 @@ export const produtos: Record<PlanoId, string | undefined> = {
   profissional: env.ABACATEPAY_PRODUTO_PROFISSIONAL,
   empresarial: env.ABACATEPAY_PRODUTO_EMPRESARIAL,
 };
+export const produtoFiscal = env.ABACATEPAY_PRODUTO_FISCAL;
 
 async function abacatepay<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${API}${path}`, {
@@ -62,7 +63,7 @@ async function abacatepay<T>(path: string, body: unknown): Promise<T> {
  */
 export async function checkoutAssinatura(
   organizationId: string,
-  plano: PlanoId,
+  plano: PlanoId | "fiscal",
   produto: string,
 ) {
   const checkout = await abacatepay<{ url: string }>("/subscriptions/create", {
@@ -136,7 +137,7 @@ export async function aplicarEvento(e: Evento, rawBody: string) {
     !e.event?.startsWith("subscription.") ||
     !subs?.id ||
     !organizationId ||
-    !planoIds.includes(plano as PlanoId)
+    !(plano === "fiscal" || planoIds.includes(plano as PlanoId))
   ) {
     return "ignorado";
   }
@@ -172,10 +173,72 @@ export async function aplicarEvento(e: Evento, rawBody: string) {
       .for("update");
     const mesma = atual?.abacatepayAssinaturaId === subsId;
     if (e.event === "subscription.cancelled") await encerrar(subsId);
+    const agora = Date.now();
+    const inicio = new Date(subs.updatedAt ?? subs.createdAt ?? agora);
+    const fimPago = fimDoMes(Number.isNaN(+inicio) ? new Date(agora) : inicio);
+
+    if (plano === "fiscal") {
+      // The add-on hangs off the plan's row; it is only sold with a plan.
+      if (!atual) return "ignorado";
+      const mesmaF = atual.fiscalAssinaturaId === subsId;
+      // Renewals may arrive out of order: never move the paid end back.
+      const ate =
+        mesmaF && atual.fiscalAte && atual.fiscalAte > fimPago
+          ? atual.fiscalAte
+          : fimPago;
+      if (encerrada) {
+        // A charge that went through before the cancellation still pays
+        // its month, but the add-on stays off.
+        if (mesmaF && e.event === "subscription.renewed") {
+          await tx
+            .update(assinatura)
+            .set({ fiscalAte: ate, atualizadaEm: new Date() })
+            .where(eq(assinatura.organizationId, organizationId));
+        }
+        return "ignorado";
+      }
+      if (
+        e.event === "subscription.completed" ||
+        (e.event === "subscription.renewed" && mesmaF)
+      ) {
+        if (atual.fiscalAssinaturaId && !mesmaF) {
+          await abacatepay("/subscriptions/cancel", {
+            id: atual.fiscalAssinaturaId,
+          }).catch((err: Error) => {
+            if (!/not (found|active)/i.test(err.message)) throw err;
+          });
+          await encerrar(atual.fiscalAssinaturaId);
+        }
+        await tx
+          .update(assinatura)
+          .set({
+            fiscal: true,
+            fiscalAte: ate,
+            fiscalAssinaturaId: subsId,
+            atualizadaEm: new Date(),
+          })
+          .where(eq(assinatura.organizationId, organizationId));
+        return "fiscal";
+      }
+      if (mesmaF && e.event === "subscription.cancelled") {
+        await tx
+          .update(assinatura)
+          .set({
+            fiscal: false,
+            fiscalAte:
+              subs.cancelPolicy === "NEXT_CYCLE" ? atual.fiscalAte : null,
+            atualizadaEm: new Date(),
+          })
+          .where(eq(assinatura.organizationId, organizationId));
+        return "fiscal-cancelado";
+      }
+      // A failed charge keeps the add-on while AbacatePay retries.
+      return "ignorado";
+    }
+
     if (encerrada || (mesma && atual?.status === "cancelada")) {
       return "ignorado";
     }
-    const agora = Date.now();
 
     if (
       e.event === "subscription.completed" ||
@@ -190,11 +253,10 @@ export async function aplicarEvento(e: Evento, rawBody: string) {
         });
         await encerrar(atual.abacatepayAssinaturaId);
       }
-      const inicio = new Date(subs.updatedAt ?? subs.createdAt ?? agora);
       const dados = {
         plano: plano as PlanoId,
         status: "ativa",
-        periodoAte: fimDoMes(Number.isNaN(+inicio) ? new Date(agora) : inicio),
+        periodoAte: fimPago,
         abacatepayAssinaturaId: subsId,
         abacatepayClienteId: e.data?.customer?.id ?? null,
         abacatepayCheckoutId: e.data?.checkout?.id ?? null,
@@ -230,5 +292,38 @@ export async function aplicarEvento(e: Evento, rawBody: string) {
       return "cancelada";
     }
     return "ignorado";
+  });
+}
+
+/**
+ * Cancels the fiscal add-on's subscription: charges stop now, access stays
+ * until the paid month ends (fiscalAte). The portal only reaches the plan's
+ * own checkout, so the add-on is cancelled here.
+ */
+export async function cancelarFiscal(organizationId: string) {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`assinatura:${organizationId}`}))`,
+    );
+    const [a] = await tx
+      .select()
+      .from(assinatura)
+      .where(eq(assinatura.organizationId, organizationId))
+      .for("update");
+    if (!a?.fiscal || !a.fiscalAssinaturaId) return false;
+    await abacatepay("/subscriptions/cancel", {
+      id: a.fiscalAssinaturaId,
+    }).catch((err: Error) => {
+      if (!/not (found|active)/i.test(err.message)) throw err;
+    });
+    await tx
+      .insert(abacatePayAssinaturaEncerrada)
+      .values({ assinaturaId: a.fiscalAssinaturaId })
+      .onConflictDoNothing();
+    await tx
+      .update(assinatura)
+      .set({ fiscal: false, atualizadaEm: new Date() })
+      .where(eq(assinatura.organizationId, organizationId));
+    return true;
   });
 }

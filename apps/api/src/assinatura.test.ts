@@ -40,7 +40,7 @@ describe.skipIf(!url)("assinatura", () => {
 
   beforeAll(async () => {
     // No product on sale: assinar must never reach AbacatePay from a test.
-    for (const p of ["ESSENCIAL", "PROFISSIONAL", "EMPRESARIAL"]) {
+    for (const p of ["ESSENCIAL", "PROFISSIONAL", "EMPRESARIAL", "FISCAL"]) {
       process.env[`ABACATEPAY_PRODUTO_${p}`] = "";
     }
     mod = await loadApp(url as string);
@@ -167,6 +167,62 @@ describe.skipIf(!url)("assinatura", () => {
       await evento(7, "subscription.completed", "profissional", outra),
     ).toBe("ignorado");
     expect(await call(a.status, {})).toMatchObject({ status: "cancelada" });
+  });
+
+  test("fiscal add-on: own subscription, kept until the paid month ends", async () => {
+    const a = mod.appRouter.assinatura;
+    type St = {
+      recursos: string[];
+      fiscal: { ativo: boolean; ate: Date | null };
+    };
+    const plano = { id: `subs_${run}c` };
+    const fiscal = { id: `subs_${run}f` };
+    expect(await evento(10, "subscription.completed", "essencial", plano)).toBe(
+      "ativa",
+    );
+    expect((await call<St>(a.status, {})).recursos).not.toContain("fiscal");
+    await expect(call(a.assinarFiscal, {})).rejects.toThrow(
+      /Add-on indisponível/,
+    );
+
+    expect(await evento(11, "subscription.completed", "fiscal", fiscal)).toBe(
+      "fiscal",
+    );
+    const ativo = await call<St>(a.status, {});
+    expect(ativo.recursos).toContain("fiscal");
+    expect(ativo.fiscal.ativo).toBe(true);
+    // The plan itself is untouched by the add-on's events.
+    expect(ativo).toMatchObject({ plano: "essencial", status: "ativa" });
+    const ate = async () =>
+      new Date((await call<St>(a.status, {})).fiscal.ate as Date)
+        .toISOString()
+        .slice(0, 10);
+    // Renewals arriving out of order never move the paid end back.
+    const em = (d: string) => ({ ...fiscal, updatedAt: `${d}T12:00:00Z` });
+    await evento(14, "subscription.renewed", "fiscal", em("2027-01-14"));
+    await evento(15, "subscription.renewed", "fiscal", em("2026-12-20"));
+    expect(await ate()).toBe("2027-02-14");
+
+    expect(
+      await evento(12, "subscription.cancelled", "fiscal", {
+        ...fiscal,
+        cancelPolicy: "NEXT_CYCLE",
+      }),
+    ).toBe("fiscal-cancelado");
+    const cancelado = await call<St>(a.status, {});
+    expect(cancelado.fiscal.ativo).toBe(false);
+    expect(cancelado.recursos).toContain("fiscal");
+    // A charge made before the cancellation still pays its month.
+    expect(
+      await evento(16, "subscription.renewed", "fiscal", em("2027-02-14")),
+    ).toBe("ignorado");
+    expect(await ate()).toBe("2027-03-14");
+    expect((await call<St>(a.status, {})).fiscal.ativo).toBe(false);
+    await expect(call(a.cancelarFiscal, {})).rejects.toThrow(/não está ativo/);
+    // A replayed completion of the cancelled add-on does not bring it back.
+    expect(await evento(13, "subscription.completed", "fiscal", fiscal)).toBe(
+      "ignorado",
+    );
   });
 
   test("paid month ends on the same day next month", () => {

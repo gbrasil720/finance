@@ -146,6 +146,7 @@ export function lerNfe(xml: string): LeituraNfe {
       cfop: tag(prod, "CFOP"),
       cst: tag(icms, "CST") || tag(icms, "CSOSN"),
       valor: valor(prod, "vProd"),
+      incluiTotal: tag(prod, "indTot") !== "0",
       baseIcms: valor(icms, "vBC"),
       icms: valor(icms, "vICMS"),
       icmsSt: valor(icms, "vICMSST"),

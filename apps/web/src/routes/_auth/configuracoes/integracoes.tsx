@@ -9,6 +9,7 @@ import { Feature } from "@/features/assinatura/status";
 import { Retry } from "@/features/company/common";
 import { Guide } from "@/features/integracao/guide";
 import { Keys } from "@/features/integracao/keys";
+import { Webhooks } from "@/features/integracao/webhooks";
 import { client } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_auth/configuracoes/integracoes")({
@@ -24,6 +25,7 @@ function Integrations() {
       <h1>Integrações</h1>
       <Feature resource="api">
         <Keys key={active.id} company={active.id} />
+        <Webhooks key={`webhooks-${active.id}`} company={active.id} />
       </Feature>
       <Guide />
       <SyncLog company={active.id} />
@@ -32,6 +34,7 @@ function Integrations() {
 }
 
 const operations: Record<string, string> = {
+  webhook: "Webhook",
   pessoa: "Pessoa",
   titulo: "Título",
   cancelar: "Cancelamento",
@@ -77,7 +80,9 @@ function SyncLog({ company }: { company: string }) {
               <code className="text-sm">{row.externoId}</code>
               <p>
                 <time>{row.createdAt.toLocaleString("pt-BR")}</time> ·{" "}
-                {row.chave ?? "Chave desconhecida"}
+                {row.operacao === "webhook"
+                  ? (row.chave ?? "Entrega automática")
+                  : (row.chave ?? "Chave desconhecida")}
               </p>
             </div>
             {row.ok ? (

@@ -162,6 +162,34 @@
       "when": 1797178878960,
       "tag": "0022_fiscal_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797259645371,
+      "tag": "0023_webhooks_addon_fiscal",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797259653155,
+      "tag": "0024_webhooks_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797263117639,
+      "tag": "0025_titulo_carimbo",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797263229190,
+      "tag": "0026_item_inclui_total",
+      "breakpoints": true
     }
   ]
 }

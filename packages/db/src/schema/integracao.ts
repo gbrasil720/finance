@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -56,6 +57,41 @@ export const integracaoLog = pgTable(
   },
   (t) => [
     index("integracao_log_org_data_idx").on(t.organizationId, t.createdAt),
+    tenantPolicy(),
+  ],
+).enableRLS();
+
+/**
+ * Outbound webhook: the server POSTs the títulos changed since `cursor` (same
+ * shape as GET /api/v1/titulos), signed with `segredo` (HMAC-SHA256). A
+ * failure keeps the cursor and retries with backoff from `proxima_em`.
+ */
+export const webhookEndpoint = pgTable(
+  "webhook_endpoint",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    segredo: text("segredo").notNull(),
+    cursor: text("cursor"),
+    falhas: integer("falhas").default(0).notNull(),
+    proximaEm: timestamp("proxima_em", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    ultimoStatus: integer("ultimo_status"),
+    ultimoErro: text("ultimo_erro"),
+    ultimaEntregaEm: timestamp("ultima_entrega_em", { withTimezone: true }),
+    criadoPor: text("criado_por").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("webhook_endpoint_proxima_idx").on(t.proximaEm),
     tenantPolicy(),
   ],
 ).enableRLS();

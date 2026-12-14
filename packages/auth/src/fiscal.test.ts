@@ -1,19 +1,47 @@
 import { expect, test } from "vitest";
-import { apurar, vencimentoPadrao } from "./fiscal";
+import { apurar, classeCfop, totaisPorMes, vencimentoPadrao } from "./fiscal";
 
-const mes = (m: string, s: number[], e: number[]) => ({
-  mes: m,
-  saida: { produtos: s[0] ?? 0, icms: s[1] ?? 0, ipi: s[2] ?? 0 },
-  entrada: { produtos: e[0] ?? 0, icms: e[1] ?? 0, ipi: e[2] ?? 0 },
+type L = Parameters<typeof totaisPorMes>[0][number];
+const item = (
+  mes: string,
+  lado: L["lado"],
+  cfop: string,
+  valor: number,
+  icms = 0,
+  ipi = 0,
+): L => ({
+  mes,
+  lado,
+  cfop,
+  valor,
+  icms,
+  ipi,
+});
+const linha = (out: ReturnType<typeof apurar>, t: string) =>
+  out?.find((l) => l.tributo === t);
+
+test("CFOP classes", () => {
+  expect(classeCfop("5102", "saida")).toBe("receita");
+  expect(classeCfop("6101", "saida")).toBe("receita");
+  expect(classeCfop("5152", "saida")).toBe("outro"); // transfer
+  expect(classeCfop("5202", "saida")).toBe("devolucao");
+  expect(classeCfop("5102", "entrada")).toBe("credito"); // supplier's sale
+  expect(classeCfop("5202", "entrada")).toBe("devolucao"); // our sale returned
+  expect(classeCfop("5949", "entrada")).toBe("outro"); // remessa
+  // Sales made outside the supplier's establishment are still purchases.
+  for (const c of ["5103", "5104", "6105", "6106"]) {
+    expect(classeCfop(c, "entrada")).toBe("credito");
+  }
 });
 
 test("ICMS credit carries to the next month", () => {
-  const meses = [
-    mes("2026-10", [1000, 180], [5000, 900]),
-    mes("2026-11", [10000, 1800], [0, 0]),
-  ];
+  const meses = totaisPorMes([
+    item("2026-10", "saida", "5102", 1000, 180),
+    item("2026-10", "entrada", "5102", 5000, 900),
+    item("2026-11", "saida", "5102", 10000, 1800),
+  ]);
   const out = apurar("presumido", meses, "2026-11");
-  expect(out?.find((l) => l.tributo === "icms")).toEqual({
+  expect(linha(out, "icms")).toEqual({
     tributo: "icms",
     debito: 1800,
     credito: 0,
@@ -22,19 +50,59 @@ test("ICMS credit carries to the next month", () => {
     saldoCredor: 0,
   });
   // Presumido: cumulative PIS 0.65% on sales, no credits.
-  expect(out?.find((l) => l.tributo === "pis")).toMatchObject({
+  expect(linha(out, "pis")).toMatchObject({
     debito: 65,
     credito: 0,
     aRecolher: 65,
   });
 });
 
-test("Real takes PIS/COFINS credits on purchases", () => {
-  const out = apurar("real", [mes("2026-11", [100000], [40000])], "2026-11");
-  expect(out?.find((l) => l.tributo === "cofins")).toMatchObject({
+test("only creditable purchases give credits; transfers are not revenue", () => {
+  const meses = totaisPorMes([
+    item("2026-11", "saida", "5102", 100000, 18000),
+    item("2026-11", "saida", "5152", 50000, 9000), // transfer: ICMS debit, no revenue
+    item("2026-11", "entrada", "5102", 40000, 7200),
+    item("2026-11", "entrada", "5949", 30000, 5400), // remessa: no credit
+  ]);
+  const out = apurar("real", meses, "2026-11");
+  expect(linha(out, "icms")).toMatchObject({ debito: 27000, credito: 7200 });
+  expect(linha(out, "cofins")).toMatchObject({
     debito: 7600,
     credito: 3040,
     aRecolher: 4560,
+  });
+});
+
+test("returns: sales returned cut revenue, purchases returned cut credits", () => {
+  const meses = totaisPorMes([
+    item("2026-11", "saida", "5102", 100000, 18000),
+    item("2026-11", "entrada", "5202", 20000, 3600), // customer returned
+    item("2026-11", "entrada", "5102", 50000, 9000),
+    item("2026-11", "saida", "5202", 10000, 1800), // we returned to supplier
+  ]);
+  const out = apurar("real", meses, "2026-11");
+  expect(linha(out, "icms")).toMatchObject({ debito: 19800, credito: 12600 });
+  // PIS: (100000 − 20000) × 1.65% = 1320; credit (50000 − 10000) × 1.65% = 660.
+  expect(linha(out, "pis")).toMatchObject({
+    debito: 1320,
+    credito: 660,
+    aRecolher: 660,
+  });
+});
+
+test("a return beyond the month's purchases reverses earlier credits", () => {
+  const meses = totaisPorMes([
+    item("2026-10", "entrada", "5102", 100000),
+    item("2026-11", "saida", "5202", 40000), // returned to the supplier
+  ]);
+  const out = apurar("real", meses, "2026-11");
+  // October's credit (1650) carries; November reverses 40000 × 1.65% = 660.
+  expect(linha(out, "pis")).toMatchObject({
+    debito: 660,
+    credito: 0,
+    saldoAnterior: 1650,
+    aRecolher: 0,
+    saldoCredor: 990,
   });
 });
 

@@ -2,6 +2,7 @@ import {
   apurar,
   nomesTributo,
   type Tributo,
+  totaisPorMes,
   tributos,
   vencimentoPadrao,
 } from "@gestor-financeiro/auth/fiscal";
@@ -37,44 +38,38 @@ async function apuracaoDe(
   { tx, empresa }: { tx: Tx; empresa: { regime: string } },
   mes: string,
 ) {
-  const soma = (c: typeof documentoFiscal.produtos) =>
+  const soma = (c: typeof documentoItem.valor) =>
     sql<number>`coalesce(sum(${c}), 0)::bigint`.mapWith(Number);
   const mesDoc = sql<string>`to_char(${documentoFiscal.emissao}, 'YYYY-MM')`;
   const rows = await tx
     .select({
       mes: mesDoc,
       lado: documentoFiscal.lado,
-      produtos: soma(documentoFiscal.produtos),
-      icms: soma(documentoFiscal.icms),
-      ipi: soma(documentoFiscal.ipi),
+      cfop: documentoItem.cfop,
+      // Items with indTot=0 are not part of the products total (bases).
+      valor:
+        sql<number>`coalesce(sum(${documentoItem.valor}) filter (where ${documentoItem.incluiTotal}), 0)::bigint`.mapWith(
+          Number,
+        ),
+      icms: soma(documentoItem.icms),
+      ipi: soma(documentoItem.ipi),
     })
-    .from(documentoFiscal)
+    .from(documentoItem)
+    .innerJoin(
+      documentoFiscal,
+      eq(documentoFiscal.id, documentoItem.documentoId),
+    )
     .where(
       and(
         isNull(documentoFiscal.canceladaEm),
         lte(documentoFiscal.emissao, fimDoMes(mes)),
       ),
     )
-    .groupBy(mesDoc, documentoFiscal.lado);
-  const meses = new Map<string, Parameters<typeof apurar>[1][number]>();
-  for (const r of rows) {
-    const m = meses.get(r.mes) ?? {
-      mes: r.mes,
-      saida: { produtos: 0, icms: 0, ipi: 0 },
-      entrada: { produtos: 0, icms: 0, ipi: 0 },
-    };
-    m[r.lado as "saida" | "entrada"] = {
-      produtos: r.produtos,
-      icms: r.icms,
-      ipi: r.ipi,
-    };
-    meses.set(r.mes, m);
-  }
-  return apurar(
-    empresa.regime as Parameters<typeof apurar>[0],
-    [...meses.values()],
-    mes,
+    .groupBy(mesDoc, documentoFiscal.lado, documentoItem.cfop);
+  const meses = totaisPorMes(
+    rows.map((r) => ({ ...r, lado: r.lado as "entrada" | "saida" })),
   );
+  return apurar(empresa.regime as Parameters<typeof apurar>[0], meses, mes);
 }
 
 /** Guides launched for the month, with their título state. */

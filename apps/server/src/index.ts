@@ -1,4 +1,5 @@
 import { createContext } from "@gestor-financeiro/api/context";
+import { entregarWebhooks } from "@gestor-financeiro/api/modules/integracao/webhooks";
 import { sincronizarPlanilhas } from "@gestor-financeiro/api/modules/relatorios/planilha";
 import { appRouter, publicRouter } from "@gestor-financeiro/api/routers/index";
 import { auth } from "@gestor-financeiro/auth";
@@ -156,3 +157,9 @@ if (env.GOOGLE_CLIENT_ID) {
     15 * 60_000,
   );
 }
+
+// Outbound ERP webhooks: each endpoint is checked about every 30 seconds.
+setInterval(
+  () => entregarWebhooks().catch((e) => console.error("webhooks", e)),
+  30_000,
+);

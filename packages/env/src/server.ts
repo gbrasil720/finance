@@ -27,6 +27,7 @@ export const env = createEnv({
     ABACATEPAY_PRODUTO_ESSENCIAL: z.string().min(1).optional(),
     ABACATEPAY_PRODUTO_PROFISSIONAL: z.string().min(1).optional(),
     ABACATEPAY_PRODUTO_EMPRESARIAL: z.string().min(1).optional(),
+    ABACATEPAY_PRODUTO_FISCAL: z.string().min(1).optional(),
     CORS_ORIGIN: z.url(),
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),
     GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
