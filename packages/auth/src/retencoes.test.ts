@@ -72,7 +72,7 @@ describe("retenções", () => {
       ]),
     ).toThrow("duas vezes");
     expect(() =>
-      calcularRetencoes(1, [{ tributo: "inss", aliquota: 10000 }]),
+      calcularRetencoes(1, [{ tributo: "irrf", aliquota: 10000 }]),
     ).toThrow("todo o valor");
   });
 
@@ -83,5 +83,33 @@ describe("retenções", () => {
     expect(vencimentoRetencao("inss", "2026-05-02")).toBe("2026-06-19");
     expect(vencimentoRetencao("irrf", "2026-08-10")).toBe("2026-09-18");
     expect(vencimentoRetencao("iss", "2026-03-31")).toBe("2026-04-10");
+  });
+
+  test("INSS under R$ 10 is waived, R$ 10 is withheld", () => {
+    // 90,90 × 11% = 9,999 -> R$ 10,00: withheld (only below R$ 10 is waived)
+    expect(
+      calcularRetencoes(90_90, [{ tributo: "inss", aliquota: 1100 }])
+        .retencoes[0],
+    ).toMatchObject({ valor: 10_00, dispensada: false });
+    // 90,86 × 11% = 9,9946 -> 9,99: waived
+    const r = calcularRetencoes(90_86, [{ tributo: "inss", aliquota: 1100 }]);
+    expect(r.retencoes[0]).toMatchObject({ valor: 0, dispensada: true });
+    expect(r.liquido).toBe(90_86);
+  });
+
+  test("IRRF under R$ 10 is withheld but waits for the next DARF", () => {
+    const pouco = calcularRetencoes(600_00, [
+      { tributo: "irrf", aliquota: 150 },
+    ]);
+    expect(pouco.retencoes[0]).toMatchObject({
+      valor: 9_00,
+      dispensada: false,
+      acumular: true,
+    });
+    expect(pouco.liquido).toBe(591_00);
+    expect(
+      calcularRetencoes(666_67, [{ tributo: "irrf", aliquota: 150 }])
+        .retencoes[0],
+    ).toMatchObject({ valor: 10_00, acumular: false });
   });
 });
