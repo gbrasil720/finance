@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
   calcularRetencoes,
+  documentoGuia,
   irrfPf,
+  tributoDaGuia,
   valorRetido,
   vencimentoRetencao,
 } from "./retencoes";
@@ -138,5 +140,15 @@ describe("retenções", () => {
       calcularRetencoes(666_67, [{ tributo: "irrf", aliquota: 150 }])
         .retencoes[0],
     ).toMatchObject({ valor: 10_00, acumular: false });
+  });
+
+  test("IRRF guide carries its código de receita and reads back", () => {
+    expect(documentoGuia("irrf", "0588")).toBe("DARF 0588");
+    expect(documentoGuia("csrf", "0588")).toBe("DARF 5952");
+    expect(tributoDaGuia("DARF 3208")).toBe("irrf");
+    expect(tributoDaGuia("DARF 1708")).toBe("irrf");
+    expect(tributoDaGuia("DARF 5952")).toBe("csrf");
+    expect(tributoDaGuia("DARF 9999")).toBeNull();
+    expect(tributoDaGuia(null)).toBeNull();
   });
 });

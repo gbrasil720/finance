@@ -267,6 +267,13 @@
       "when": 1797269166421,
       "tag": "0037_nfse_emissao",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797271240067,
+      "tag": "0038_natureza_rendimento",
+      "breakpoints": true
     }
   ]
 }

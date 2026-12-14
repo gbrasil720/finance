@@ -1,3 +1,9 @@
+import {
+  codigosNatureza,
+  levaNatureza,
+  naturezaDe,
+  naturezasRendimento,
+} from "@gestor-financeiro/auth/natureza-rendimento";
 import type { Situacao } from "@gestor-financeiro/auth/planos";
 import type { TributoRetencao } from "@gestor-financeiro/auth/retencoes";
 import {
@@ -19,6 +25,7 @@ import { ORPCError } from "@orpc/server";
 import {
   and,
   asc,
+  desc,
   eq,
   gte,
   ilike,
@@ -82,6 +89,8 @@ const dados = z.object({
   observacao: opcional(z.string().trim().max(1000)),
   // With withholdings, valor is the gross amount and the título keeps the net.
   retencoes: retencoesInput.optional(),
+  // EFD-Reinf natRend; kept only on a conta a pagar with IRRF withheld.
+  naturezaRendimento: opcional(z.enum(codigosNatureza, "Natureza inválida")),
 });
 const cadastroInvalido =
   "Fornecedor, categoria, centro de custo ou conta não encontrado";
@@ -100,6 +109,26 @@ export async function limiteAprovacao({
 }
 
 type Natureza = "pagar" | "receber";
+
+/**
+ * The natureza do rendimento only means something where the Reinf sends the
+ * payment: IRRF withheld, or CSRF from a PJ (R-4020 sends CSRF alone too).
+ */
+const naturezaSe = (
+  natureza: Natureza,
+  calc: { retencoes: { tributo: string }[] } | null,
+  pf: boolean,
+  codigo: string | undefined,
+) =>
+  natureza === "pagar" &&
+  calc &&
+  levaNatureza({
+    pf,
+    irrf: calc.retencoes.some((r) => r.tributo === "irrf"),
+    csrf: calc.retencoes.some((r) => r.tributo === "csrf"),
+  })
+    ? (codigo ?? null)
+    : null;
 
 /** Loads títulos under RLS and row locks, failing if any is missing. */
 async function travar(tx: Tx, natureza: Natureza, lista: string[]) {
@@ -213,10 +242,9 @@ function titulos(natureza: Natureza) {
       }),
     )
     .handler(async ({ context, input: { repetir, retencoes, ...base } }) => {
+      const pf = await pagaPf(context.tx, natureza, base.pessoaId);
       const calc = retencoes?.length
-        ? calcular(base.valor, retencoes, {
-            pf: await pagaPf(context.tx, natureza, base.pessoaId),
-          })
+        ? calcular(base.valor, retencoes, { pf })
         : null;
       if (calc && repetir) {
         throw new ORPCError("BAD_REQUEST", {
@@ -237,6 +265,12 @@ function titulos(natureza: Natureza) {
         ...base,
         organizationId: context.organizationId,
         natureza,
+        naturezaRendimento: naturezaSe(
+          natureza,
+          calc,
+          pf,
+          base.naturezaRendimento,
+        ),
         valor: calc
           ? calc.liquido
           : parcelado && i === 0
@@ -285,10 +319,9 @@ function titulos(natureza: Natureza) {
         ? limiteAprovacao(context)
         : null);
       const { retencoes, ...d } = input.dados;
+      const pf = await pagaPf(context.tx, natureza, d.pessoaId);
       const calc = retencoes?.length
-        ? calcular(d.valor, retencoes, {
-            pf: await pagaPf(context.tx, natureza, d.pessoaId),
-          })
+        ? calcular(d.valor, retencoes, { pf })
         : null;
       const [row] = await referencia(
         context.tx
@@ -304,6 +337,12 @@ function titulos(natureza: Natureza) {
             contaFinanceiraId: d.contaFinanceiraId ?? null,
             documento: d.documento ?? null,
             observacao: d.observacao ?? null,
+            naturezaRendimento: naturezaSe(
+              natureza,
+              calc,
+              pf,
+              d.naturezaRendimento,
+            ),
             // Any edit voids the approval: supplier or boleto could be swapped.
             requerAprovacao: limite !== null && d.valor >= limite,
             aprovadoEm: null,
@@ -485,10 +524,119 @@ const config = {
     }),
 };
 
+/**
+ * Natureza do rendimento to start the form with: the last one used for the
+ * supplier, else the last one used in the category. The user may change it.
+ * ponytail: the category has no natureza of its own; its latest use stands
+ * in, until a default per category is asked for.
+ */
+const sugerirNatureza = orgProcedure
+  .input(
+    z.object({ pessoaId: opcional(z.uuid()), contaId: opcional(z.uuid()) }),
+  )
+  .handler(async ({ context, input }) => {
+    // Only codes for the supplier's kind: a PF never gets a 15xxx.
+    const pf = input.pessoaId
+      ? await pagaPf(context.tx, "pagar", input.pessoaId)
+      : null;
+    const doTipo =
+      pf === null
+        ? undefined
+        : inArray(
+            titulo.naturezaRendimento,
+            naturezasRendimento
+              .filter((n) => n.beneficiario === (pf ? "pf" : "pj"))
+              .map((n) => n.codigo),
+          );
+    for (const [origem, filtro] of [
+      ["fornecedor", input.pessoaId && eq(titulo.pessoaId, input.pessoaId)],
+      ["categoria", input.contaId && eq(titulo.contaId, input.contaId)],
+    ] as const) {
+      if (!filtro) continue;
+      const [t] = await context.tx
+        .select({ codigo: titulo.naturezaRendimento })
+        .from(titulo)
+        .where(
+          and(
+            eq(titulo.natureza, "pagar"),
+            isNotNull(titulo.naturezaRendimento),
+            filtro,
+            doTipo,
+          ),
+        )
+        .orderBy(desc(titulo.createdAt))
+        .limit(1);
+      if (t?.codigo) return { codigo: t.codigo, origem };
+    }
+    return null;
+  });
+
+/**
+ * Changes only the natureza do rendimento, also of a paid título: the Reinf
+ * is generated after the payment, and that is when a wrong or missing code
+ * shows up. The open IRRF guide follows the new código de receita; a paid
+ * one is left as it was.
+ */
+const corrigirNatureza = editar
+  .input(
+    z.object({
+      id: z.uuid(),
+      naturezaRendimento: z
+        .enum(codigosNatureza, "Natureza inválida")
+        .nullable(),
+    }),
+  )
+  .handler(async ({ context, input }) => {
+    const [atual] = await travar(context.tx, "pagar", [input.id]);
+    const t = achou(atual);
+    exigirNaoGuia(t);
+    if (t.canceladoEm)
+      throw new ORPCError("BAD_REQUEST", {
+        message: `"${t.descricao}" está cancelada`,
+      });
+    const pf = await pagaPf(context.tx, "pagar", t.pessoaId);
+    const tributos = (
+      await context.tx
+        .select({ tributo: retencao.tributo })
+        .from(retencao)
+        .where(eq(retencao.tituloId, t.id))
+    ).map((r) => r.tributo);
+    if (
+      !levaNatureza({
+        pf,
+        irrf: tributos.includes("irrf"),
+        csrf: tributos.includes("csrf"),
+      })
+    )
+      throw new ORPCError("BAD_REQUEST", {
+        message: `"${t.descricao}" não tem IRRF nem CSRF retido: não vai para a Reinf`,
+      });
+    const n = naturezaDe(input.naturezaRendimento);
+    if (n && n.beneficiario !== (pf ? "pf" : "pj"))
+      throw new ORPCError("BAD_REQUEST", {
+        message: `A natureza ${n.codigo} é para pessoa ${n.beneficiario === "pf" ? "física" : "jurídica"}`,
+      });
+    const [row] = await context.tx
+      .update(titulo)
+      .set({ naturezaRendimento: input.naturezaRendimento })
+      .where(eq(titulo.id, t.id))
+      .returning();
+    const novo = achou(row);
+    await sincronizarGuias(context, novo, await limiteAprovacao(context));
+    await log(context, "corrigir-natureza", "titulo", t.id, {
+      descricao: t.descricao,
+      antes: t.naturezaRendimento,
+      depois: input.naturezaRendimento,
+    });
+    return novo;
+  });
+
 const { baixar: pagar, ...pagarBase } = titulos("pagar");
 export const pagarModule = {
   ...pagarBase,
   pagar,
+  sugerirNatureza,
+  corrigirNatureza,
   aprovar: aprovarTitulos,
   config,
 };

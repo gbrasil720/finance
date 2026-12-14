@@ -20,6 +20,7 @@ import { formatDocument } from "../cadastros/shared";
 import { friendlyError, Retry } from "../company/common";
 import { Download } from "../company/icons";
 import { Money } from "../tesouraria/shared";
+import { NatureFix } from "./nature-fix";
 import type { Period } from "./page";
 
 const files = {
@@ -213,6 +214,7 @@ function Reinf({ company, mes }: Pick<Period, "company" | "mes">) {
           {item}
         </Alert>
       ))}
+      <NatureFix company={company} items={data.corrigir} />
       {!!data.eventos.length && (
         <div className="budget-scroll min-w-0">
           <Table aria-label="Eventos e retenções da EFD-Reinf">

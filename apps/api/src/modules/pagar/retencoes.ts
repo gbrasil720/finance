@@ -1,11 +1,13 @@
+import { darfIrrf } from "@gestor-financeiro/auth/natureza-rendimento";
 import {
   calcularRetencoes,
   contaDoPagamento,
-  guiaRetencao,
+  documentoGuia,
   nomesRetencao,
   precisaAcumular,
   type RetencaoInput,
   type TributoRetencao,
+  tributoDaGuia,
   tributosRetencao,
   vencimentoRetencao,
 } from "@gestor-financeiro/auth/retencoes";
@@ -85,8 +87,13 @@ const precisaGuia = (origem: Titulo, r: { tributo: string; valor: number }) =>
   r.valor > 0 &&
   !precisaAcumular(r.tributo as TributoRetencao, r.valor);
 
-/** Fields a guide copies from its origin, so it follows every edit. */
-const daOrigem = (origem: Titulo, tributo: TributoRetencao) => ({
+/**
+ * Fields a guide copies from its origin, so it follows every edit. The IRRF
+ * DARF takes the código de receita of the natureza do rendimento (`pf`: the
+ * supplier has a CPF, for the default when there is none).
+ */
+const daOrigem = (origem: Titulo, tributo: TributoRetencao, pf: boolean) => ({
+  documento: documentoGuia(tributo, darfIrrf(origem.naturezaRendimento, pf)),
   descricao: `${nomesRetencao[tributo]} retido: ${origem.descricao}`.slice(
     0,
     200,
@@ -103,16 +110,16 @@ async function novaGuia(
   tributo: TributoRetencao,
   valor: number,
   limite: number | null,
+  pf: boolean,
 ) {
   const [g] = await context.tx
     .insert(titulo)
     .values({
-      ...daOrigem(origem, tributo),
+      ...daOrigem(origem, tributo, pf),
       organizationId: context.organizationId,
       natureza: "pagar",
       origemId: origem.id,
       valor,
-      documento: guiaRetencao[tributo],
       requerAprovacao: limite !== null && valor >= limite,
       userId: context.session.user.id,
     })
@@ -131,9 +138,10 @@ export async function gravarRetencoes(
   calc: ReturnType<typeof calcularRetencoes>,
   limite: number | null,
 ) {
+  const pf = await pagaPf(context.tx, origem.natureza, origem.pessoaId);
   for (const r of calc.retencoes) {
     const guiaId = precisaGuia(origem, r)
-      ? await novaGuia(context, origem, r.tributo, r.valor, limite)
+      ? await novaGuia(context, origem, r.tributo, r.valor, limite, pf)
       : null;
     await context.tx.insert(retencao).values({
       organizationId: context.organizationId,
@@ -243,18 +251,26 @@ export async function sincronizarGuias(
   limite: number | null,
 ) {
   const rows = await guiasDe(context.tx, origem.id);
+  const pf = await pagaPf(context.tx, origem.natureza, origem.pessoaId);
   for (const { retencao: r, guia } of rows) {
     if (!precisaGuia(origem, r) || guia?.pagoEm) continue;
     const tributo = r.tributo as TributoRetencao;
     if (!guia || guia.canceladoEm) {
-      const guiaId = await novaGuia(context, origem, tributo, r.valor, limite);
+      const guiaId = await novaGuia(
+        context,
+        origem,
+        tributo,
+        r.valor,
+        limite,
+        pf,
+      );
       await context.tx
         .update(retencao)
         .set({ guiaId })
         .where(eq(retencao.id, r.id));
       continue;
     }
-    const campos = daOrigem(origem, tributo);
+    const campos = daOrigem(origem, tributo, pf);
     if (
       (Object.keys(campos) as (keyof typeof campos)[]).some(
         (k) => campos[k] !== guia[k],
@@ -295,6 +311,29 @@ export async function retencoesDos(tx: Tx, ids: string[]) {
     })
     .from(retencao)
     .where(inArray(retencao.tituloId, ids));
+  // IRRF código de receita of each origin: IRRF under R$ 10 waits for the
+  // next DARF of that same code, never another one.
+  const origensIrrf = new Map(
+    (rows.length
+      ? await tx
+          .select({
+            id: titulo.id,
+            natureza: titulo.natureza,
+            naturezaRendimento: titulo.naturezaRendimento,
+            documento: pessoa.documento,
+          })
+          .from(titulo)
+          .leftJoin(pessoa, eq(pessoa.id, titulo.pessoaId))
+          .where(inArray(titulo.id, [...new Set(rows.map((r) => r.tituloId))]))
+      : []
+    ).map((t) => [
+      t.id,
+      darfIrrf(
+        t.naturezaRendimento,
+        t.natureza === "pagar" && t.documento?.length === 11,
+      ),
+    ]),
+  );
   // Guides in the page, cancelled ones included, and where they came from.
   const origem = alias(titulo, "origem");
   const filhas = await tx
@@ -311,8 +350,7 @@ export async function retencoesDos(tx: Tx, ids: string[]) {
     origens.set(f.id, {
       id: f.origemId,
       descricao: f.descricao,
-      tributo:
-        tributosRetencao.find((t) => guiaRetencao[t] === f.documento) ?? "",
+      tributo: tributoDaGuia(f.documento) ?? "",
     });
   const guiaIds = rows.flatMap((r) => (r.guiaId ? [r.guiaId] : []));
   const guias = guiaIds.length
@@ -321,6 +359,7 @@ export async function retencoesDos(tx: Tx, ids: string[]) {
           id: titulo.id,
           valor: titulo.valor,
           vencimento: titulo.vencimento,
+          documento: titulo.documento,
           pagoEm: titulo.pagoEm,
           canceladoEm: titulo.canceladoEm,
         })
@@ -335,6 +374,7 @@ export async function retencoesDos(tx: Tx, ids: string[]) {
       tributo: r.tributo as TributoRetencao,
       dispensada: r.valor === 0,
       acumular: precisaAcumular(r.tributo as TributoRetencao, r.valor),
+      darf: r.tributo === "irrf" ? (origensIrrf.get(tituloId) ?? null) : null,
       guia: guias.find((g) => g.id === guiaId) ?? null,
     });
     porTitulo.set(tituloId, lista);
@@ -349,10 +389,12 @@ type Linha = {
   valor: number;
   dispensada: boolean;
   acumular: boolean;
+  darf: string | null; // IRRF código de receita
   guia: {
     id: string;
     valor: number;
     vencimento: string;
+    documento: string | null;
     pagoEm: string | null;
     canceladoEm: Date | null;
   } | null;

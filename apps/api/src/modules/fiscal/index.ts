@@ -667,6 +667,8 @@ export const fiscalModule = {
       })),
       pendencias: r.pendencias,
       avisos: r.avisos,
+      // Títulos whose natureza do rendimento to fix (pagar.corrigirNatureza).
+      corrigir: r.corrigir,
     };
   }),
 
@@ -1126,7 +1128,12 @@ async function reinfDo(
     valor: retencao.valor,
   };
   const pagos = await tx
-    .select({ ...base, data: titulo.pagoEm })
+    .select({
+      ...base,
+      data: titulo.pagoEm,
+      aliquota: retencao.aliquota,
+      natRend: titulo.naturezaRendimento,
+    })
     .from(retencao)
     .innerJoin(titulo, eq(titulo.id, retencao.tituloId))
     .leftJoin(pessoa, eq(pessoa.id, titulo.pessoaId))
@@ -1147,14 +1154,18 @@ async function reinfDo(
   const pagamentos = new Map<string, PagamentoReinf>();
   for (const p of pagos) {
     const atual = pagamentos.get(p.id) ?? {
+      id: p.id,
       titulo: p.descricao,
       documento: p.documento,
       data: p.data ?? ini,
       bruto: p.bruto,
       irrf: null,
       csrf: null,
+      natRend: p.natRend,
     };
-    atual[p.tributo as "irrf" | "csrf"] = { base: p.base, valor: p.valor };
+    if (p.tributo === "irrf")
+      atual.irrf = { base: p.base, valor: p.valor, aliquota: p.aliquota };
+    else atual.csrf = { base: p.base, valor: p.valor };
     pagamentos.set(p.id, atual);
   }
 

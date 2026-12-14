@@ -44,6 +44,9 @@ export const titulo = pgTable(
     contaFinanceiraId: uuid("conta_financeira_id"),
     documento: text("documento"),
     observacao: text("observacao"),
+    // Natureza do rendimento for the EFD-Reinf (R-4010/R-4020 natRend), when
+    // IRRF is withheld; codes in auth/natureza-rendimento.ts.
+    naturezaRendimento: text("natureza_rendimento"),
     // Installments and recurrences share grupo_id.
     grupoId: uuid("grupo_id"),
     parcela: integer("parcela").default(1).notNull(),
@@ -105,6 +108,10 @@ export const titulo = pgTable(
     }),
     check("titulo_valor_positivo", sql`${t.valor} > 0`),
     check(
+      "titulo_natureza_rendimento",
+      sql`${t.naturezaRendimento} ~ '^[0-9]{5}$'`,
+    ),
+    check(
       "titulo_parcela_valida",
       sql`${t.parcela} between 1 and ${t.parcelas}`,
     ),
@@ -118,6 +125,10 @@ export const titulo = pgTable(
       t.vencimento,
     ),
     index("titulo_grupo_idx").on(t.grupoId),
+    // Suggestion: the last natureza used for the same supplier.
+    index("titulo_org_pessoa_natureza_idx")
+      .on(t.organizationId, t.pessoaId, t.createdAt)
+      .where(sql`${t.naturezaRendimento} is not null`),
     uniqueIndex("titulo_org_externo_uidx")
       .on(t.organizationId, t.externoId)
       .where(sql`${t.externoId} is not null`),

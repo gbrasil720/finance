@@ -115,3 +115,16 @@
   padding-top: 10px;
   font-variant-numeric: tabular-nums;
 }
+.pay-nature {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workspace .pay-nature p {
+  font-size: 13px;
+  margin: 0;
+}
+.workspace .pay-nature .pay-nature-warning {
+  color: #8a4b08;
+}
