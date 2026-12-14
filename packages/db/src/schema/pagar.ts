@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -60,6 +61,10 @@ export const titulo = pgTable(
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     // Id in the company's ERP, for idempotent upserts through the API.
     externoId: text("externo_id"),
+    // Set on a withholding guide: the título the tax was withheld from. It
+    // stays when the guide is cancelled, so the ERP still sees where it came
+    // from (retencao.guia_id points at the current guide only).
+    origemId: uuid("origem_id").references((): AnyPgColumn => titulo.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
