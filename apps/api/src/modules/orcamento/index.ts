@@ -6,6 +6,7 @@ import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { can, exige, orgProcedure } from "../../index";
 import { log, referencia } from "../helpers";
+import { brutoSql, naoEGuia } from "../pagar/retencoes";
 
 // Leitura: qualquer membro. Escrita: admin e financeiro.
 const editar = can({ cadastro: ["editar"] }).use(exige("orcamento"));
@@ -25,7 +26,8 @@ const noCentro = (c: string | null | undefined) =>
 /**
  * Realised per plan account and month: non-cancelled títulos by competência
  * (due date when there is none), the same basis as the DRE. Payables and
- * receivables both count as positive amounts on their own accounts.
+ * receivables both count as positive amounts on their own accounts, at the
+ * gross amount, without withholding guides (see relatorios/totais).
  */
 function realizado(tx: Tx, a: number, c: string | null | undefined) {
   const mes = sql<number>`extract(month from coalesce(${titulo.competencia}, ${titulo.vencimento}))::int`;
@@ -33,12 +35,13 @@ function realizado(tx: Tx, a: number, c: string | null | undefined) {
     .select({
       contaId: sql<string>`${titulo.contaId}`,
       mes,
-      valor: sql<number>`sum(${titulo.valor})::bigint`.mapWith(Number),
+      valor: sql<number>`sum(${brutoSql})::bigint`.mapWith(Number),
     })
     .from(titulo)
     .where(
       and(
         isNull(titulo.canceladoEm),
+        naoEGuia,
         isNotNull(titulo.contaId),
         sql`extract(year from coalesce(${titulo.competencia}, ${titulo.vencimento})) = ${a}`,
         c === undefined

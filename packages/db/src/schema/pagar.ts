@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -60,6 +61,10 @@ export const titulo = pgTable(
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     // Id in the company's ERP, for idempotent upserts through the API.
     externoId: text("externo_id"),
+    // Set on a withholding guide: the título the tax was withheld from. It
+    // stays when the guide is cancelled, so the ERP still sees where it came
+    // from (retencao.guia_id points at the current guide only).
+    origemId: uuid("origem_id").references((): AnyPgColumn => titulo.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -131,4 +136,38 @@ export const configFinanceira = pgTable(
     limiteAprovacao: bigint("limite_aprovacao", { mode: "number" }),
   },
   () => [tenantPolicy()],
+).enableRLS();
+
+/**
+ * A tax withheld on a service título (IRRF, CSRF, INSS, ISS). On a conta a
+ * pagar the company owes it to the government: guia_id is the título a pagar
+ * launched for it. On a conta a receber it was withheld by the client and is
+ * a credit to offset. valor 0 = waived (CSRF up to R$ 10).
+ */
+export const retencao = pgTable(
+  "retencao",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    tituloId: uuid("titulo_id")
+      .notNull()
+      .references(() => titulo.id, { onDelete: "cascade" }),
+    tributo: text("tributo").notNull(),
+    aliquota: integer("aliquota").notNull(), // hundredths of a percent
+    base: bigint("base", { mode: "number" }).notNull(),
+    valor: bigint("valor", { mode: "number" }).notNull(),
+    guiaId: uuid("guia_id").references(() => titulo.id),
+  },
+  (t) => [
+    check(
+      "retencao_tributo",
+      sql`${t.tributo} in ('irrf', 'csrf', 'inss', 'iss')`,
+    ),
+    check("retencao_valores", sql`${t.aliquota} > 0 and ${t.valor} >= 0`),
+    uniqueIndex("retencao_titulo_tributo_uidx").on(t.tituloId, t.tributo),
+    index("retencao_guia_idx").on(t.guiaId),
+    tenantPolicy(),
+  ],
 ).enableRLS();

@@ -239,6 +239,20 @@
       "when": 1797265779214,
       "tag": "0033_nfse",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797266239988,
+      "tag": "0034_retencao",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797266247606,
+      "tag": "0035_retencao_grants",
+      "breakpoints": true
     }
   ]
 }

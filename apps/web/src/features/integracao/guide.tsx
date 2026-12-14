@@ -59,6 +59,16 @@ export function Guide() {
   -d '{"natureza":"pagar","descricao":"Compra","valor":50000,"vencimento":"2027-01-20"}'`}</code>
         </pre>
       </div>
+      <div className="grid min-w-0 gap-2">
+        <p>
+          Títulos com retenções na fonte trazem <code>valor</code> (líquido),{" "}
+          <code>bruto</code> e <code>retencoes</code> (
+          <code>{"{ tipo, valor, guiaId }"}</code>). As guias dessas retenções
+          vêm com <code>origemId</code>, o título de onde saíram. Um título com
+          retenções só pode ser alterado ou cancelado no app: o PUT e o DELETE
+          respondem 409.
+        </p>
+      </div>
       <div className="grid min-w-0 gap-2 border-t pt-4">
         <h3 className="font-medium">Como receber webhooks</h3>
         <p>

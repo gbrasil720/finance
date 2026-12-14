@@ -19,6 +19,7 @@ import {
   type Natureza,
   useRefresh,
 } from "./shared";
+import { calculateTaxes, initialTaxes, Withholding } from "./withholding";
 
 // Native barcode reader (Chrome, Edge, Android); ZXing elsewhere (Safari,
 // Firefox), loaded only when needed. Boletos use ITF.
@@ -98,7 +99,11 @@ export function BillForm({
   const { busy, feedback, run } = useAction();
   const refresh = useRefresh(company, natureza);
   const { api, role, person } = billConfig[natureza];
-  const [raw, amount] = useState(bill ? decimal(bill.valor) : "");
+  const [raw, amount] = useState(bill ? decimal(bill.bruto) : "");
+  const [taxes, setTaxes] = useState(() => initialTaxes(bill));
+  const summary = taxes.some((t) => t.checked)
+    ? calculateTaxes(raw, taxes)
+    : null;
   const [vencimento, due] = useState(bill?.vencimento ?? "");
   const [documento, document] = useState(bill?.documento ?? "");
   const [invalid, error] = useState(false);
@@ -148,7 +153,9 @@ export function BillForm({
               const valor = cents(raw);
               if (valor <= 0)
                 throw new UserError("Informe um valor maior que zero.");
+              if (summary?.error) throw new UserError(summary.error);
               const dados = {
+                retencoes: summary?.items,
                 descricao: String(fields.get("descricao")).trim(),
                 valor,
                 vencimento,
@@ -235,7 +242,11 @@ export function BillForm({
           />
           <div className="pay-fields">
             <Label>
-              {modo === "parcelado" ? "Valor total (R$)" : "Valor (R$)"}
+              {summary
+                ? "Valor bruto (R$)"
+                : modo === "parcelado"
+                  ? "Valor total (R$)"
+                  : "Valor (R$)"}
               <Input
                 required
                 inputMode="decimal"
@@ -261,7 +272,7 @@ export function BillForm({
                 defaultValue={bill?.competencia ?? ""}
               />
             </Label>
-            {!bill && (
+            {!bill && !summary && (
               <Label>
                 Repetir
                 <Select aria-label="Repetir" value={modo} onValueChange={mode}>
@@ -272,6 +283,14 @@ export function BillForm({
               </Label>
             )}
           </div>
+          {modo === "nenhuma" && !bill?.origem && (
+            <Withholding
+              taxes={taxes}
+              change={setTaxes}
+              summary={summary}
+              receiving={natureza === "receber"}
+            />
+          )}
           {modo !== "nenhuma" && (
             <>
               <Label>
