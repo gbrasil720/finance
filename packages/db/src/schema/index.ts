@@ -3,6 +3,7 @@ export * from "./audit";
 export * from "./auth";
 export * from "./cadastros";
 export * from "./conciliacao";
+export * from "./fiscal";
 export * from "./integracao";
 export * from "./orcamento";
 export * from "./pagar";

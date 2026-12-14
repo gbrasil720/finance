@@ -40,6 +40,7 @@ import {
   Budget,
   CashFlow,
   CompanyIcon,
+  Fiscal,
   Integration,
   Members,
   NewCompany,
@@ -75,6 +76,7 @@ export function Shell() {
       | "/conciliacao"
       | "/fluxo-caixa"
       | "/orcamento"
+      | "/fiscal"
       | "/relatorios"
       | "/contas-a-pagar"
       | "/contas-a-receber"
@@ -136,6 +138,7 @@ export function Shell() {
         {item("Fluxo de caixa", CashFlow, "/fluxo-caixa")}
         {item("Orçamento", Budget, "/orcamento")}
         {item("Relatórios", Reports, "/relatorios")}
+        {item("Fiscal", Fiscal, "/fiscal")}
         {item("Contas a pagar", Payable, "/contas-a-pagar")}
         {item("Contas a receber", Receivable, "/contas-a-receber")}
         <small>Configurações</small>

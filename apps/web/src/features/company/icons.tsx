@@ -56,3 +56,6 @@ export const Reports = glyph("M5 3h14v18H5zM8 7h8M8 17v-3m4 3v-7m4 7v-5");
 export const Integration = glyph(
   "M8 3v5m8-5v5M5 8h14v2a7 7 0 0 1-14 0zM12 17v4",
 );
+export const Fiscal = glyph(
+  "M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 7h6m-6 4h6m-6 4h3",
+);

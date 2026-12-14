@@ -148,6 +148,20 @@
       "when": 1797178521708,
       "tag": "0020_assentos_usados",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797178871261,
+      "tag": "0021_modulo12_fiscal",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797178878960,
+      "tag": "0022_fiscal_grants",
+      "breakpoints": true
     }
   ]
 }

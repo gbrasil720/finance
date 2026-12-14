@@ -1,0 +1,51 @@
+import { Button } from "@gestor-financeiro/ui/components/button";
+import { useState } from "react";
+import { iso } from "../tesouraria/shared";
+import { Assessment } from "./assessment";
+import { Notes } from "./notes";
+import "../fluxo/cash.css";
+import "../orcamento/budget.css";
+
+export type Period = { company: string; mes: string; write: boolean };
+export function FiscalPage(props: Omit<Period, "mes">) {
+  const [view, setView] = useState("Notas");
+  const [mes, setMonth] = useState(() => iso().slice(0, 7));
+  return (
+    <section className="budget cash">
+      <div className="cash-line">
+        <h1>Fiscal e tributário</h1>
+        <label>
+          Competência
+          <input
+            type="month"
+            required
+            min="0001-01"
+            max="9999-12"
+            value={mes}
+            onChange={(e) => {
+              if (e.target.validity.valid) setMonth(e.target.value);
+            }}
+          />
+        </label>
+      </div>
+      <div className="cash-line mt-4">
+        <div className="cash-options">
+          {["Notas", "Apuração"].map((label) => (
+            <Button
+              key={label}
+              variant="ghost"
+              aria-pressed={view === label}
+              onClick={() => setView(label)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div hidden={view !== "Notas"}>
+        <Notes {...props} mes={mes} />
+      </div>
+      {view === "Apuração" && <Assessment key={mes} {...props} mes={mes} />}
+    </section>
+  );
+}

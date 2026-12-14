@@ -1,0 +1,182 @@
+import { Button } from "@gestor-financeiro/ui/components/button";
+import { Card } from "@gestor-financeiro/ui/components/card";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { toast } from "sonner";
+import { client } from "@/utils/orpc";
+import { friendlyError, Retry } from "../company/common";
+import { Footer, Modal } from "../company/modal";
+import { useRefresh } from "../pagar/shared";
+import { Money } from "../tesouraria/shared";
+import type { Period } from "./page";
+
+type Line = NonNullable<
+  Awaited<ReturnType<typeof client.fiscal.apuracao>>["linhas"]
+>[number];
+
+function Launch({
+  line,
+  company,
+  mes,
+  close,
+}: {
+  line: Line;
+  company: string;
+  mes: string;
+  close: () => void;
+}) {
+  const cache = useQueryClient();
+  const refresh = useRefresh(company, "pagar");
+  const mutation = useMutation({
+    mutationFn: (vencimento: string) =>
+      client.fiscal.lancarGuia({ mes, tributo: line.tributo, vencimento }),
+    onSuccess: () => {
+      toast.success("Guia lançada em contas a pagar.");
+      close();
+    },
+    onError: (error) =>
+      toast.error(friendlyError(error) ?? "Não foi possível lançar a guia."),
+    onSettled: () =>
+      Promise.all([
+        refresh(),
+        cache.invalidateQueries({ queryKey: ["fiscal", company, "apuracao"] }),
+      ]),
+  });
+  return (
+    <Modal
+      title={`Lançar guia de ${line.nome}`}
+      close={close}
+      busy={mutation.isPending}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          mutation.mutate(
+            String(new FormData(e.currentTarget).get("vencimento")),
+          );
+        }}
+      >
+        <p>
+          Será criado um título de{" "}
+          <strong>
+            <Money value={line.aRecolher} />
+          </strong>{" "}
+          em contas a pagar para {mes.split("-").reverse().join("/")}.
+        </p>
+        <label>
+          Vencimento
+          <input
+            type="date"
+            name="vencimento"
+            required
+            defaultValue={line.vencimento}
+          />
+        </label>
+        <Footer busy={mutation.isPending} label="Lançar guia" />
+      </form>
+    </Modal>
+  );
+}
+export function Assessment({ company, mes, write }: Period) {
+  const [selected, select] = useState<Line>();
+  const { data, isError } = useQuery({
+    queryKey: ["fiscal", company, "apuracao", mes],
+    queryFn: () => client.fiscal.apuracao({ mes }),
+  });
+  if (isError) return <Retry />;
+  if (!data) return <p>Carregando apuração…</p>;
+  if (!data.linhas)
+    return (
+      <Card className="panel empty">
+        <h2>Recolhimento pelo DAS</h2>
+        <p>
+          Para empresas do Simples Nacional e MEI, os tributos são pagos pelo
+          DAS. A apuração desse regime é feita fora deste módulo.
+        </p>
+      </Card>
+    );
+  return (
+    <Card className="panel">
+      <h2>Apuração mensal</h2>
+      <p>
+        Esta estimativa usa as NF-e importadas. Revise os valores com seu
+        contador antes de lançar as guias.
+      </p>
+      <div className="budget-scroll">
+        <table aria-label="Apuração mensal por tributo">
+          <thead>
+            <tr>
+              <th>Tributo</th>
+              <th>Débitos</th>
+              <th>Créditos</th>
+              <th>Saldo anterior</th>
+              <th>A recolher</th>
+              <th>Saldo credor</th>
+              <th>Guia</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.linhas.map((line) => {
+              const guide = line.guia;
+              return (
+                <tr key={line.tributo}>
+                  <th scope="row">{line.nome}</th>
+                  <td>
+                    <Money value={line.debito} />
+                  </td>
+                  <td>
+                    <Money value={line.credito} />
+                  </td>
+                  <td>
+                    <Money value={line.saldoAnterior} />
+                  </td>
+                  <td>
+                    <strong>
+                      <Money value={line.aRecolher} />
+                    </strong>
+                  </td>
+                  <td>
+                    <Money value={line.saldoCredor} />
+                  </td>
+                  <td>
+                    {guide && !guide.canceladoEm ? (
+                      <Link
+                        to="/contas-a-pagar"
+                        className="inline-flex flex-col items-end gap-1 hover:underline"
+                      >
+                        <span className="rounded-full bg-stone-100 px-2 py-1">
+                          {guide.pagoEm ? "Paga" : "Lançada"}
+                        </span>
+                        <span>
+                          <Money value={guide.valor} /> ·{" "}
+                          {guide.vencimento.split("-").reverse().join("/")}
+                        </span>
+                      </Link>
+                    ) : line.aRecolher <= 0 ? (
+                      "Nada a recolher"
+                    ) : write ? (
+                      <Button variant="outline" onClick={() => select(line)}>
+                        Lançar guia
+                      </Button>
+                    ) : (
+                      "Pendente"
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {selected && write && (
+        <Launch
+          line={selected}
+          company={company}
+          mes={mes}
+          close={() => select(undefined)}
+        />
+      )}
+    </Card>
+  );
+}

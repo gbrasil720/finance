@@ -2,7 +2,7 @@ import {
   hasPermission,
   type Permissions,
 } from "@gestor-financeiro/auth/permissions";
-import { planoDaEmpresa } from "@gestor-financeiro/auth/plano-empresa";
+import { empresaEPlano } from "@gestor-financeiro/auth/plano-empresa";
 import type { Recurso, Situacao } from "@gestor-financeiro/auth/planos";
 import { db } from "@gestor-financeiro/db";
 import { member } from "@gestor-financeiro/db/schema/auth";
@@ -66,12 +66,12 @@ export const orgProcedure = protectedProcedure.use(
     if (!membership) {
       throw new ORPCError("FORBIDDEN");
     }
-    const plano = await planoDaEmpresa(organizationId);
+    const { plano, empresa } = await empresaEPlano(organizationId);
     return withTenant(
       organizationId,
       async (tx) =>
         await next({
-          context: { tx, organizationId, member: membership, plano },
+          context: { tx, organizationId, member: membership, plano, empresa },
         }),
     );
   },

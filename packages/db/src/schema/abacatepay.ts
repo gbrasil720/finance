@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { tenantPolicy } from "./audit";
 import { organization } from "./auth";
 
@@ -20,6 +20,8 @@ export const assinatura = pgTable(
     abacatepayAssinaturaId: text("abacatepay_assinatura_id").notNull(),
     abacatepayClienteId: text("abacatepay_cliente_id"),
     abacatepayCheckoutId: text("abacatepay_checkout_id"),
+    // Fiscal add-on (module 12), contracted separately from the plan.
+    fiscal: boolean("fiscal").default(false).notNull(),
     atualizadaEm: timestamp("atualizada_em", { withTimezone: true })
       .defaultNow()
       .notNull(),
