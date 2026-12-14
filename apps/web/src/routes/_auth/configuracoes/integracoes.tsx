@@ -12,6 +12,7 @@ import { Retry } from "@/features/company/common";
 import { Erps } from "@/features/integracao/erps";
 import { Guide } from "@/features/integracao/guide";
 import { Keys } from "@/features/integracao/keys";
+import { operationLabel } from "@/features/integracao/model";
 import { Webhooks } from "@/features/integracao/webhooks";
 import { client } from "@/utils/orpc";
 
@@ -63,27 +64,6 @@ function Integrations() {
   );
 }
 
-const operations: Record<string, string> = {
-  webhook: "Webhook",
-  pessoa: "Pessoa",
-  titulo: "Título",
-  cancelar: "Cancelamento",
-};
-const erpNomes: Record<string, string> = {
-  omie: "Omie",
-  bling: "Bling",
-  totvs: "Protheus",
-  sap: "SAP Business One",
-};
-// ERP connector lines: erp:<erp> (sync) and erp:<erp>:baixa (payment sent back).
-function operationLabel(op: string) {
-  const [tipo, erp, baixa] = op.split(":");
-  if (tipo === "erp" && erp) {
-    const nome = erpNomes[erp] ?? erp;
-    return baixa ? `Baixa enviada ao ${nome}` : `Sincronização ${nome}`;
-  }
-  return operations[op] ?? "Outra operação";
-}
 function SyncLog({ company }: { company: string }) {
   const [errors, setErrors] = useState(false);
   const query = useInfiniteQuery({
