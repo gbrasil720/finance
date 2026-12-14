@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Validates the scenario files with the Receita's PVA, no GUI. Needs Docker.
 # The PVA is downloaded from gov.br and runs only inside a linux/amd64
 # container (it ships a 32-bit MySQL and a Linux JRE); see README.md.
@@ -7,7 +7,7 @@
 #
 # <work-dir> keeps the installed PVAs between runs. REDE=bridge lets the PVA
 # update its tables from the Receita (slow under emulation); default: none.
-set -eu
+set -euo pipefail
 W=$(cd "$1" && pwd)
 D=$(cd "$(dirname "$0")" && pwd)
 EFD=https://servicos.receita.fazenda.gov.br/publico/programas/Sped/SpedFiscal/SpedEFD_linux_x86_64-6.2.1.sh
@@ -40,5 +40,11 @@ for t in efd contribuicoes; do
   echo "== $t"
   docker run --rm --platform linux/amd64 --network "${REDE:-none}" -v "$W/$t:/pva" -v "$W/$t-harness:/harness:ro" -v "$W/arquivos:/arq" -w /pva gf-pva-runner \
     sh -c "xvfb-run -a ./jre/bin/java -Dfile.encoding=ISO-8859-1 --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED -cp /harness:$main Validar $files" 2>&1 |
-    grep -E '^(# |## |ERRO|ADVERTENCIA)'
+    grep -E '^(# |## |ERRO|ADVERTENCIA)' | tee "$W/$t.out"
 done
+# "## importacao ... valido=false" is only the pre-check before the import;
+# the verdict is the "## validacao" line (and any ERRO).
+if grep -qE '^ERRO|^## validacao.*valido=false' "$W"/efd.out "$W"/contribuicoes.out; then
+  echo "PVA rejeitou algum arquivo" >&2
+  exit 1
+fi
