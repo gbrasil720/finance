@@ -24,6 +24,7 @@ import {
   gerarReinf,
   nomesEventoReinf,
   type PagamentoReinf,
+  RECIBO_REINF,
   type ServicoReinf,
 } from "@gestor-financeiro/auth/reinf";
 import {
@@ -94,6 +95,19 @@ const travarGuias = (tx: Tx) =>
 const mesInput = z
   .string()
   .regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/, "Mês inválido");
+const reinfInput = z.object({
+  mes: mesInput,
+  // Production restrita by default: see ambientesReinf.
+  ambiente: z.union([z.literal(1), z.literal(2)]).default(2),
+  // Receipt of each event already transmitted, by file name.
+  recibos: z
+    .record(
+      z.string().regex(/^R-\d{4}(-\d{11,14})?\.xml$/),
+      z.string().regex(RECIBO_REINF, "Recibo inválido"),
+    )
+    .default({}),
+});
+
 // Up to R$ 100 bi, in centavos.
 const centavosInput = z.number().int().min(0).max(10_000_000_000_000);
 const fimDoMes = (mes: string) => {
@@ -644,46 +658,44 @@ export const fiscalModule = {
    * The month's EFD-Reinf: which events go out and their totals, plus what
    * blocks the file. Nothing is signed or sent.
    */
-  reinf: ler
-    .input(z.object({ mes: mesInput }))
-    .handler(async ({ context, input }) => {
-      const r = await reinfDo(context, input.mes);
-      return {
-        eventos: r.eventos.map(({ xml: _, ...e }) => ({
-          ...e,
-          nome: nomesEventoReinf[e.evento],
-        })),
-        pendencias: r.pendencias,
-        avisos: r.avisos,
-      };
-    }),
+  reinf: ler.input(reinfInput).handler(async ({ context, input }) => {
+    const r = await reinfDo(context, input);
+    return {
+      eventos: r.eventos.map(({ xml: _, ...e }) => ({
+        ...e,
+        nome: nomesEventoReinf[e.evento],
+      })),
+      pendencias: r.pendencias,
+      avisos: r.avisos,
+    };
+  }),
 
   /**
    * The month's events as a .zip, one unsigned XML per event, for the
    * accountant to sign with the company's A1 certificate and transmit.
    */
-  reinfArquivo: ler
-    .input(z.object({ mes: mesInput }))
-    .handler(async ({ context, input }) => {
-      const r = await reinfDo(context, input.mes);
-      if (r.pendencias.length)
-        throw new ORPCError("BAD_REQUEST", {
-          message: r.pendencias.join("; "),
-          data: { pendencias: r.pendencias },
-        });
-      if (!r.eventos.length)
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Nenhuma retenção na competência: não há o que enviar",
-        });
-      await log(context, "gerar-reinf", "reinf", input.mes, {
-        eventos: r.eventos.map((e) => e.arquivo),
+  reinfArquivo: ler.input(reinfInput).handler(async ({ context, input }) => {
+    const r = await reinfDo(context, input);
+    if (r.pendencias.length)
+      throw new ORPCError("BAD_REQUEST", {
+        message: r.pendencias.join("; "),
+        data: { pendencias: r.pendencias },
       });
-      return new File(
-        [zip(r.eventos.map((e) => ({ nome: e.arquivo, texto: e.xml })))],
-        `Reinf-${r.cnpj}-${input.mes}.zip`,
-        { type: "application/zip" },
-      );
-    }),
+    if (!r.eventos.length)
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Nenhuma retenção na competência: não há o que enviar",
+      });
+    await log(context, "gerar-reinf", "reinf", input.mes, {
+      eventos: r.eventos.map((e) => e.arquivo),
+      ambiente: input.ambiente,
+      recibos: input.recibos,
+    });
+    return new File(
+      [zip(r.eventos.map((e) => ({ nome: e.arquivo, texto: e.xml })))],
+      `Reinf-${r.cnpj}-${input.mes}.zip`,
+      { type: "application/zip" },
+    );
+  }),
 
   /**
    * Launches the month's tax as a título a pagar (once per tax and month; ISS
@@ -1083,16 +1095,17 @@ async function atualizarIbsCbs(tx: Tx, nfe: Nfe) {
 /**
  * The month's withholdings as EFD-Reinf events. R-4000: IRRF/CSRF of the
  * contas a pagar paid in the month (the payment is the fato gerador).
- * R-2000: INSS of the services of the month (competência, else due date),
- * tomados (a pagar) and prestados (a receber). Cancelled títulos and waived
- * withholdings (valor 0) are left out.
+ * R-2000: INSS of the services of the month (competência, else due date;
+ * with no competência the invoice date is unknown and it becomes a pendência),
+ * tomados (a pagar) and prestados (a receber). Cancelled títulos are left
+ * out, and so are waived withholdings except CSRF, whose base still goes.
  * ponytail: IRRF withheld by a customer (a receber) is not sent: R-4080 is
  * only for the income the company itself pays (commissions, advertising:
  * natureza 20xxx), which a título does not tell apart.
  */
 async function reinfDo(
   context: { tx: Tx; organizationId: string; empresa: { regime: string } },
-  mes: string,
+  { mes, ambiente, recibos }: z.infer<typeof reinfInput>,
 ) {
   const { tx } = context;
   const ini = `${mes}-01`;
@@ -1118,8 +1131,11 @@ async function reinfDo(
         isNull(titulo.canceladoEm),
         gte(titulo.pagoEm, ini),
         lte(titulo.pagoEm, fim),
-        inArray(retencao.tributo, ["irrf", "csrf"]),
-        gt(retencao.valor, 0),
+        // Waived CSRF (valor 0) still goes, with its base only.
+        or(
+          and(eq(retencao.tributo, "irrf"), gt(retencao.valor, 0)),
+          eq(retencao.tributo, "csrf"),
+        ),
       ),
     )
     .orderBy(asc(titulo.pagoEm), asc(titulo.id));
@@ -1143,7 +1159,8 @@ async function reinfDo(
       ...base,
       natureza: titulo.natureza,
       nota: titulo.documento,
-      emissao: mesServico,
+      emissao: titulo.competencia,
+      aliquota: retencao.aliquota,
     })
     .from(retencao)
     .innerJoin(titulo, eq(titulo.id, retencao.tituloId))
@@ -1164,6 +1181,7 @@ async function reinfDo(
     documento: s.documento,
     nota: s.nota,
     emissao: s.emissao,
+    aliquota: s.aliquota,
     bruto: s.bruto,
     base: s.base,
     valor: s.valor,
@@ -1179,6 +1197,14 @@ async function reinfDo(
   };
   return {
     cnpj: empresa.cnpj,
-    ...gerarReinf(empresa, mes, [...pagamentos.values()], servicos, new Date()),
+    ...gerarReinf({
+      empresa,
+      mes,
+      pagamentos: [...pagamentos.values()],
+      servicos,
+      agora: new Date(),
+      ambiente,
+      recibos,
+    }),
   };
 }
