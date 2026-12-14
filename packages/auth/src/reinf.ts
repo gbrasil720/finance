@@ -62,6 +62,26 @@ export const avisosReinf = [
   `Tipo de serviço do INSS padrão: ${TIPO_SERVICO} (limpeza, conservação ou zeladoria).`,
   "R-4010/R-4020 usam a data do pagamento como fato gerador; se o crédito contábil veio antes, ajuste a data.",
   "R-1000 só precisa ir uma vez, na primeira entrega ou quando o cadastro mudar.",
+  "Se o mês já foi transmitido, gerar de novo cria duplicidade: para retificar um evento, informe o nº do recibo dele.",
+];
+
+/**
+ * tpAmb. The signed file carries it, so a file for production sent by
+ * mistake becomes a real fiscal record: production restrita (2) is the
+ * default until a test round has passed.
+ */
+export const ambientesReinf = { 1: "Produção", 2: "Produção restrita (teste)" };
+export type AmbienteReinf = 1 | 2;
+
+/** Receipt number of a transmitted event (nrRecibo). */
+export const RECIBO_REINF =
+  /^[0-9]{1,18}-[0-9]{2}-[0-9]{4}-[0-9]{4}-[0-9]{1,18}$/;
+/** Events that can be rectified (indRetif 2 + nrRecibo). */
+export const retificaveisReinf: EventoReinf[] = [
+  "R-2010",
+  "R-2020",
+  "R-4010",
+  "R-4020",
 ];
 
 export type EmpresaReinf = {
@@ -88,10 +108,24 @@ export type ServicoReinf = {
   titulo: string;
   documento: string | null; // the other party's CNPJ
   nota: string | null; // invoice number
-  emissao: string; // YYYY-MM-DD
+  // Invoice date (the título's competência): must fall in perApur.
+  emissao: string | null; // YYYY-MM-DD
   bruto: number;
   base: number;
   valor: number;
+  aliquota: number; // hundredths of a percent; 350 = prestador on CPRB
+};
+
+export type EntradaReinf = {
+  empresa: EmpresaReinf;
+  mes: string;
+  pagamentos: PagamentoReinf[];
+  servicos: ServicoReinf[];
+  agora: Date;
+  ambiente?: AmbienteReinf;
+  // Receipt of each event already transmitted, by file name: the event goes
+  // out as a rectification (indRetif 2).
+  recibos?: Record<string, string>;
 };
 
 export type ResumoEvento = {
@@ -139,6 +173,8 @@ function agrupar<T>(itens: T[], chave: (i: T) => string) {
   for (const i of itens) m.set(chave(i), [...(m.get(chave(i)) ?? []), i]);
   return m;
 }
+const arquivoDe = (evento: EventoReinf, contraparte: string | null) =>
+  `${evento}${contraparte ? `-${contraparte}` : ""}.xml`;
 const soma = <T>(itens: T[], f: (i: T) => number) =>
   itens.reduce((s, i) => s + f(i), 0);
 
@@ -148,15 +184,26 @@ const soma = <T>(itens: T[], f: (i: T) => number) =>
  * `pendencias` lists what blocks the file (fix the records, then generate
  * again); when there is any, no event is returned.
  */
-export function gerarReinf(
-  empresa: EmpresaReinf,
-  mes: string,
-  pagamentos: PagamentoReinf[],
-  servicos: ServicoReinf[],
-  agora: Date,
-) {
+export function gerarReinf({
+  empresa,
+  mes,
+  pagamentos,
+  servicos: todosServicos,
+  agora,
+  ambiente = 2,
+  recibos = {},
+}: EntradaReinf) {
   const pendencias: string[] = [];
   const avisos: string[] = [];
+  // R-2010/R-2020 take a CNPJ only: INSS withheld from a CPF (autônomo) goes
+  // to the eSocial (S-1200), not to the Reinf.
+  const servicos = todosServicos.filter((s) => {
+    if (digitos(s.documento).length !== 11) return true;
+    avisos.push(
+      `INSS de "${s.titulo}" (pessoa física) vai pelo eSocial, não pela Reinf`,
+    );
+    return false;
+  });
   const movimento = pagamentos.length > 0 || servicos.length > 0;
   if (
     movimento &&
@@ -192,7 +239,13 @@ export function gerarReinf(
     const nota = digitos(s.nota);
     if (!nota || nota.length > 15)
       pendencias.push(`Informe o número da nota no documento de "${s.titulo}"`);
+    // dtEmissaoNF must fall in perApur: the due date is no stand-in.
+    if (!s.emissao)
+      pendencias.push(`Informe a competência (mês da nota) de "${s.titulo}"`);
   }
+  for (const [arquivo, recibo] of Object.entries(recibos))
+    if (!RECIBO_REINF.test(recibo))
+      pendencias.push(`Recibo inválido para ${arquivo}: ${recibo}`);
   if (pendencias.length) return { eventos: [], pendencias, avisos };
 
   const raiz = empresa.cnpj.slice(0, 8);
@@ -200,11 +253,13 @@ export function gerarReinf(
   let seq = 0;
   const eventos: (ResumoEvento & { xml: string })[] = [];
 
-  const ideEvento = (retificavel: boolean, periodo: boolean) =>
+  /** For a rectifiable event pass its file name: a receipt makes it 2. */
+  const ideEvento = (arquivo: string | null, periodo: boolean) =>
     `<ideEvento>${x([
-      ["indRetif", retificavel ? 1 : null],
+      ["indRetif", arquivo ? (recibos[arquivo] ? 2 : 1) : null],
+      ["nrRecibo", arquivo ? recibos[arquivo] : null],
       ["perApur", periodo ? mes : null],
-      ["tpAmb", 1],
+      ["tpAmb", ambiente],
       ["procEmi", 1],
       ["verProc", "Konto-1.0"],
     ])}</ideEvento>`;
@@ -232,7 +287,7 @@ export function gerarReinf(
     // ID + tpInsc + nrInsc in 14 digits + AAAAMMDDHHMMSS + sequence (5).
     const id = `ID1${raiz}000000${stamp}${String(++seq).padStart(5, "0")}`;
     const xml = `<?xml version="1.0" encoding="UTF-8"?><Reinf xmlns="http://www.reinf.esocial.gov.br/schemas/${schema}/v2_01_02"><${tag} id="${id}">${corpo}</${tag}></Reinf>`;
-    const arquivo = `${evento}${resumo.contraparte ? `-${resumo.contraparte}` : ""}.xml`;
+    const arquivo = arquivoDe(evento, resumo.contraparte);
     eventos.push({ evento, arquivo, ...resumo, xml });
   };
   const vazio = {
@@ -257,7 +312,7 @@ export function gerarReinf(
   const ecd = empresa.regime === "real" || empresa.regime === "presumido";
   add(
     "R-1000",
-    `${ideEvento(false, false)}${ideContri}<infoContri><inclusao><idePeriodo><iniValid>${mes}</iniValid></idePeriodo><infoCadastro>${x(
+    `${ideEvento(null, false)}${ideContri}<infoContri><inclusao><idePeriodo><iniValid>${mes}</iniValid></idePeriodo><infoCadastro>${x(
       [
         ["classTrib", classTrib],
         ["indEscrituracao", ecd ? 1 : 0],
@@ -287,7 +342,7 @@ export function gerarReinf(
           `<nfs>${x([
             ["serie", 0],
             ["numDocto", digitos(s.nota)],
-            ["dtEmissaoNF", s.emissao],
+            ["dtEmissaoNF", s.emissao ?? ""],
             ["vlrBruto", vl(s.bruto)],
           ])}<infoTpServ>${x([
             ["tpServico", TIPO_SERVICO],
@@ -319,12 +374,16 @@ export function gerarReinf(
   for (const [doc, lista] of tomados)
     add(
       "R-2010",
-      `${ideEvento(true, true)}${ideContri}<infoServTom><ideEstabObra>${x([
-        ["tpInscEstab", 1],
-        ["nrInscEstab", empresa.cnpj],
-        ["indObra", 0],
-      ])}<idePrestServ>${x([["cnpjPrestador", doc]])}${totais(lista)}${x([
-        ["indCPRB", 0],
+      `${ideEvento(arquivoDe("R-2010", doc), true)}${ideContri}<infoServTom><ideEstabObra>${x(
+        [
+          ["tpInscEstab", 1],
+          ["nrInscEstab", empresa.cnpj],
+          ["indObra", 0],
+        ],
+      )}<idePrestServ>${x([["cnpjPrestador", doc]])}${totais(lista)}${x([
+        // 1 = prestador on CPRB: INSS withheld at 3,5% (Lei 12.546/2011,
+        // art. 7º, §6º) instead of 11%.
+        ["indCPRB", lista.some((s) => s.aliquota === 350) ? 1 : 0],
       ])}${nfs(lista)}</idePrestServ></ideEstabObra></infoServTom>`,
       resumoServ(doc, lista),
     );
@@ -332,10 +391,12 @@ export function gerarReinf(
   for (const [doc, lista] of prestados)
     add(
       "R-2020",
-      `${ideEvento(true, true)}${ideContri}<infoServPrest><ideEstabPrest>${x([
-        ["tpInscEstabPrest", 1],
-        ["nrInscEstabPrest", empresa.cnpj],
-      ])}<ideTomador>${x([
+      `${ideEvento(arquivoDe("R-2020", doc), true)}${ideContri}<infoServPrest><ideEstabPrest>${x(
+        [
+          ["tpInscEstabPrest", 1],
+          ["nrInscEstabPrest", empresa.cnpj],
+        ],
+      )}<ideTomador>${x([
         ["tpInscTomador", 1],
         ["nrInscTomador", doc],
         ["indObra", 0],
@@ -345,7 +406,7 @@ export function gerarReinf(
   if (tomados.size || prestados.size)
     add(
       "R-2099",
-      `${ideEvento(false, true)}${ideContri}${respInf}<infoFech>${x([
+      `${ideEvento(null, true)}${ideContri}${respInf}<infoFech>${x([
         ["evtServTm", tomados.size ? "S" : "N"],
         ["evtServPr", prestados.size ? "S" : "N"],
         ["evtAssDespRec", "N"],
@@ -357,7 +418,7 @@ export function gerarReinf(
       vazio,
     );
 
-  // R-4010/R-4020: one event per beneficiary, one <infoPgto> per payment.
+  // R-4010/R-4020: one event per beneficiary, one <infoPgto> per day.
   // The fato gerador is the payment (IN RFB 2.043/2021, art. 6º; manual,
   // R-4010/R-4020 dtFG), the date the título was settled.
   const ideEstab = (benef: string) =>
@@ -373,12 +434,24 @@ export function gerarReinf(
     csrf: soma(lista, (p) => p.csrf?.valor ?? 0),
     inss: 0,
   });
-  const porData = (a: PagamentoReinf, b: PagamentoReinf) =>
-    a.data.localeCompare(b.data);
+  // One <infoPgto> per dtFG: payments on the same day add up.
+  const soma2 = (
+    a: { base: number; valor: number } | null,
+    b: { base: number; valor: number } | null,
+  ) =>
+    a && b ? { base: a.base + b.base, valor: a.valor + b.valor } : (a ?? b);
+  const porDia = (lista: PagamentoReinf[]) =>
+    [...agrupar(lista, (p) => p.data)]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([data, dia]) => ({
+        data,
+        bruto: soma(dia, (p) => p.bruto),
+        irrf: dia.map((p) => p.irrf).reduce(soma2),
+        csrf: dia.map((p) => p.csrf).reduce(soma2),
+      }));
   const porPf = agrupar(pf, (p) => p.documento ?? "");
   for (const [doc, lista] of porPf) {
-    const pgtos = lista
-      .sort(porData)
+    const pgtos = porDia(lista)
       .map(
         (p) =>
           `<infoPgto>${x([
@@ -391,7 +464,7 @@ export function gerarReinf(
       .join("");
     add(
       "R-4010",
-      `${ideEvento(true, true)}${ideContri}${ideEstab(
+      `${ideEvento(arquivoDe("R-4010", doc), true)}${ideContri}${ideEstab(
         `${x([["cpfBenef", doc]])}<idePgto>${x([["natRend", NAT_REND_PF]])}${pgtos}</idePgto>`,
       )}`,
       resumoPgto(doc, lista),
@@ -399,8 +472,7 @@ export function gerarReinf(
   }
   const porPj = agrupar(pj, (p) => p.documento ?? "");
   for (const [doc, lista] of porPj) {
-    const pgtos = lista
-      .sort(porData)
+    const pgtos = porDia(lista)
       .map(
         (p) =>
           `<infoPgto>${x([
@@ -410,14 +482,16 @@ export function gerarReinf(
             ["vlrBaseIR", p.irrf ? vl(p.irrf.base) : null],
             ["vlrIR", p.irrf ? vl(p.irrf.valor) : null],
             // CSRF withheld together (DARF 5952): the "agregado" fields.
+            // Waived (up to R$ 10, Lei 10.833/2003, art. 31, §3º): the base
+            // goes alone, with no amount withheld.
             ["vlrBaseAgreg", p.csrf ? vl(p.csrf.base) : null],
-            ["vlrAgreg", p.csrf ? vl(p.csrf.valor) : null],
+            ["vlrAgreg", p.csrf?.valor ? vl(p.csrf.valor) : null],
           ])}</retencoes></infoPgto>`,
       )
       .join("");
     add(
       "R-4020",
-      `${ideEvento(true, true)}${ideContri}${ideEstab(
+      `${ideEvento(arquivoDe("R-4020", doc), true)}${ideContri}${ideEstab(
         `${x([["cnpjBenef", doc]])}<idePgto>${x([["natRend", NAT_REND_PJ]])}${pgtos}</idePgto>`,
       )}`,
       resumoPgto(doc, lista),
@@ -426,7 +500,7 @@ export function gerarReinf(
   if (porPf.size || porPj.size)
     add(
       "R-4099",
-      `${ideEvento(false, true)}${ideContri}${respInf}<infoFech>${x([
+      `${ideEvento(null, true)}${ideContri}${respInf}<infoFech>${x([
         ["fechRet", 0],
       ])}</infoFech>`,
       vazio,
