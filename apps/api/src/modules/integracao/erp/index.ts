@@ -188,6 +188,8 @@ const testar = admin.input(erpInput).handler(async ({ context, input }) => {
 const sincronizar = admin
   .input(erpInput)
   .handler(async ({ context, input }) => {
+    // Without the key the server runs no syncs: nothing would pick it up.
+    semChave();
     const row = await achar(context.tx, input.erp);
     if (row.status === "pendente") {
       throw new ORPCError("BAD_REQUEST", {

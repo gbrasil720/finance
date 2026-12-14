@@ -611,6 +611,20 @@ describe.skipIf(!url)("conectores de ERP", () => {
     sync.transporte.http = omie;
   });
 
+  test("no manual sync is queued on a server without ERP_CRED_KEY", async () => {
+    const antes = (await conexao()).proximaEm;
+    const chave = process.env.ERP_CRED_KEY;
+    delete process.env.ERP_CRED_KEY;
+    try {
+      await expect(call(erp().sincronizar, { erp: "omie" })).rejects.toThrow(
+        /ERP_CRED_KEY/,
+      );
+    } finally {
+      process.env.ERP_CRED_KEY = chave;
+    }
+    expect((await conexao()).proximaEm).toEqual(antes);
+  });
+
   test("disconnect removes credentials and keeps imported data", async () => {
     await expect(
       call(erp().desconectar, { erp: "omie" }, leitor),
