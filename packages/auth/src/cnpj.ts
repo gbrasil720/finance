@@ -48,6 +48,36 @@ export function isValidCpf(value: string) {
   return digit(9) === Number(cpf[9]) && digit(10) === Number(cpf[10]);
 }
 
+/**
+ * IBGE município code: 7 digits, the last a module 10 check digit over the
+ * first 6 with weights 1,2,1,2,1,2 (products above 9 add their digits), the
+ * rule the NF-e uses (MOC, regra de validação do cMun). A few codes the IBGE
+ * created without a valid DV are accepted as they are.
+ */
+export function isValidMunicipioIbge(value: string) {
+  if (!/^\d{7}$/.test(value)) return false;
+  if (municipiosSemDv.has(value)) return true;
+  let soma = 0;
+  for (let i = 0; i < 6; i++) {
+    const p = Number(value[i]) * (i % 2 ? 2 : 1);
+    soma += p > 9 ? p - 9 : p;
+  }
+  return (10 - (soma % 10)) % 10 === Number(value[6]);
+}
+// ponytail: the NF-e validators' list of codes whose DV does not follow the
+// rule; a new one from the IBGE would be refused until added here.
+const municipiosSemDv = new Set([
+  "2201919", // Bom Princípio do Piauí
+  "2201988", // Brejo do Piauí
+  "2202251", // Canavieira
+  "2611533", // Quixaba
+  "3117836", // Cônego Marinho
+  "3152131", // Ponto Chique
+  "4305871", // Coronel Barros
+  "5203939", // Buriti de Goiás
+  "5203962", // Buritinópolis
+]);
+
 /** CPF (pessoa física) or CNPJ (pessoa jurídica). */
 export function isValidDocumento(value: string) {
   return isValidCpf(value) || isValidCnpj(value);
@@ -65,7 +95,8 @@ const camposFiscais = {
     const s = v.toUpperCase().replace(/[.\-/\s]/g, "");
     return /^(\d{2,14}|ISENTO)$/.test(s) ? s : null;
   },
-  codigoMunicipio: (v: string) => (/^\d{7}$/.test(v.trim()) ? v.trim() : null),
+  codigoMunicipio: (v: string) =>
+    isValidMunicipioIbge(v.trim()) ? v.trim() : null,
   cep: (v: string) => {
     const s = v.replace(/\D/g, "");
     return s.length === 8 ? s : null;
@@ -84,7 +115,7 @@ const camposFiscais = {
       ? v.trim()
       : null,
   contadorCodigoMunicipio: (v: string) =>
-    /^\d{7}$/.test(v.trim()) ? v.trim() : null,
+    isValidMunicipioIbge(v.trim()) ? v.trim() : null,
   // COD_CTA: up to 255 characters, no separator.
   contaContabilReceita: (v: string) => texto(v, 60),
   contaContabilCompras: (v: string) => texto(v, 60),
