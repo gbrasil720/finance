@@ -46,6 +46,44 @@ describe.skipIf(!url)("integração (API pública)", () => {
     );
     expect(await erp(api.empresa, {}, chave)).toMatchObject({ nome: run });
 
+    // The connectors' ids are off limits to a key: no título or cadastro is
+    // created, changed or cancelled under them.
+    const motivo = (p: Promise<unknown>) =>
+      p.then(
+        () => "aceito",
+        (e) => JSON.stringify((e as { data?: unknown }).data ?? String(e)),
+      );
+    for (const ext of [
+      "bling:cp:1",
+      "omie:cr:1",
+      "SAP:inv:1",
+      "totvs:cp:x",
+      "protheus:1",
+    ]) {
+      const titulo = {
+        externoId: ext,
+        natureza: "pagar",
+        descricao: "x",
+        valor: 100,
+        vencimento: "2026-12-20",
+      };
+      expect(await motivo(erp(api.titulo, titulo, chave))).toMatch(
+        /reservado aos conectores/,
+      );
+      expect(
+        await motivo(erp(api.cancelar, { externoId: ext }, chave)),
+      ).toMatch(/reservado aos conectores/);
+      expect(
+        await motivo(
+          erp(
+            api.pessoa,
+            { externoId: ext, nome: "x", fornecedor: true },
+            chave,
+          ),
+        ),
+      ).toMatch(/reservado aos conectores/);
+    }
+
     const fornecedor = { externoId: "F-1", nome: "Moinho", fornecedor: true };
     const p1 = await erp<{ id: string }>(api.pessoa, fornecedor, chave);
     const p2 = await erp<{ id: string }>(api.pessoa, fornecedor, chave);

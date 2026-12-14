@@ -152,6 +152,15 @@ export const externoId = z
   .min(1)
   .max(100)
   .regex(/^[\w.:-]+$/, "Use letras, números, ponto, hífen ou dois-pontos");
+// What the ERP connectors write (omie:…, bling:…, totvs:…, sap:…, and
+// protheus: kept for the same ERP). The public API neither creates nor
+// changes these: a key could otherwise plant a título whose payments the
+// connector would then send to the ERP, to an id the key chose.
+const reservado = /^(omie|bling|totvs|protheus|sap):/i;
+const externoIdPublico = externoId.refine(
+  (v) => !reservado.test(v),
+  "Prefixo reservado aos conectores de ERP: use outro externoId",
+);
 const dia = z.iso.date("Data inválida");
 
 export const tituloInput = z.object({
@@ -427,7 +436,7 @@ export const apiPublica = {
       path: "/pessoas/{externoId}",
       summary: "Cria ou atualiza cliente/fornecedor pelo id do ERP",
     })
-    .input(z.object({ externoId }).and(pessoaInput))
+    .input(z.object({ externoId: externoIdPublico }).and(pessoaInput))
     .handler(({ context, input: { externoId: ext, ...dados } }) =>
       registrar(context, "pessoa", ext, () =>
         gravarPessoa(context, ext, dados),
@@ -440,7 +449,7 @@ export const apiPublica = {
       path: "/titulos/{externoId}",
       summary: "Cria ou atualiza conta a pagar/receber pelo id do ERP",
     })
-    .input(z.object({ externoId }).and(tituloInput))
+    .input(z.object({ externoId: externoIdPublico }).and(tituloInput))
     .handler(({ context, input }) =>
       registrar(context, "titulo", input.externoId, () =>
         gravarTitulo(context, input, { chave: context.chave.nome }),
@@ -453,7 +462,7 @@ export const apiPublica = {
       path: "/titulos/{externoId}",
       summary: "Cancela um título em aberto",
     })
-    .input(z.object({ externoId }))
+    .input(z.object({ externoId: externoIdPublico }))
     .handler(({ context, input }) =>
       registrar(context, "cancelar", input.externoId, async () => {
         const [t] = await context.tx
