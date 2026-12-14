@@ -60,3 +60,7 @@ export const Fiscal = glyph(
   "M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 7h6m-6 4h6m-6 4h3",
 );
 export const Download = glyph("M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5");
+const panel =
+  "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM9 3v18";
+export const CollapseRail = glyph(`${panel}m7-12-3 3 3 3`);
+export const ExpandRail = glyph(`${panel}m4-12 3 3-3 3`);

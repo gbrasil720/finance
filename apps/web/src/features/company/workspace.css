@@ -31,8 +31,9 @@
   position: sticky;
   top: 0;
   height: 100dvh;
-  overflow-y: auto;
-  padding: 28px 20px 20px;
+  overflow: hidden auto;
+  /* 14 + 13px of item padding centres an 18px icon in the 72px rail. */
+  padding: 28px 14px 20px;
 }
 .workspace aside,
 .workspace-menu {
@@ -53,7 +54,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 10px 22px;
+  margin: 0 7px 22px;
   font:
     bold 32px / 1 Arial,
     sans-serif;
@@ -123,6 +124,83 @@
 .workspace-menu nav button:disabled {
   opacity: 1;
   color: #76766d;
+}
+/* Nothing in the aside may wrap while the column narrows, or the menu jumps. */
+.workspace :is(.rail-label, aside .gf-brand, aside nav small, aside .hint) {
+  white-space: nowrap;
+}
+.workspace .sidebar-header {
+  position: relative;
+}
+/* Pinned to the column's edge, it rides in with the rail and lands on the icons. */
+.workspace .sidebar-header .rail-toggle {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  width: 44px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 9px;
+  /* aria-expanded here is the sidebar's state, not an open popup: no tint. */
+  background: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .workspace .sidebar-header .rail-toggle:hover {
+    background: var(--hover);
+  }
+}
+/*
+ * Collapsible rail, desktop only. Collapsing, the labels leave first and the
+ * column follows; expanding, the column opens and the labels arrive behind it.
+ * Both are transitions, so a second click mid-way turns around from there.
+ */
+@media (min-width: 801px) {
+  .workspace.layout {
+    transition: grid-template-columns 240ms var(--ease-out);
+  }
+  .workspace.layout[data-rail] {
+    /* 72px of content plus the 1px border. */
+    grid-template-columns: 73px minmax(0, 1fr);
+    transition-delay: 40ms;
+  }
+  .workspace aside :is(.rail-label, nav small, .hint),
+  .workspace aside [data-slot="select-trigger"] > :not(svg:first-child) {
+    transition: opacity 140ms var(--ease-out) 120ms;
+  }
+  .workspace aside .gf-brand {
+    transition:
+      opacity 140ms var(--ease-out) 120ms,
+      visibility 0s 120ms;
+  }
+  .workspace[data-rail] aside :is(.rail-label, nav small, .hint),
+  .workspace[data-rail]
+    aside
+    [data-slot="select-trigger"]
+    > :not(svg:first-child) {
+    opacity: 0;
+    transition-duration: 100ms;
+    transition-delay: 0ms;
+  }
+  .workspace[data-rail] aside .gf-brand {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 100ms var(--ease-out),
+      visibility 0s 100ms;
+  }
+  .workspace[data-rail] aside :is(a, button) {
+    overflow: hidden;
+  }
+}
+@media (min-width: 801px) and (prefers-reduced-motion: reduce) {
+  /* The width snaps; the labels still cross-fade, without waiting. */
+  .workspace.layout {
+    transition: none;
+  }
+  .workspace aside :is(.rail-label, nav small, .hint, .gf-brand),
+  .workspace aside [data-slot="select-trigger"] > :not(svg:first-child) {
+    transition-delay: 0ms;
+  }
 }
 .workspace.drawer {
   position: fixed;
@@ -543,6 +621,9 @@
   .workspace aside .gf-brand {
     margin: 0;
     font-size: 17px;
+  }
+  .workspace .sidebar-header .rail-toggle {
+    display: none;
   }
   .workspace .sidebar-header button.menu-toggle {
     display: flex;
