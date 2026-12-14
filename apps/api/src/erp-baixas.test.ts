@@ -198,4 +198,17 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
       ["2026-12-11", "enviada"],
     ]);
   });
+
+  test("a log that fails to save leaves an accepted payment sent", async () => {
+    const id = await titulo("l1");
+    const erp = falso();
+    const r = await rodar("l1", erp.a, async () => {
+      throw new Error("integracao_log indisponível");
+    });
+    expect(r.enviadas).toBe(1);
+    expect(r.avisos.join()).toMatch(/registro não gravado/);
+    expect((await marcas(id))[0]).toMatchObject({ status: "enviada" });
+    await rodar("l1", erp.a);
+    expect(erp.recebidas).toHaveLength(1);
+  });
 });

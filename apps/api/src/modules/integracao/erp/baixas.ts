@@ -215,16 +215,9 @@ async function conciliar(
     valor: m.valor,
     data: m.pagoEm,
   };
+  let r: { baixaId: string | null } | undefined;
   try {
-    const r = await c.a.baixar?.(b);
-    await atualizar(c.org, m.id, {
-      status: "enviada",
-      externoId: r?.baixaId ?? null,
-      erro: null,
-      tentativas: m.tentativas + 1,
-    });
-    await c.log(`erp:${c.erp}:baixa`, true, ext);
-    return 1;
+    r = await c.a.baixar?.(b);
   } catch (e) {
     if (c.a.idempotente && repetido(e)) {
       await atualizar(c.org, m.id, {
@@ -251,6 +244,16 @@ async function conciliar(
     await c.log(`erp:${c.erp}:baixa`, false, ext, erro);
     return 0;
   }
+  // Only the ERP call decides the outcome: what follows cannot turn a
+  // payment the ERP accepted into an uncertain one.
+  await atualizar(c.org, m.id, {
+    status: "enviada",
+    externoId: r?.baixaId ?? null,
+    erro: null,
+    tentativas: m.tentativas + 1,
+  });
+  await c.log(`erp:${c.erp}:baixa`, true, ext);
+  return 1;
 }
 
 /**
@@ -265,7 +268,20 @@ export async function devolverBaixas(
   log: Ctx["log"],
 ) {
   const org = conexao.organizationId;
-  const c: Ctx = { org, erp: conexao.erp, a, avisos: [], log };
+  const avisos: string[] = [];
+  // A log that fails to save is reported, never taken as the ERP's answer.
+  const c: Ctx = {
+    org,
+    erp: conexao.erp,
+    a,
+    avisos,
+    log: (...x) =>
+      log(...x).catch((e) => {
+        avisos.push(
+          `registro não gravado: ${e instanceof Error ? e.message.slice(0, 100) : e}`,
+        );
+      }),
+  };
   let enviadas = 0;
   const pendentes = await withTenant(org, (tx) =>
     tx
