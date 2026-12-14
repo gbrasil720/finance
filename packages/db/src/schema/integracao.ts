@@ -36,6 +36,19 @@ export const chaveApi = pgTable(
   () => [tenantPolicy()],
 ).enableRLS();
 
+/**
+ * Requests of the current one-minute window per API key, shared by every API
+ * instance. One row per key, reset when the window turns. No RLS and no grant
+ * to app_tenant: only the owner pool touches it.
+ */
+export const limiteApi = pgTable("limite_api", {
+  chaveId: uuid("chave_id")
+    .primaryKey()
+    .references(() => chaveApi.id, { onDelete: "cascade" }),
+  janela: timestamp("janela", { withTimezone: true }).notNull(),
+  n: integer("n").notNull(),
+});
+
 /** One line per API write: what the ERP sent and why it failed, if it did. */
 export const integracaoLog = pgTable(
   "integracao_log",
