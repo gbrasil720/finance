@@ -66,6 +66,7 @@ describe("EFD-Reinf", () => {
       eventos: [],
       pendencias: [],
       avisos: [],
+      corrigir: [],
     });
   });
 
@@ -459,6 +460,82 @@ describe("EFD-Reinf: natureza do rendimento", () => {
       '"Vigilância": 15045 (DARF 1708) retém IRRF de 1,00%, mas a alíquota aplicada foi 1,50%',
     ]);
     expect(r.eventos).toHaveLength(3);
+  });
+
+  test("PJ with CSRF only goes with its natureza (15044, no IRRF)", () => {
+    const r = gerar(
+      empresa,
+      "2027-03",
+      [pgto({ titulo: "Manutenção", natRend: "15044", irrf: null })],
+      [],
+      agora,
+    );
+    expect(r.pendencias).toEqual([]);
+    expect(r.avisos).toEqual([]);
+    const xml = r.eventos.find((e) => e.evento === "R-4020")?.xml ?? "";
+    expect(tags(xml, "natRend")).toEqual(["15044"]);
+    expect(tags(xml, "vlrAgreg")).toEqual(["465,00"]);
+    expect(xml).not.toContain("<vlrIR>");
+    if (temXmllint) expect(validar("R-4020", xml)).toBe("");
+  });
+
+  test("CSRF on a natureza with no agregado blocks (15001)", () => {
+    const r = gerar(
+      empresa,
+      "2027-03",
+      [pgto({ id: "t1", titulo: "Cooperativa", natRend: "15001" })],
+      [],
+      agora,
+    );
+    expect(r.eventos).toEqual([]);
+    expect(r.pendencias).toEqual([
+      'Natureza 15001 de "Cooperativa" não tem CSRF no Anexo I: troque a natureza ou tire a CSRF',
+    ]);
+    expect(r.corrigir).toEqual([
+      {
+        id: "t1",
+        titulo: "Cooperativa",
+        natRend: "15001",
+        pf: false,
+        motivo: r.pendencias[0],
+      },
+    ]);
+  });
+
+  test("lists what to fix: no natureza and a diverging rate", () => {
+    const r = gerar(
+      empresa,
+      "2027-03",
+      [
+        pgto({ id: "a", titulo: "Sem", csrf: null }),
+        pgto({
+          id: "b",
+          titulo: "Vigia",
+          natRend: "15045",
+          irrf: { base: 10_000_00, valor: 150_00, aliquota: 150 },
+        }),
+        pgto({ id: "c", titulo: "Certo", natRend: "15014" }),
+      ],
+      [],
+      agora,
+    );
+    expect(r.corrigir).toEqual([
+      {
+        id: "a",
+        titulo: "Sem",
+        natRend: null,
+        pf: false,
+        motivo: "Sem natureza: foi a padrão",
+      },
+      {
+        id: "b",
+        titulo: "Vigia",
+        natRend: "15045",
+        pf: false,
+        motivo:
+          "15045 (DARF 1708) retém IRRF de 1,00%, mas a alíquota aplicada foi 1,50%",
+      },
+    ]);
   });
 
   test("a PJ natureza paid to a PF blocks: the Reinf would reject it", () => {

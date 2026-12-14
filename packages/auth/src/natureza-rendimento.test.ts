@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
+  darfIrrf,
   divergenciasNatureza,
+  levaNatureza,
   naturezaDe,
   naturezasRendimento,
 } from "./natureza-rendimento";
@@ -53,5 +55,20 @@ describe("natureza do rendimento", () => {
     expect(
       divergenciasNatureza("99999", { pf: false, irrf: 150, csrf: false }),
     ).toEqual(["Natureza 99999 fora da tabela"]);
+  });
+
+  test("IRRF DARF: the natureza's code, else 0588 (PF) or 1708 (PJ)", () => {
+    expect(darfIrrf("13002", true)).toBe("3208");
+    expect(darfIrrf("15047", false)).toBe("5944");
+    expect(darfIrrf("15001", false)).toBe("3280");
+    expect(darfIrrf(null, true)).toBe("0588");
+    expect(darfIrrf(null, false)).toBe("1708");
+  });
+
+  test("natureza goes with IRRF, or CSRF from a PJ only", () => {
+    expect(levaNatureza({ pf: false, irrf: false, csrf: true })).toBe(true);
+    expect(levaNatureza({ pf: true, irrf: false, csrf: true })).toBe(false);
+    expect(levaNatureza({ pf: true, irrf: true, csrf: false })).toBe(true);
+    expect(levaNatureza({ pf: false, irrf: false, csrf: false })).toBe(false);
   });
 });
