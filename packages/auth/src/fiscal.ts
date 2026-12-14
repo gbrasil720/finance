@@ -253,9 +253,77 @@ export function apurarReforma(
   return { informativo: teste(mes), linhas };
 }
 
-/** Usual due date: day 25 of the next month (DARF); ICMS varies by state. */
-export function vencimentoPadrao(mes: string, tributo: Tributo) {
+/**
+ * Usual due date in the next month: day 25 (DARF); ICMS varies by state.
+ * ponytail: ISS on day 10, but each município sets its own date; the guide
+ * takes another date when launched.
+ */
+export function vencimentoPadrao(mes: string, tributo: Tributo | TributoIss) {
   const [a = 0, m = 0] = mes.split("-").map(Number);
-  const d = new Date(Date.UTC(a, m, tributo === "icms" ? 20 : 25));
-  return d.toISOString().slice(0, 10);
+  const dia = tributo === "icms" ? 20 : tributo.startsWith("iss") ? 10 : 25;
+  return new Date(Date.UTC(a, m, dia)).toISOString().slice(0, 10);
+}
+
+// ISS, by município of incidence (LC 116/03 art. 3): the company's own ISS on
+// services rendered, and the ISS it withheld as tomador (substituto, art. 6).
+export const tributosIss = ["iss", "iss_retido"] as const;
+export type TributoIss = (typeof tributosIss)[number];
+export const nomesIss: Record<TributoIss, string> = {
+  iss: "ISS",
+  iss_retido: "ISS retido",
+};
+
+export type LinhaIss = {
+  tributo: TributoIss;
+  municipio: string; // IBGE code
+  municipioNome: string;
+  base: number;
+  aRecolher: number;
+};
+
+/**
+ * The month's ISS lines from the valid NFS-e sums (by side, withholding and
+ * município). Own ISS: services rendered not withheld by the tomador; in the
+ * Simples/MEI it is paid in the DAS (LC 123/06 art. 13 VIII), so it has no
+ * line there. Withheld: services taken where the company is the one that
+ * withholds, which any regime pays as substituto.
+ */
+export function apurarIss(
+  regime: RegimeTributario,
+  somas: {
+    lado: "entrada" | "saida";
+    retencao: string;
+    municipio: string;
+    municipioNome: string;
+    base: number;
+    iss: number;
+  }[],
+): LinhaIss[] {
+  const proprio = regime === "presumido" || regime === "real";
+  const linhas = new Map<string, LinhaIss>();
+  for (const s of somas) {
+    const tributo =
+      s.lado === "saida" && s.retencao === "nao" && proprio
+        ? "iss"
+        : s.lado === "entrada" && s.retencao === "tomador"
+          ? "iss_retido"
+          : null;
+    if (!tributo || s.iss <= 0) continue;
+    const k = `${tributo}:${s.municipio}`;
+    const l = linhas.get(k) ?? {
+      tributo,
+      municipio: s.municipio,
+      municipioNome: s.municipioNome,
+      base: 0,
+      aRecolher: 0,
+    };
+    l.base += s.base;
+    l.aRecolher += s.iss;
+    linhas.set(k, l);
+  }
+  return [...linhas.values()].sort(
+    (a, b) =>
+      a.municipioNome.localeCompare(b.municipioNome) ||
+      a.tributo.localeCompare(b.tributo),
+  );
 }

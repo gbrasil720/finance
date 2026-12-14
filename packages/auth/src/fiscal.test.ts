@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   apurar,
+  apurarIss,
   apurarReforma,
   classeCfop,
   totaisPorMes,
@@ -177,4 +178,67 @@ test("CBS/IBS: informative in 2026, debit minus credit carried from 2027", () =>
     aRecolher: 3000,
   });
   expect(apurarReforma(meses, "2027-01").linhas[0]?.saldoAnterior).toBe(0);
+});
+
+test("services rendered (NFS-e, taken as CFOP x933) enter the PIS/COFINS base", () => {
+  const meses = totaisPorMes([
+    item("2026-11", "saida", "5102", 10000),
+    item("2026-11", "saida", "5933", 20000),
+  ]);
+  // 0.65% of 30000.
+  expect(linha(apurar("presumido", meses, "2026-11"), "pis")).toMatchObject({
+    debito: 195,
+  });
+});
+
+test("ISS by município: own when not withheld, withheld on services taken", () => {
+  const s = (
+    lado: "entrada" | "saida",
+    retencao: string,
+    municipio: string,
+    iss: number,
+  ) => ({
+    lado,
+    retencao,
+    municipio,
+    municipioNome: municipio === "3550308" ? "São Paulo" : "Campinas",
+    base: iss * 20,
+    iss,
+  });
+  const somas = [
+    s("saida", "nao", "3550308", 500),
+    s("saida", "nao", "3509502", 100),
+    s("saida", "tomador", "3550308", 900), // paid by the client
+    s("entrada", "tomador", "3550308", 200), // we withheld it
+    s("entrada", "nao", "3550308", 300), // the prestador pays it
+    s("entrada", "intermediario", "3550308", 300),
+  ];
+  expect(apurarIss("presumido", somas)).toEqual([
+    {
+      tributo: "iss",
+      municipio: "3509502",
+      municipioNome: "Campinas",
+      base: 2000,
+      aRecolher: 100,
+    },
+    {
+      tributo: "iss",
+      municipio: "3550308",
+      municipioNome: "São Paulo",
+      base: 10000,
+      aRecolher: 500,
+    },
+    {
+      tributo: "iss_retido",
+      municipio: "3550308",
+      municipioNome: "São Paulo",
+      base: 4000,
+      aRecolher: 200,
+    },
+  ]);
+  // Simples: own ISS is in the DAS; the withheld one is still due.
+  expect(apurarIss("simples", somas).map((l) => l.tributo)).toEqual([
+    "iss_retido",
+  ]);
+  expect(vencimentoPadrao("2026-12", "iss")).toBe("2027-01-10");
 });
