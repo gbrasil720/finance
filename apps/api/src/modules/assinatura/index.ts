@@ -7,6 +7,7 @@ import {
 import { assinatura } from "@gestor-financeiro/db/schema/abacatepay";
 import { contaFinanceira } from "@gestor-financeiro/db/schema/tesouraria";
 import {
+  cancelarFiscal,
   checkoutAssinatura,
   portalCliente,
   produtoFiscal,
@@ -121,6 +122,20 @@ export const assinaturaModule = {
       });
     });
     return { url };
+  }),
+
+  /** Stops the add-on's charges; it stays on until the paid month ends. */
+  cancelarFiscal: gerenciar.handler(async ({ context }) => {
+    const ok = await cancelarFiscal(context.organizationId).catch(() => {
+      throw new ORPCError("BAD_GATEWAY", {
+        message: "Não foi possível cancelar o add-on. Tente de novo.",
+      });
+    });
+    if (!ok) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "O add-on fiscal não está ativo",
+      });
+    }
   }),
 
   /** AbacatePay customer portal: payments, card and cancellation. */
