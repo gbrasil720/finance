@@ -333,7 +333,14 @@ export async function gravarTitulo(
   c: Escrita,
   input: z.infer<typeof tituloInput> & { externoId: string },
   origem: Record<string, unknown>,
-  { parcial = false } = {},
+  {
+    parcial = false,
+    erp,
+  }: {
+    parcial?: boolean;
+    /** The connector writing it: recorded as the título's erpOrigem. */
+    erp?: string;
+  } = {},
 ) {
   const ref = await resolver(c.tx, input);
   const [atual] = await c.tx
@@ -384,6 +391,14 @@ export async function gravarTitulo(
     // Like an edit in the app, any real change voids the approval (the
     // supplier or boleto could be swapped); an identical resend does not.
     const reaprovar = campos.some((k) => dados[k] !== atual[k]);
+    if (erp && atual.erpOrigem !== erp) {
+      // Imported by this connector from now on (no approval involved).
+      atual.erpOrigem = erp;
+      await c.tx
+        .update(titulo)
+        .set({ erpOrigem: erp })
+        .where(eq(titulo.id, atual.id));
+    }
     if (!reaprovar) return saida(atual);
     const [row] = await c.tx
       .update(titulo)
@@ -403,6 +418,7 @@ export async function gravarTitulo(
       organizationId: c.organizationId,
       natureza: input.natureza,
       externoId: input.externoId,
+      erpOrigem: erp ?? null,
       requerAprovacao,
     })
     .returning();

@@ -581,7 +581,7 @@ export async function gravar(
         { ...c, tx },
         { ...input.data, externoId: t.externoId },
         { erp },
-        { parcial: true },
+        { parcial: true, erp },
       ),
     );
     if (r) gravados++;
