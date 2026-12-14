@@ -932,7 +932,8 @@ describe("TOTVS Protheus", () => {
     ]);
     expect(r.titulos).toEqual([
       expect.objectContaining({
-        externoId: "totvs:cp:01-CMP-000777--NF",
+        // SE2 carries supplier and store: two suppliers may bill the same number.
+        externoId: "totvs:cp:01-CMP-000777--NF-F00001-01",
         situacao: "pago",
         pessoa: "totvs:f:F00001-01",
       }),

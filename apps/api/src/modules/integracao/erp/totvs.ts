@@ -96,14 +96,19 @@ export function totvs(c: CredTotvs, http: Http): Adaptador {
     (l: Linha): TituloErp => {
       const num = txt(l[`${pre}_NUM`]);
       const pessoa = pre === "E1" ? ["c", "CLIENTE"] : ["f", "FORNECE"];
+      // Protheus' unique keys: SE1 is branch, prefix, number, installment
+      // and type; SE2 adds supplier and store (two suppliers may bill the
+      // same number).
+      const id = [
+        l[`${pre}_FILIAL`],
+        l[`${pre}_PREFIXO`],
+        num,
+        l[`${pre}_PARCELA`],
+        l[`${pre}_TIPO`],
+        ...(pre === "E2" ? [l.E2_FORNECE, l.E2_LOJA] : []),
+      ];
       return {
-        externoId: `totvs:${natureza === "pagar" ? "cp" : "cr"}:${chave(
-          l[`${pre}_FILIAL`],
-          l[`${pre}_PREFIXO`],
-          num,
-          l[`${pre}_PARCELA`],
-          l[`${pre}_TIPO`],
-        )}`,
+        externoId: `totvs:${natureza === "pagar" ? "cp" : "cr"}:${chave(...id)}`,
         natureza,
         descricao: (
           txt(l[`${pre}_HIST`]) ||
