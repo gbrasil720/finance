@@ -1,5 +1,8 @@
 import {
   apurar,
+  type ClasseItem,
+  classeCfop,
+  classesItem,
   nomesTributo,
   type Tributo,
   totaisPorMes,
@@ -22,8 +25,16 @@ import { achou, log, referencia } from "../helpers";
 import { limiteAprovacao } from "../pagar";
 
 // Reading: any member. Importing notes and launching guides: lancamento:criar.
+// Reclassifying items: lancamento:editar.
 const ler = orgProcedure.use(exige("fiscal"));
 const lancar = can({ lancamento: ["criar"] }).use(exige("fiscal"));
+const editar = can({ lancamento: ["editar"] }).use(exige("fiscal"));
+
+/** One guide launch or reclassification at a time per company. */
+const travarGuias = (tx: Tx) =>
+  tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext('guia:' || current_setting('app.org_id', true)))`,
+  );
 
 const mesInput = z
   .string()
@@ -32,6 +43,8 @@ const fimDoMes = (mes: string) => {
   const [a = 0, m = 0] = mes.split("-").map(Number);
   return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
 };
+
+const incluiTotal = sql<boolean>`coalesce(${documentoItem.incluiTotalAjuste}, ${documentoItem.incluiTotal})`;
 
 /** Monthly totals of valid notes up to `mes`, and the tax lines for it. */
 async function apuracaoDe(
@@ -46,9 +59,10 @@ async function apuracaoDe(
       mes: mesDoc,
       lado: documentoFiscal.lado,
       cfop: documentoItem.cfop,
+      classe: documentoItem.classe,
       // Items with indTot=0 are not part of the products total (bases).
       valor:
-        sql<number>`coalesce(sum(${documentoItem.valor}) filter (where ${documentoItem.incluiTotal}), 0)::bigint`.mapWith(
+        sql<number>`coalesce(sum(${documentoItem.valor}) filter (where ${incluiTotal}), 0)::bigint`.mapWith(
           Number,
         ),
       icms: soma(documentoItem.icms),
@@ -65,9 +79,18 @@ async function apuracaoDe(
         lte(documentoFiscal.emissao, fimDoMes(mes)),
       ),
     )
-    .groupBy(mesDoc, documentoFiscal.lado, documentoItem.cfop);
+    .groupBy(
+      mesDoc,
+      documentoFiscal.lado,
+      documentoItem.cfop,
+      documentoItem.classe,
+    );
   const meses = totaisPorMes(
-    rows.map((r) => ({ ...r, lado: r.lado as "entrada" | "saida" })),
+    rows.map((r) => ({
+      ...r,
+      lado: r.lado as "entrada" | "saida",
+      classe: r.classe as ClasseItem | null,
+    })),
   );
   return apurar(empresa.regime as Parameters<typeof apurar>[0], meses, mes);
 }
@@ -167,15 +190,92 @@ export const fiscalModule = {
     .input(z.object({ id: z.uuid() }))
     .handler(async ({ context, input }) => {
       const [doc] = await context.tx
-        .select({ id: documentoFiscal.id })
+        .select({ lado: documentoFiscal.lado })
         .from(documentoFiscal)
         .where(eq(documentoFiscal.id, input.id));
-      achou(doc);
-      return context.tx
+      const { lado } = achou(doc) as { lado: "entrada" | "saida" };
+      const itens = await context.tx
         .select()
         .from(documentoItem)
         .where(eq(documentoItem.documentoId, input.id))
         .orderBy(asc(documentoItem.n));
+      // sugerida: the class by CFOP; classe/incluiTotalAjuste: overrides.
+      return itens.map((i) => ({ ...i, sugerida: classeCfop(i.cfop, lado) }));
+    }),
+
+  /**
+   * The accountant's class and products-total flag for an item (null goes
+   * back to the CFOP / XML). Blocked on cancelled notes and while a guide of
+   * the note's month or a later one is launched: later months carry credit
+   * balances, so their guides would be stale.
+   */
+  reclassificar: editar
+    .input(
+      z.object({
+        id: z.uuid(),
+        classe: z.enum(["credito", "devolucao", "receita", "outro"]).nullable(),
+        incluiTotal: z.boolean().nullable(),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      await travarGuias(context.tx);
+      const [atual] = await context.tx
+        .select({
+          item: documentoItem,
+          lado: documentoFiscal.lado,
+          emissao: documentoFiscal.emissao,
+          canceladaEm: documentoFiscal.canceladaEm,
+        })
+        .from(documentoItem)
+        .innerJoin(
+          documentoFiscal,
+          eq(documentoFiscal.id, documentoItem.documentoId),
+        )
+        .where(eq(documentoItem.id, input.id));
+      const { item, lado, emissao, canceladaEm } = achou(atual);
+      if (canceladaEm) {
+        throw new ORPCError("BAD_REQUEST", { message: "Nota cancelada" });
+      }
+      const validas: readonly string[] =
+        classesItem[lado as "entrada" | "saida"];
+      if (input.classe && !validas.includes(input.classe)) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `Classe inválida para nota de ${lado}`,
+        });
+      }
+      const lancadas = await context.tx
+        .select({ competencia: guiaFiscal.competencia })
+        .from(guiaFiscal)
+        .innerJoin(titulo, eq(titulo.id, guiaFiscal.tituloId))
+        .where(
+          and(
+            gte(guiaFiscal.competencia, emissao.slice(0, 7)),
+            isNull(titulo.canceladoEm),
+          ),
+        )
+        .orderBy(asc(guiaFiscal.competencia));
+      if (lancadas.length) {
+        const meses = [...new Set(lancadas.map((g) => g.competencia))];
+        throw new ORPCError("CONFLICT", {
+          message: `Cancele antes as guias já lançadas de ${meses
+            .map((m) => `${m.slice(5)}/${m.slice(0, 4)}`)
+            .join(", ")}`,
+        });
+      }
+      const [novo] = await context.tx
+        .update(documentoItem)
+        .set({ classe: input.classe, incluiTotalAjuste: input.incluiTotal })
+        .where(eq(documentoItem.id, input.id))
+        .returning();
+      await log(context, "reclassificar", "documento_item", item.id, {
+        documentoId: item.documentoId,
+        antes: { classe: item.classe, incluiTotal: item.incluiTotalAjuste },
+        depois: { classe: input.classe, incluiTotal: input.incluiTotal },
+      });
+      return {
+        ...achou(novo),
+        sugerida: classeCfop(item.cfop, lado as "entrada" | "saida"),
+      };
     }),
 
   /** Taxes of the month and the guides already launched. null = Simples/MEI. */
@@ -208,9 +308,7 @@ export const fiscalModule = {
     )
     .handler(async ({ context, input }) => {
       // One launch at a time per company, so two clicks make one título.
-      await context.tx.execute(
-        sql`select pg_advisory_xact_lock(hashtext('guia:' || current_setting('app.org_id', true)))`,
-      );
+      await travarGuias(context.tx);
       const linha = (await apuracaoDe(context, input.mes))?.find(
         (l) => l.tributo === input.tributo,
       );
