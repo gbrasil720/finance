@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { erpBaixa } from "@gestor-financeiro/db/schema/integracao";
 import { titulo } from "@gestor-financeiro/db/schema/pagar";
 import { withTenant } from "@gestor-financeiro/db/tenant";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { brutoSql } from "../../pagar/retencoes";
 import { titulosDesde } from "../api";
 import type { Adaptador, Baixa } from "./tipos";
@@ -143,6 +143,10 @@ async function conciliar(
       return 0;
     }
   }
+  if (atual?.status === "enviada" && atual.erro) {
+    // Paid again exactly as sent: the refused reversal is moot.
+    await atualizar(c.org, atual.id, { erro: null });
+  }
   if (!quer || atual?.status === "enviada") return 0;
   if (atual?.status === "incerta") {
     c.avisos.push(
@@ -262,8 +266,15 @@ export async function devolverBaixas(
       .where(
         and(
           eq(erpBaixa.erp, conexao.erp),
-          inArray(erpBaixa.status, ["enviando", "falhou"]),
-          lt(erpBaixa.tentativas, MAX_TENTATIVAS),
+          or(
+            and(
+              inArray(erpBaixa.status, ["enviando", "falhou"]),
+              lt(erpBaixa.tentativas, MAX_TENTATIVAS),
+            ),
+            // A reversal the ERP refused: tried again (and reported) on
+            // every sync until it goes through or is undone by hand.
+            and(eq(erpBaixa.status, "enviada"), isNotNull(erpBaixa.erro)),
+          ),
         ),
       ),
   );

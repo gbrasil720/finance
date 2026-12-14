@@ -24,6 +24,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
   // after being recorded.
   let resposta: "ok" | "recusa" | "perdida" = "ok";
   const codigos = new Set<string>();
+  let cancelarRecusa = false;
 
   // Omie, as documented: contas a pagar/receber and clientes, 100 per page.
   const omie: Http = async (u, init = {}) => {
@@ -107,6 +108,8 @@ describe.skipIf(!url)("conectores de ERP", () => {
       }
       case "CancelarRecebimento":
       case "CancelarPagamento":
+        if (cancelarRecusa)
+          return json({ faultstring: "ERROR: Baixa conciliada" }, 500);
         return json({ codigo_status: "0", descricao_status: "Cancelado" });
     }
     return json({ faultstring: "?" }, 500);
@@ -401,8 +404,17 @@ describe.skipIf(!url)("conectores de ERP", () => {
       ["2026-12-22", "estornada"],
       ["2026-12-23", "enviada"],
     ]);
-    // Reversed in Konto and not paid again: the ERP payment is undone.
+    // Reversed in Konto and not paid again: the ERP payment is undone. A
+    // refused reversal is tried again on later syncs, with no new change.
     await call(mod.appRouter.receber.estornar, { id: cr?.id });
+    cancelarRecusa = true;
+    await sync.sincronizarConexao(await conexao());
+    expect((await marcas(cr?.id as string)).at(-1)).toMatchObject({
+      status: "enviada",
+      erro: expect.stringMatching(/Baixa conciliada/),
+    });
+    expect((await conexao()).ultimoErro).toMatch(/estorno da baixa/);
+    cancelarRecusa = false;
     pedidos.length = 0;
     await sync.sincronizarConexao(await conexao());
     expect(enviados("CancelarRecebimento")).toHaveLength(1);
