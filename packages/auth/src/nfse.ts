@@ -96,9 +96,16 @@ export function lerNfse(xml: string): LeituraNfse | null {
   const retPc = tag(pc, "tpRetPisCofins") === "1";
   const retencao =
     RETENCAO[tag(mun, "tpRetISSQN") as keyof typeof RETENCAO] ?? "nao";
-  const municipio = tag(fora, "cLocIncid");
+  const iss = valor(vNfse, "vISSQN");
+  // No cLocIncid: the ISS falls where the service is rendered (LC 116/03
+  // art. 3 caput); an ISS with neither cannot be assessed by município.
+  const loc = bloco(serv, "locPrest");
+  const municipio = tag(fora, "cLocIncid") || tag(loc, "cLocPrestacao");
   if (municipio && !/^\d{7}$/.test(municipio)) {
     throw new Error("Município de incidência inválido");
+  }
+  if (iss > 0 && !municipio) {
+    throw new Error("NFS-e com ISS sem município de incidência");
   }
 
   return {
@@ -117,11 +124,13 @@ export function lerNfse(xml: string): LeituraNfse | null {
       codigo: tag(bloco(serv, "cServ"), "cTribNac"),
       descricao: tag(bloco(serv, "cServ"), "xDescServ").slice(0, 200),
       municipio,
-      municipioNome: tag(fora, "xLocIncid").slice(0, 100),
+      municipioNome: (
+        tag(fora, "xLocIncid") || tag(fora, "xLocPrestacao")
+      ).slice(0, 100),
       valor: valor(bloco(vDps, "vServPrest"), "vServ"),
       base: valor(vNfse, "vBC"),
       aliquota: aliquotaDe(tag(vNfse, "pAliqAplic") || tag(mun, "pAliq")),
-      iss: valor(vNfse, "vISSQN"),
+      iss,
       retencao,
       irrf: valor(fed, "vRetIRRF"),
       csll: valor(fed, "vRetCSLL"),

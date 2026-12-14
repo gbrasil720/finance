@@ -64,6 +64,21 @@ describe("lerNfse", () => {
     expect(ladoNfse(r.nfse, "00000000000191")).toBeNull();
   });
 
+  test("no cLocIncid: falls back to cLocPrestacao; refused when ISS has neither", () => {
+    const semIncid = xmlNfse().replace(/<cLocIncid>\d+<\/cLocIncid>/, "");
+    const r = lerNfse(semIncid);
+    expect(r?.tipo === "nfse" && r.nfse.municipio).toBe("3550308");
+    const semNenhum = semIncid.replace(
+      /<cLocPrestacao>\d+<\/cLocPrestacao>/,
+      "",
+    );
+    expect(() => lerNfse(semNenhum)).toThrow(/sem município/);
+    // No ISS (e.g. exempt): nothing to assess, the note is kept.
+    expect(lerNfse(semNenhum.replace("<vISSQN>50.00</vISSQN>", ""))?.tipo).toBe(
+      "nfse",
+    );
+  });
+
   test("withholding by the tomador", () => {
     const r = lerNfse(xmlNfse({ tpRet: "2" }));
     expect(r?.tipo === "nfse" && r.nfse.retencao).toBe("tomador");
