@@ -1,5 +1,5 @@
 // Integration test: needs a migrated Postgres. ERP answers are fixtures.
-import { and } from "drizzle-orm";
+import { and, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Http } from "./modules/integracao/erp/tipos";
 import { loadApp } from "./test-helpers";
@@ -19,6 +19,20 @@ describe.skipIf(!url)("conectores de ERP", () => {
   let orgA: string;
   let orgB: string;
   const pedidos: { url: string; body?: string }[] = [];
+  /**
+   * Until a statement matching `consulta` waits on a row lock: orders a
+   * race instead of guessing with a sleep.
+   */
+  const esperarLock = async (consulta: string) => {
+    for (let i = 0; i < 400; i++) {
+      const r = await mod.db.execute(
+        sql`select 1 from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database() and query ilike ${consulta}`,
+      );
+      if (r.rows.length) return;
+      await new Promise((ok) => setTimeout(ok, 10));
+    }
+    throw new Error(`nada esperou o lock: ${consulta}`);
+  };
   let statusPagar = "A VENCER";
   let valorPagar = 300;
   // How Omie answers the next payment: ok, refused, or lost on the way back
@@ -891,6 +905,10 @@ describe.skipIf(!url)("conectores de ERP", () => {
     const segura = new Promise<void>((r) => {
       soltar = r;
     });
+    let travou = () => {};
+    const travado = new Promise<void>((r) => {
+      travou = r;
+    });
     const edicao = mod.db.transaction(async (tx) => {
       await tx
         .select()
@@ -905,8 +923,12 @@ describe.skipIf(!url)("conectores de ERP", () => {
         base: 50_000,
         valor: 750,
       });
+      travou();
       await segura;
     });
+    // The cancel's first read sees no withholding (not committed yet); it
+    // must then wait on the título's lock and reread.
+    await travado;
     const cancelamento = mod.withTenant(orgA, (tx) =>
       sync.gravar({ tx, organizationId: orgA, plano }, "totvs", {
         pessoas: [],
@@ -922,7 +944,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
         ],
       }),
     );
-    await new Promise((r) => setTimeout(r, 300));
+    await esperarLock('%"titulo"%for update%');
     soltar();
     await edicao;
     expect((await cancelamento).cancelados).toBe(0);
