@@ -682,6 +682,60 @@ describe.skipIf(!url)("conectores de ERP", () => {
     sync.transporte.http = omie;
   });
 
+  test("Bling: a revoked authorization waits for a new one, no retries", async () => {
+    const bling = async () =>
+      (
+        await mod.db
+          .select()
+          .from(schema.erpConexao)
+          .where(mod.eq(schema.erpConexao.organizationId, orgA))
+      ).find((r) => r.erp === "bling") as typeof schema.erpConexao.$inferSelect;
+    const marcas = async () =>
+      (
+        await mod.db
+          .select()
+          .from(schema.erpBaixa)
+          .where(mod.eq(schema.erpBaixa.organizationId, orgA))
+      ).length;
+    // Bling's answers once the app's scopes change: every token is revoked.
+    sync.transporte.http = async (u) =>
+      u.endsWith("/oauth/token")
+        ? {
+            status: 400,
+            texto:
+              '{"error":{"type":"invalid_grant","message":"invalid_grant","description":"Invalid refresh token"}}',
+            cookies: [],
+          }
+        : {
+            status: 401,
+            texto:
+              '{"error":{"type":"invalid_token","message":"invalid_token"}}',
+            cookies: [],
+          };
+    const antes = await marcas();
+    await sync.sincronizarConexao(await bling());
+    const row = await bling();
+    expect(row.status).toBe("pendente");
+    expect(row.ultimoErro).toMatch(/revogou a autorização.*Autorizar de novo/);
+    expect(row.ultimoErro).not.toMatch(/Client Secret|Error|at /);
+    expect(row.emExecucao).toBeNull();
+    expect(await marcas()).toBe(antes);
+    // Due again, yet the scheduler leaves it alone until it is authorized.
+    const vencida = new Date(Date.now() - 1000);
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ proximaEm: vencida })
+      .where(mod.eq(schema.erpConexao.id, row.id));
+    await sync.sincronizarErps();
+    expect((await bling()).proximaEm.getTime()).toBe(vencida.getTime());
+    expect((await bling()).emExecucao).toBeNull();
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ status: "conectada", ultimoErro: null })
+      .where(mod.eq(schema.erpConexao.id, row.id));
+    sync.transporte.http = omie;
+  });
+
   test("a run whose log cannot be written still frees the connection", async () => {
     const { sql } = await import("drizzle-orm");
     const omieRow = async () =>

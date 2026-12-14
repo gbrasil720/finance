@@ -328,7 +328,13 @@ export async function sincronizarConexao(
     const erro = mensagem(e);
     // The lease is released even when the log cannot be written.
     await registrar(`erp:${row.erp}`, false, null, erro).catch(() => {});
-    await fim({ status: "erro", ultimoErro: erro }, HORA / 2);
+    // Revoked: no retries until an admin authorizes again (the scheduler
+    // skips pending connections); unsent payments wait for that sync.
+    const reconectar = e instanceof ErroErp && e.codigo === "reconectar";
+    await fim(
+      { status: reconectar ? "pendente" : "erro", ultimoErro: erro },
+      HORA / 2,
+    );
   }
 }
 

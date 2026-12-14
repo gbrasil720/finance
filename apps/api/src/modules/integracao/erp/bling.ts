@@ -71,6 +71,18 @@ export async function blingToken(
     },
     body: new URLSearchParams(corpo).toString(),
   });
+  // A refresh token Bling revoked (the app's scopes changed, or access was
+  // removed): only a new authorization brings the connection back.
+  if (
+    r.status === 400 &&
+    corpo.grant_type === "refresh_token" &&
+    r.texto?.includes("invalid_grant")
+  ) {
+    throw new ErroErp(
+      "O Bling revogou a autorização do Konto (acontece quando os escopos do app mudam). Clique em Autorizar de novo.",
+      "reconectar",
+    );
+  }
   if (r.status === 400 || r.status === 401) {
     throw new ErroErp(
       "O Bling recusou a autorização. Confira Client Id e Client Secret e autorize de novo.",
