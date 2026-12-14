@@ -95,6 +95,15 @@ const casos: [string, RegimeTributario, string, string][] = [
   ["CNPJ alfanumérico", "presumido", cnpjCom("AB12CD340001"), PJ_ALFA],
 ];
 
+// Locally a machine without xmllint skips; in CI a missing xmllint must not
+// pass as green.
+test.runIf(process.env.CI)("CI has xmllint (libxml2-utils)", () => {
+  expect(
+    xmllint,
+    "install libxml2-utils: the Reinf XSD tests need xmllint",
+  ).toBe(true);
+});
+
 describe.skipIf(!xmllint)("EFD-Reinf against the official XSD", () => {
   test.each(casos)("%s: every event is valid", (_, regime, cnpj, parte) => {
     const { eventos, pendencias } = gerarReinf({
