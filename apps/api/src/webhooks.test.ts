@@ -81,23 +81,15 @@ describe.skipIf(!url)("webhooks de saída e limite da API", () => {
     });
     expect(JSON.parse(recebidos.at(-1)?.body ?? "{}").evento).toBe("ping");
 
-    const { titulo } = await import("@gestor-financeiro/db/schema/pagar");
     const { webhookEndpoint } = await import(
       "@gestor-financeiro/db/schema/integracao"
     );
-    const { sql } = await import("drizzle-orm");
     await call(mod.appRouter.pagar.criar, {
       descricao: "Farinha",
       valor: 50_000,
       vencimento: "2026-12-20",
     });
-    // Age the change past the 10 s settle window and make the endpoint due.
-    await mod.db
-      .update(titulo)
-      .set({
-        atualizadoEm: sql`now() + interval '1 second' - interval '1 minute'`,
-      })
-      .where(mod.eq(titulo.organizationId, orgId));
+    // Make the endpoint due.
     await mod.db
       .update(webhookEndpoint)
       .set({

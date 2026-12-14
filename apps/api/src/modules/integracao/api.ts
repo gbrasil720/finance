@@ -15,7 +15,7 @@ import {
 import { titulo } from "@gestor-financeiro/db/schema/pagar";
 import { recordAudit, type Tx, withTenant } from "@gestor-financeiro/db/tenant";
 import { ORPCError, os } from "@orpc/server";
-import { and, asc, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { pessoaInput } from "../cadastros";
 import { unico } from "../helpers";
@@ -449,9 +449,18 @@ export async function titulosDesde(
     throw new ORPCError("BAD_REQUEST", { message: "Cursor inválido" });
   }
   // Changes made in the same instant are ordered by id, so no page skips one.
-  // ponytail: a 10 s settle window so a slow transaction that commits an
-  // older timestamp is not skipped; use a change sequence if that is not enough.
-  const ate = new Date(Date.now() - 10_000);
+  // Writers hold this lock shared until they commit (trigger titulo_carimbo,
+  // migration 0025): taking it exclusively waits for them, so no change older
+  // than the cutoff can still appear.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext('titulos:' || current_setting('app.org_id')))`,
+  );
+  const [corte] = (
+    await tx.execute<{ ms: string }>(
+      sql`select floor(extract(epoch from clock_timestamp()) * 1000)::bigint::text as ms`,
+    )
+  ).rows;
+  const ate = new Date(Number(corte?.ms ?? Date.now()));
   const rows = await tx
     .select()
     .from(titulo)

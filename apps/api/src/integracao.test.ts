@@ -18,16 +18,6 @@ describe.skipIf(!url)("integração (API pública)", () => {
     mod.call(fn as never, input as never, {
       context: { autorizacao: `Bearer ${chave}` },
     }) as Promise<O>;
-  // The pull endpoint hides changes younger than 10 s; age them in tests.
-  const envelhecer = async () => {
-    const { titulo } = await import("@gestor-financeiro/db/schema/pagar");
-    const { sql } = await import("drizzle-orm");
-    await mod.db
-      .update(titulo)
-      .set({ atualizadoEm: sql`atualizado_em - interval '1 minute'` })
-      .where(mod.eq(titulo.organizationId, orgId));
-  };
-
   beforeAll(async () => {
     mod = await loadApp(url as string);
     api = (await import("./modules/integracao/api")).apiPublica;
@@ -117,11 +107,7 @@ describe.skipIf(!url)("integração (API pública)", () => {
     await erp(api.titulo, { ...aprovado, pessoa: "F-2" }, chave);
     expect(await ver()).toBeNull();
 
-    // Pull: nothing settled yet, then the título; the cursor moves past it.
-    expect(
-      (await erp<{ itens: unknown[] }>(api.titulos, {}, chave)).itens,
-    ).toEqual([]);
-    await envelhecer();
+    // Pull: the título, then the cursor moves past it.
     const pagina = await erp<{
       itens: { externoId: string }[];
       proximo: string;
@@ -145,7 +131,6 @@ describe.skipIf(!url)("integração (API pública)", () => {
       status: "cancelado",
     });
     await expect(erp(api.titulo, t, chave)).rejects.toThrow(/cancelada/);
-    await envelhecer();
     const depois = await erp<{ itens: { status: string }[] }>(
       api.titulos,
       { apos: pagina.proximo },
@@ -175,5 +160,39 @@ describe.skipIf(!url)("integração (API pública)", () => {
     await expect(erp(api.empresa, {}, chave)).rejects.toThrow(
       /Chave de API inválida/,
     );
+  });
+
+  test("the change feed waits for writes still open", async () => {
+    const { titulo } = await import("@gestor-financeiro/db/schema/pagar");
+    const { withTenant } = await import("@gestor-financeiro/db/tenant");
+    const { titulosDesde } = await import("./modules/integracao/api");
+    const { sql } = await import("drizzle-orm");
+    const antes = `${new Date(Date.now() - 1_000).toISOString()}_00000000-0000-0000-0000-000000000000`;
+    const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let soltar = () => {};
+    const segura = new Promise<void>((r) => {
+      soltar = r;
+    });
+    // A slow write: stamped now, committed only after the read started.
+    const escrita = mod.db.transaction(async (tx) => {
+      await tx
+        .update(titulo)
+        .set({ descricao: sql`descricao` })
+        .where(mod.eq(titulo.organizationId, orgId));
+      await segura;
+    });
+    await pausa(100);
+    let lido = false;
+    const leitura = withTenant(orgId, (tx) =>
+      titulosDesde(tx, antes, 100),
+    ).then((p) => {
+      lido = true;
+      return p;
+    });
+    await pausa(300);
+    expect(lido).toBe(false);
+    soltar();
+    await escrita;
+    expect((await leitura).itens.length).toBeGreaterThan(0);
   });
 });
