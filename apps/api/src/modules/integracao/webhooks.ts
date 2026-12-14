@@ -35,6 +35,8 @@ for (const [rede, bits] of [
 for (const [rede, bits] of [
   ["::", 128],
   ["::1", 128],
+  ["64:ff9b::", 96],
+  ["2002::", 16],
   ["fc00::", 7],
   ["fe80::", 10],
   ["ff00::", 8],
@@ -47,10 +49,10 @@ const permitirLocal = () =>
   process.env.NODE_ENV !== "production" &&
   process.env.WEBHOOK_PERMITIR_LOCAL === "1";
 
+// BlockList matches IPv4-mapped IPv6 (::ffff:7f00:1) against the IPv4 rules.
 export function enderecoBloqueado(ip: string) {
-  const v4 = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
-  const tipo = net.isIPv4(v4) ? "ipv4" : "ipv6";
-  return !permitirLocal() && bloqueados.check(v4, tipo);
+  const tipo = net.isIPv4(ip) ? "ipv4" : "ipv6";
+  return !permitirLocal() && bloqueados.check(ip, tipo);
 }
 
 /** https URL (http only for local tests) whose host is not a blocked IP. */

@@ -57,6 +57,8 @@ describe.skipIf(!url)("webhooks de saída e limite da API", () => {
       "https://127.0.0.1/x",
       "https://10.1.2.3/x",
       "https://[::1]/x",
+      "https://[::ffff:127.0.0.1]/x",
+      "https://[64:ff9b::a9fe:a9fe]/x",
       "https://169.254.169.254/latest",
       "https://user:pw@example.com/",
     ]) {
