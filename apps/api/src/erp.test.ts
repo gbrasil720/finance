@@ -205,6 +205,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
     erp: "omie",
     appKey: "app-key-9876",
     appSecret: "segredo-omie",
+    contaCorrente: "4321",
   };
 
   test("only admins connect; the ERP refusing the keys saves nothing", async () => {
@@ -214,6 +215,11 @@ describe.skipIf(!url)("conectores de ERP", () => {
     await expect(
       call(erp().conectar, { ...credOmie, appSecret: "errado" }),
     ).rejects.toThrow(/App Key/);
+    // Omie's references disagree on a payment without the account: required.
+    for (const contaCorrente of [undefined, "", "12a"])
+      await expect(
+        call(erp().conectar, { ...credOmie, contaCorrente }),
+      ).rejects.toThrow(/conta corrente|expected string|Input validation/);
     expect(
       (await call<{ conexoes: unknown[] }>(erp().listar, {})).conexoes,
     ).toEqual([]);

@@ -49,7 +49,15 @@ export const credenciaisInput = z.discriminatedUnion("erp", [
     erp: z.literal("omie"),
     appKey: campo("Informe a App Key", 100),
     appSecret: campo("Informe o App Secret"),
-    contaCorrente: codigo,
+    // Required: Omie's own references disagree on whether a payment without
+    // it falls back to the título's account, and it could not be tried.
+    contaCorrente: z
+      .string()
+      .trim()
+      .regex(
+        /^\d{1,15}$/,
+        "Informe o código da conta corrente do Omie para as baixas (só números)",
+      ),
   }),
   z.object({
     erp: z.literal("bling"),
