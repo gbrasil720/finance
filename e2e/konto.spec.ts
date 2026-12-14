@@ -15,6 +15,33 @@ for (const width of [375, 1440]) {
     const fits = () =>
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     expect(await fits()).toBe(true);
+    for (const label of ["Pagamentos", "Orçamento", "Saldos"]) {
+      const button = page.getByRole("button", { name: label, exact: true });
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+      const preview = page.locator("#guia picture img");
+      await expect
+        .poll(() =>
+          preview.evaluate((img: HTMLImageElement) => img.naturalWidth),
+        )
+        .toBeGreaterThan(0);
+      expect(await fits()).toBe(true);
+    }
+    await page.getByRole("link", { name: /Ver bancos/ }).click();
+    await expect(page.locator("#compatibilidade h2")).toBeInViewport();
+    await expect(page.locator("#compatibilidade")).toContainText(
+      "Conectores previstos",
+    );
+    const logos = page.locator(".connectors img");
+    await expect(logos).toHaveCount(4);
+    for (const logo of await logos.all()) {
+      await logo.evaluate((img: HTMLImageElement) => img.decode());
+    }
+    await page.getByText("Simular conciliação").click();
+    await page.getByText("Conciliado · Desfazer").click();
+    const download = page.waitForEvent("download");
+    await page.getByText("Baixar modelo CSV").click();
+    expect((await download).suggestedFilename()).toBe("cadastros.csv");
     const question = page.getByRole("button", {
       name: "Posso usar os dados da minha empresa?",
     });
