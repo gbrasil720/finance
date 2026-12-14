@@ -220,11 +220,74 @@ describe.skipIf(!url)("EFD-Reinf", () => {
     );
 
     // April: only the late payment (R-4020), no R-2000 series.
+    // Production restrita unless asked; a receipt turns it into a rectification.
+    expect(pj).toContain("<tpAmb>2</tpAmb>");
+    const recibo = "1-00-1234-5678-9";
+    const ret = unzip(
+      new Uint8Array(
+        await (
+          await call<File>(f().reinfArquivo, {
+            mes: "2027-03",
+            ambiente: 1,
+            recibos: { [`R-4020-${PRESTADOR}.xml`]: recibo },
+          })
+        ).arrayBuffer(),
+      ),
+    )[`R-4020-${PRESTADOR}.xml`];
+    expect(ret).toContain(
+      `<indRetif>2</indRetif><nrRecibo>${recibo}</nrRecibo>`,
+    );
+    expect(ret).toContain("<tpAmb>1</tpAmb>");
+    await expect(
+      call(f().reinf, { mes: "2027-03", recibos: { "R-4020.xml": "123" } }),
+    ).rejects.toThrow();
+
     const abr = await call<Resumo>(f().reinf, { mes: "2027-04" });
     expect(abr.eventos.map((e) => e.evento)).toEqual([
       "R-1000",
       "R-4020",
       "R-4099",
+    ]);
+
+    // May: CSRF waived (R$ 9,30) still goes with its base; INSS with no
+    // competência blocks the file, since the invoice month is unknown.
+    const [pequeno] = await call<{ id: string }[]>(p.criar, {
+      descricao: "Serviço pequeno",
+      pessoaId: prestador.id,
+      valor: 200_00,
+      vencimento: "2027-05-10",
+      retencoes: [
+        { tributo: "irrf", aliquota: 150 },
+        { tributo: "csrf", aliquota: 465 },
+      ],
+    });
+    await pagar([pequeno?.id], "2027-05-10");
+    const maio = await call<Resumo>(f().reinf, { mes: "2027-05" });
+    expect(maio.eventos.find((e) => e.evento === "R-4020")).toMatchObject({
+      irrf: 3_00,
+      csrf: 0,
+    });
+    const xmlMaio = unzip(
+      new Uint8Array(
+        await (
+          await call<File>(f().reinfArquivo, { mes: "2027-05" })
+        ).arrayBuffer(),
+      ),
+    )[`R-4020-${PRESTADOR}.xml`];
+    expect(xmlMaio).toContain(
+      "<vlrBaseIR>200,00</vlrBaseIR><vlrIR>3,00</vlrIR><vlrBaseAgreg>200,00</vlrBaseAgreg></retencoes>",
+    );
+    await call(p.criar, {
+      descricao: "Limpeza sem competência",
+      pessoaId: prestador.id,
+      documento: "500",
+      valor: 1_000_00,
+      vencimento: "2027-05-20",
+      retencoes: [{ tributo: "inss", aliquota: 1100 }],
+    });
+    const semComp = await call<Resumo>(f().reinf, { mes: "2027-05" });
+    expect(semComp.pendencias).toEqual([
+      'Informe a competência (mês da nota) de "Limpeza sem competência"',
     ]);
   });
 
