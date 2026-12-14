@@ -184,7 +184,7 @@ const autorizarBling = admin.handler(async ({ context }) => {
   const c = decifrarCred(row);
   if (c.erp !== "bling") throw new ORPCError("BAD_REQUEST");
   const estado = novoEstado();
-  await context.tx
+  const [nova] = await context.tx
     .update(erpConexao)
     .set({
       oauthEstado: estado.hash,
@@ -194,7 +194,15 @@ const autorizarBling = admin.handler(async ({ context }) => {
       // a sync refreshes meanwhile are still saved.
       criadoPor: context.session.user.id,
     })
-    .where(eq(erpConexao.id, row.id));
+    // The credentials the link was built from: reconnected meanwhile, the
+    // link would carry an old client id.
+    .where(and(eq(erpConexao.id, row.id), eq(erpConexao.versao, row.versao)))
+    .returning({ id: erpConexao.id });
+  if (!nova) {
+    throw new ORPCError("CONFLICT", {
+      message: "A conexão com o Bling mudou. Atualize a página.",
+    });
+  }
   return { autorizarUrl: blingAutorizacao(c.clientId, estado.estado) };
 });
 
@@ -354,6 +362,20 @@ const ligarBaixas = admin
       await log(context, "ligar_baixas", "erp", row.id, {
         erp: input.erp,
         resumo: row.ultimoResumo,
+      });
+      return { ok: true };
+    }
+    // Nothing changed: fine only if it is this connection, already on.
+    const [agora] = await context.tx
+      .select({ baixasLigadas: erpConexao.baixasLigadas })
+      .from(erpConexao)
+      .where(
+        and(eq(erpConexao.id, input.id), eq(erpConexao.versao, input.versao)),
+      );
+    if (!agora?.baixasLigadas) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "A conexão mudou depois que você conferiu a importação. Confira de novo antes de ligar o envio de baixas.",
       });
     }
     return { ok: true };
