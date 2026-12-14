@@ -232,6 +232,13 @@
       "when": 1797265248209,
       "tag": "0032_config_simples",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797265779214,
+      "tag": "0033_nfse",
+      "breakpoints": true
     }
   ]
 }

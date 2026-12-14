@@ -53,13 +53,13 @@ export function Importer({ company }: { company: string }) {
     setCount(0);
   }
   return (
-    <Card className="panel">
-      <h2>Importar NF-e e CT-e</h2>
+    <Card className="panel min-w-0">
+      <h2>Importar notas fiscais</h2>
       <FileDrop
         accept=".xml"
         disabled={!!count}
         onFiles={start}
-        hint="NF-e e CT-e autorizados e eventos de cancelamento · Até 50 XML de 1 MB cada"
+        hint="NF-e, CT-e e NFS-e (Padrão Nacional) autorizados e eventos de cancelamento · Até 50 XML de 1 MB cada"
       />
       <div hidden={!count && !results.length} aria-live="polite">
         <p>
@@ -74,11 +74,28 @@ export function Importer({ company }: { company: string }) {
               className="flex flex-wrap items-center gap-2 py-2 text-sm"
             >
               <span className="mr-auto min-w-0 wrap-anywhere">{r.nome}</span>
+              {r.modelo && (
+                <span className="text-stone-600">
+                  {{ nfse: "NFS-e", cte: "CT-e", nfe: "NF-e" }[r.modelo]}
+                  {r.modelo === "nfse" &&
+                    r.lado &&
+                    (r.lado === "saida"
+                      ? " · Serviço prestado"
+                      : " · Serviço tomado")}
+                </span>
+              )}
               <span className="rounded-full bg-stone-100 px-2 py-1">
                 {labels[r.situacao]}
               </span>
+              {r.aviso && (
+                <span className="w-full text-xs wrap-anywhere text-amber-800">
+                  {r.aviso}
+                </span>
+              )}
               {r.erro && (
-                <span className="text-destructive w-full">{r.erro}</span>
+                <span className="text-destructive w-full wrap-anywhere">
+                  {r.erro}
+                </span>
               )}
             </li>
           ))}

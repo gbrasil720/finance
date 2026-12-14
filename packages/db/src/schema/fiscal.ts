@@ -38,9 +38,12 @@ const aliquota = (nome: string) =>
     .notNull();
 
 /**
- * An imported NF-e or CT-e (modelo 57; module 12, fiscal add-on), with the
- * totals of its XML. On a CT-e the destinatario is the tomador.
- * lado: saida (issued by the company) or entrada (bought by it).
+ * An imported NF-e, CT-e (modelo 57) or NFS-e (modelo 'nfse'; module 12,
+ * fiscal add-on), with the totals of its XML. On a CT-e the destinatario is
+ * the tomador; on an NFS-e the emitente is the prestador.
+ * lado: saida (issued by the company: sale or service rendered) or entrada
+ * (bought or taken by it). An NFS-e has no items, its competência in emissao
+ * and the service columns below.
  * A cancellation event sets cancelada_em; cancelled notes leave the books.
  */
 export const documentoFiscal = pgTable(
@@ -74,6 +77,25 @@ export const documentoFiscal = pgTable(
     // IBS/CBS destacados (LC 214/2025, group IBSCBSTot).
     ibs: centavos("ibs"),
     cbs: centavos("cbs"),
+    // NFS-e (Padrão Nacional): service, ISS and federal withholdings.
+    servicoCodigo: text("servico_codigo"), // cTribNac (LC 116 list)
+    servicoDescricao: text("servico_descricao"),
+    municipioIncidencia: text("municipio_incidencia"), // IBGE code
+    municipioIncidenciaNome: text("municipio_incidencia_nome"),
+    servicos: centavos("servicos"),
+    baseIss: centavos("base_iss"),
+    aliquotaIss: integer("aliquota_iss").default(0).notNull(), // 5.00% = 500
+    iss: centavos("iss"),
+    retencaoIss: text("retencao_iss"),
+    irrfRetido: centavos("irrf_retido"),
+    csllRetido: centavos("csll_retido"),
+    inssRetido: centavos("inss_retido"),
+    pisRetido: centavos("pis_retido"),
+    cofinsRetido: centavos("cofins_retido"),
+    descontoIncondicionado: centavos("desconto_incondicionado"),
+    // Key of the NFS-e this one replaces; when that note is imported later,
+    // it comes in already cancelled.
+    substituida: text("substituida"),
     canceladaEm: timestamp("cancelada_em", { withTimezone: true }),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -82,6 +104,10 @@ export const documentoFiscal = pgTable(
   },
   (t) => [
     check("documento_fiscal_lado", sql`${t.lado} in ('entrada', 'saida')`),
+    check(
+      "documento_fiscal_retencao_iss",
+      sql`${t.retencaoIss} in ('nao', 'tomador', 'intermediario')`,
+    ),
     unique("documento_fiscal_chave_uq").on(t.organizationId, t.chave),
     unique("documento_fiscal_org_id_uq").on(t.organizationId, t.id),
     index("documento_fiscal_org_emissao_idx").on(t.organizationId, t.emissao),
@@ -144,8 +170,9 @@ export const documentoItem = pgTable(
 ).enableRLS();
 
 /**
- * Tax due for a month, launched as a título a pagar. One per tax and month;
- * cancelling the título lets it be launched again.
+ * Tax due for a month, launched as a título a pagar. One per tax and month
+ * (ISS: per município too; '' for the others); cancelling the título lets it
+ * be launched again.
  */
 export const guiaFiscal = pgTable(
   "guia_fiscal",
@@ -156,6 +183,7 @@ export const guiaFiscal = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     competencia: text("competencia").notNull(), // YYYY-MM
     tributo: text("tributo").notNull(),
+    municipio: text("municipio").notNull().default(""),
     tituloId: uuid("titulo_id")
       .notNull()
       .references(() => titulo.id),
@@ -164,7 +192,12 @@ export const guiaFiscal = pgTable(
       .notNull(),
   },
   (t) => [
-    unique("guia_fiscal_uq").on(t.organizationId, t.competencia, t.tributo),
+    unique("guia_fiscal_uq").on(
+      t.organizationId,
+      t.competencia,
+      t.tributo,
+      t.municipio,
+    ),
     tenantPolicy(),
   ],
 ).enableRLS();

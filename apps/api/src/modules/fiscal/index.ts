@@ -1,17 +1,22 @@
 import { nomesCampoFiscal } from "@gestor-financeiro/auth/cnpj";
 import {
   apurar,
+  apurarIss,
   apurarReforma,
   type ClasseItem,
   classeCfop,
   classesItem,
+  nomesIss,
   nomesTributo,
   type Tributo,
+  type TributoIss,
   totaisPorMes,
   tributos,
+  tributosIss,
   vencimentoPadrao,
 } from "@gestor-financeiro/auth/fiscal";
 import { ladoDaEmpresa, lerNfe, type Nfe } from "@gestor-financeiro/auth/nfe";
+import { ladoNfse, lerNfse, type Nfse } from "@gestor-financeiro/auth/nfse";
 import {
   type Anexo,
   type AtividadeMei,
@@ -52,7 +57,7 @@ import {
   inArray,
   isNull,
   lte,
-  ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -101,17 +106,18 @@ async function configDe(tx: Tx): Promise<ConfigSimples> {
 }
 
 /**
- * Monthly totals of valid notes (NF-e and CT-e) up to `mes`: the tax lines
- * (Presumido/Real, else null) and the DAS (Simples/MEI, else null).
+ * Monthly totals of valid notes (NF-e, CT-e and NFS-e) up to `mes`: the tax
+ * lines (Presumido/Real, else null), the DAS (Simples/MEI, else null) and the
+ * ISS by município.
  */
 async function totaisEApuracao(
   { tx, empresa }: { tx: Tx; empresa: { regime: string } },
   mes: string,
 ) {
-  const soma = (c: typeof documentoItem.valor) =>
+  const soma = (c: typeof documentoItem.valor | typeof documentoFiscal.iss) =>
     sql<number>`coalesce(sum(${c}), 0)::bigint`.mapWith(Number);
   const mesDoc = sql<string>`to_char(${documentoFiscal.emissao}, 'YYYY-MM')`;
-  const rows = await tx
+  const itens = await tx
     .select({
       mes: mesDoc,
       lado: documentoFiscal.lado,
@@ -144,6 +150,44 @@ async function totaisEApuracao(
       documentoItem.cfop,
       documentoItem.classe,
     );
+  // An NFS-e prestada has no items: it is one service revenue line, as a
+  // service on an NF-e (CFOP x933), for PIS/COFINS and the DAS alike; what
+  // the tomadores withheld of it is paid in advance.
+  const servicos = await tx
+    .select({
+      mes: mesDoc,
+      // Unconditional discounts are not revenue (Lei 9.718/98 art. 3 §2 I;
+      // LC 123/06 art. 3 §1 for the DAS).
+      valor:
+        sql<number>`coalesce(sum(${documentoFiscal.servicos} - ${documentoFiscal.descontoIncondicionado}), 0)::bigint`.mapWith(
+          Number,
+        ),
+      pisRetido: soma(documentoFiscal.pisRetido),
+      cofinsRetido: soma(documentoFiscal.cofinsRetido),
+    })
+    .from(documentoFiscal)
+    .where(
+      and(
+        eq(documentoFiscal.modelo, "nfse"),
+        eq(documentoFiscal.lado, "saida"),
+        isNull(documentoFiscal.canceladaEm),
+        lte(documentoFiscal.emissao, fimDoMes(mes)),
+      ),
+    )
+    .groupBy(mesDoc);
+  const rows = [
+    ...itens,
+    ...servicos.map((s) => ({
+      ...s,
+      lado: "saida",
+      cfop: "5933",
+      classe: null,
+      icms: 0,
+      ipi: 0,
+      ibs: 0,
+      cbs: 0,
+    })),
+  ];
   const meses = totaisPorMes(
     rows.map((r) => ({
       ...r,
@@ -160,7 +204,42 @@ async function totaisEApuracao(
     // add their lines when they can opt into IBS/CBS outside the DAS (2027).
     reforma: linhas && apurarReforma(meses, mes),
     das: await dasDe(tx, regime, rows, mes),
+    iss: await issDe(tx, regime, mes),
   };
+}
+
+/** ISS lines of the month (NFS-e by competência), by município. */
+async function issDe(
+  tx: Tx,
+  regime: Parameters<typeof apurarIss>[0],
+  mes: string,
+) {
+  const soma = (c: typeof documentoFiscal.iss) =>
+    sql<number>`coalesce(sum(${c}), 0)::bigint`.mapWith(Number);
+  const municipio = sql<string>`coalesce(${documentoFiscal.municipioIncidencia}, '')`;
+  const somas = await tx
+    .select({
+      lado: documentoFiscal.lado,
+      retencao: sql<string>`coalesce(${documentoFiscal.retencaoIss}, 'nao')`,
+      municipio,
+      municipioNome: sql<string>`coalesce(max(${documentoFiscal.municipioIncidenciaNome}), '')`,
+      base: soma(documentoFiscal.baseIss),
+      iss: soma(documentoFiscal.iss),
+    })
+    .from(documentoFiscal)
+    .where(
+      and(
+        eq(documentoFiscal.modelo, "nfse"),
+        isNull(documentoFiscal.canceladaEm),
+        gte(documentoFiscal.emissao, `${mes}-01`),
+        lte(documentoFiscal.emissao, fimDoMes(mes)),
+      ),
+    )
+    .groupBy(documentoFiscal.lado, documentoFiscal.retencaoIss, municipio);
+  return apurarIss(
+    regime,
+    somas.map((r) => ({ ...r, lado: r.lado as "entrada" | "saida" })),
+  );
 }
 
 /** The DAS of the month for Simples and MEI; null for the other regimes. */
@@ -199,6 +278,9 @@ async function dasDe(
  * ICMS/IPI) and D101/D105 (Contribuições), not in C100. E110 still takes the
  * CT-e ICMS from the apuração, so the PVA may point at the gap to the C190
  * sums; add the D block when the accountant needs it.
+ * ponytail: NFS-e are left out too: services go in block A (A100/A170) of
+ * the EFD-Contribuições, while M200/M600 already include their revenue from
+ * the apuração; add block A when the accountant needs it.
  */
 async function docsSped(tx: Tx, mes: string, cnpj: string) {
   const docs = await tx
@@ -208,7 +290,7 @@ async function docsSped(tx: Tx, mes: string, cnpj: string) {
       and(
         gte(documentoFiscal.emissao, `${mes}-01`),
         lte(documentoFiscal.emissao, fimDoMes(mes)),
-        ne(documentoFiscal.modelo, "57"),
+        notInArray(documentoFiscal.modelo, ["57", "nfse"]),
         or(
           isNull(documentoFiscal.canceladaEm),
           eq(documentoFiscal.emitenteDocumento, cnpj),
@@ -245,6 +327,7 @@ const guiasDe = (tx: Tx, mes: string) =>
   tx
     .select({
       tributo: guiaFiscal.tributo,
+      municipio: guiaFiscal.municipio,
       tituloId: guiaFiscal.tituloId,
       valor: titulo.valor,
       vencimento: titulo.vencimento,
@@ -257,16 +340,19 @@ const guiasDe = (tx: Tx, mes: string) =>
 
 type Resultado = {
   nome: string;
+  modelo?: "nfe" | "cte" | "nfse";
   situacao: "importada" | "cancelada" | "duplicada" | "erro";
   erro?: string;
   lado?: "entrada" | "saida";
   numero?: string;
   total?: number;
+  aviso?: string;
 };
 
 export const fiscalModule = {
   /**
-   * Imports NF-e and CT-e XML files (authorized and cancellation events). Each
+   * Imports NF-e, CT-e and NFS-e (Padrão Nacional) XML files (authorized and
+   * cancellation events). Each
    * file gets its own result; a note already imported is skipped.
    */
   importar: lancar
@@ -430,26 +516,40 @@ export const fiscalModule = {
   apuracao: ler
     .input(z.object({ mes: mesInput }))
     .handler(async ({ context, input }) => {
-      const { linhas, reforma, das } = await totaisEApuracao(
+      const { linhas, reforma, das, iss } = await totaisEApuracao(
         context,
         input.mes,
       );
       const guias = await guiasDe(context.tx, input.mes);
+      // divergente: a live guide whose value no longer matches the month
+      // (a note cancelled or imported after it was launched).
+      const guia = (tributo: string, aRecolher: number, municipio = "") => {
+        const g = guias.find(
+          (x) => x.tributo === tributo && x.municipio === municipio,
+        );
+        return g
+          ? { ...g, divergente: !g.canceladoEm && g.valor !== aRecolher }
+          : null;
+      };
       return {
         regime: context.empresa.regime,
-        das: das && {
-          ...das,
-          guia: guias.find((g) => g.tributo === "das") ?? null,
-        },
+        das: das && { ...das, guia: guia("das", das.valor) },
         linhas:
           linhas?.map((l) => ({
             ...l,
             nome: nomesTributo[l.tributo],
             vencimento: vencimentoPadrao(input.mes, l.tributo),
-            guia: guias.find((g) => g.tributo === l.tributo) ?? null,
+            guia: guia(l.tributo, l.aRecolher),
           })) ?? null,
         // Informative in 2026: no guide (see apurarReforma).
         reforma,
+        // Own ISS (presumido/real) and ISS withheld as tomador (any regime).
+        iss: iss.map((l) => ({
+          ...l,
+          nome: nomesIss[l.tributo],
+          vencimento: vencimentoPadrao(input.mes, l.tributo),
+          guia: guia(l.tributo, l.aRecolher, l.municipio),
+        })),
       };
     }),
 
@@ -515,22 +615,43 @@ export const fiscalModule = {
       );
     }),
 
-  /** Launches the month's tax as a título a pagar (once per tax and month). */
+  /**
+   * Launches the month's tax as a título a pagar (once per tax and month; ISS
+   * once per município, given by its IBGE code).
+   */
   lancarGuia: lancar
     .input(
-      z.object({
-        mes: mesInput,
-        tributo: z.enum([...tributos, "das"]),
-        vencimento: z.iso.date("Data inválida").optional(),
-        contaId: z.uuid().optional(),
-      }),
+      z
+        .object({
+          mes: mesInput,
+          tributo: z.enum([...tributos, "das", ...tributosIss]),
+          municipio: z
+            .string()
+            .regex(/^\d{7}$/, "Município inválido")
+            .optional(),
+          vencimento: z.iso.date("Data inválida").optional(),
+          contaId: z.uuid().optional(),
+        })
+        .refine((i) => !i.tributo.startsWith("iss") || i.municipio, {
+          message: "Informe o município do ISS",
+          path: ["municipio"],
+        }),
     )
     .handler(async ({ context, input }) => {
       // One launch at a time per company, so two clicks make one título.
       await travarGuias(context.tx);
-      const { linhas, das } = await totaisEApuracao(context, input.mes);
-      const linha =
-        input.tributo === "das"
+      const { linhas, das, iss } = await totaisEApuracao(context, input.mes);
+      const ehIss = input.tributo === "iss" || input.tributo === "iss_retido";
+      const municipio = ehIss ? (input.municipio ?? "") : "";
+      const linhaIss = iss.find(
+        (l) => l.tributo === input.tributo && l.municipio === municipio,
+      );
+      const linha = ehIss
+        ? linhaIss && {
+            aRecolher: linhaIss.aRecolher,
+            vencimento: vencimentoPadrao(input.mes, linhaIss.tributo),
+          }
+        : input.tributo === "das"
           ? das && {
               aRecolher: das.valor,
               vencimento: das.vencimento,
@@ -542,6 +663,9 @@ export const fiscalModule = {
                 ...l,
                 vencimento: vencimentoPadrao(input.mes, l.tributo),
               }))[0];
+      if (!linha && ehIss) {
+        throw new ORPCError("BAD_REQUEST", { message: "Nada a recolher" });
+      }
       if (!linha) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Tributo não apurado no regime da empresa",
@@ -554,17 +678,19 @@ export const fiscalModule = {
         throw new ORPCError("BAD_REQUEST", { message: "Nada a recolher" });
       }
       const atual = (await guiasDe(context.tx, input.mes)).find(
-        (g) => g.tributo === input.tributo,
+        (g) => g.tributo === input.tributo && g.municipio === municipio,
       );
       if (atual && !atual.canceladoEm) {
         throw new ORPCError("CONFLICT", {
           message: "Guia já lançada em contas a pagar",
         });
       }
-      const nome =
-        input.tributo === "das"
+      const nome = ehIss
+        ? nomesIss[input.tributo as TributoIss]
+        : input.tributo === "das"
           ? "DAS"
           : nomesTributo[input.tributo as Tributo];
+      const local = linhaIss?.municipioNome ? ` ${linhaIss.municipioNome}` : "";
       const [a, m] = input.mes.split("-");
       const limite = await limiteAprovacao(context);
       const [t] = await referencia(
@@ -573,7 +699,7 @@ export const fiscalModule = {
           .values({
             organizationId: context.organizationId,
             natureza: "pagar",
-            descricao: `${nome} ${m}/${a}`,
+            descricao: `${nome} ${m}/${a}${local}`,
             valor: linha.aRecolher,
             vencimento: input.vencimento ?? linha.vencimento,
             competencia: `${input.mes}-01`,
@@ -592,6 +718,7 @@ export const fiscalModule = {
           organizationId: context.organizationId,
           competencia: input.mes,
           tributo: input.tributo,
+          municipio,
           tituloId: criado.id,
         })
         .onConflictDoUpdate({
@@ -599,12 +726,14 @@ export const fiscalModule = {
             guiaFiscal.organizationId,
             guiaFiscal.competencia,
             guiaFiscal.tributo,
+            guiaFiscal.municipio,
           ],
           set: { tituloId: criado.id, createdAt: new Date() },
         });
       await log(context, "lancar-guia", "titulo", criado.id, {
         competencia: input.mes,
         tributo: input.tributo,
+        municipio: municipio || undefined,
         valor: criado.valor,
       });
       return criado;
@@ -661,8 +790,9 @@ async function importarUm(
   },
   xml: string,
 ): Promise<Omit<Resultado, "nome">> {
-  const lido = lerNfe(xml);
+  const lido = lerNfse(xml) ?? lerNfe(xml);
   if (lido.tipo === "cancelamento") {
+    const modelo = lido.chave.length === 50 ? "nfse" : undefined;
     const [doc] = await context.tx
       .select({
         id: documentoFiscal.id,
@@ -671,13 +801,14 @@ async function importarUm(
       .from(documentoFiscal)
       .where(eq(documentoFiscal.chave, lido.chave));
     if (!doc) throw new Error("Importe o documento antes do cancelamento");
-    if (doc.canceladaEm) return { situacao: "duplicada" as const };
+    if (doc.canceladaEm) return { situacao: "duplicada" as const, modelo };
     await context.tx
       .update(documentoFiscal)
       .set({ canceladaEm: new Date() })
       .where(eq(documentoFiscal.id, doc.id));
-    return { situacao: "cancelada" as const };
+    return { situacao: "cancelada" as const, modelo };
   }
+  if (lido.tipo === "nfse") return importarNfse(context, lido.nfse);
   const { nfe } = lido;
   const lado = ladoDaEmpresa(nfe, context.empresa.cnpj);
   if (!lado) {
@@ -730,9 +861,95 @@ async function importarUm(
   );
   return {
     situacao: "importada" as const,
+    modelo: nfe.modelo === "57" ? "cte" : "nfe",
     lado,
     numero: nfe.numero,
     total: nfe.total,
+  };
+}
+
+async function importarNfse(
+  context: Parameters<typeof importarUm>[0],
+  n: Nfse,
+): Promise<Omit<Resultado, "nome">> {
+  const lado = ladoNfse(n, context.empresa.cnpj);
+  if (!lado) throw new Error("NFS-e não é desta empresa");
+  // A substitute imported before this note: it comes in already cancelled.
+  const [substituta] = await context.tx
+    .select({ numero: documentoFiscal.numero })
+    .from(documentoFiscal)
+    .where(eq(documentoFiscal.substituida, n.chave))
+    .limit(1);
+  const [doc] = await context.tx
+    .insert(documentoFiscal)
+    .values({
+      organizationId: context.organizationId,
+      chave: n.chave,
+      modelo: "nfse",
+      serie: n.serie,
+      numero: n.numero,
+      // ISS is due by competência (LC 116/03 art. 12): the note's month.
+      emissao: n.competencia,
+      lado,
+      emitenteDocumento: n.prestador.documento,
+      emitenteNome: n.prestador.nome.slice(0, 200),
+      destinatarioDocumento: n.tomador.documento,
+      destinatarioNome: n.tomador.nome.slice(0, 200),
+      total: n.valor,
+      servicoCodigo: n.codigo,
+      servicoDescricao: n.descricao,
+      municipioIncidencia: n.municipio,
+      municipioIncidenciaNome: n.municipioNome,
+      servicos: n.valor,
+      baseIss: n.base,
+      aliquotaIss: n.aliquota,
+      iss: n.iss,
+      retencaoIss: n.retencao,
+      irrfRetido: n.irrf,
+      csllRetido: n.csll,
+      inssRetido: n.inss,
+      pisRetido: n.pis,
+      cofinsRetido: n.cofins,
+      descontoIncondicionado: n.desconto,
+      substituida: n.substituida,
+      canceladaEm: substituta ? new Date() : null,
+      userId: context.session.user.id,
+    })
+    .onConflictDoNothing()
+    .returning({ id: documentoFiscal.id });
+  if (!doc) return { situacao: "duplicada" as const, modelo: "nfse" };
+  let aviso: string | undefined;
+  if (substituta) {
+    aviso = `Substituída pela NFS-e ${substituta.numero}: entrou cancelada`;
+  } else if (n.substituida) {
+    // The substitute cancels the note it replaces (cancelamento por
+    // substituição), even when the event file never comes.
+    const [original] = await context.tx
+      .select({ id: documentoFiscal.id })
+      .from(documentoFiscal)
+      .where(eq(documentoFiscal.chave, n.substituida));
+    if (original) {
+      await context.tx
+        .update(documentoFiscal)
+        .set({ canceladaEm: new Date() })
+        .where(
+          and(
+            eq(documentoFiscal.id, original.id),
+            isNull(documentoFiscal.canceladaEm),
+          ),
+        );
+    } else {
+      aviso =
+        "A NFS-e substituída ainda não foi importada: ela entrará cancelada";
+    }
+  }
+  return {
+    situacao: "importada" as const,
+    modelo: "nfse",
+    lado,
+    numero: n.numero,
+    total: n.valor,
+    aviso,
   };
 }
 
