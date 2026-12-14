@@ -25,14 +25,22 @@ export function initialTaxes(bill?: Bill) {
 }
 type Taxes = ReturnType<typeof initialTaxes>;
 
-export function calculateTaxes(raw: string, taxes: Taxes) {
+export function calculateTaxes(
+  raw: string,
+  taxes: Taxes,
+  { pf }: { pf: boolean },
+) {
   try {
     const items = taxes
       .filter((t) => t.checked)
       .map(({ tributo, rate, base }) => {
-        const aliquota = /^\d{1,2}([.,]\d{1,2})?$/.test(rate.trim())
-          ? cents(rate.replace(".", ","))
-          : 0;
+        // A API exige uma alíquota positiva mesmo quando aplica a tabela progressiva.
+        const aliquota =
+          pf && tributo === "irrf"
+            ? (aliquotaPadrao.irrf ?? 0)
+            : /^\d{1,2}([.,]\d{1,2})?$/.test(rate.trim())
+              ? cents(rate.replace(".", ","))
+              : 0;
         if (aliquota < 1 || aliquota > 2000)
           throw new UserError(
             `Informe uma alíquota de 0,01% a 20% para ${nomesRetencao[tributo]}.`,
@@ -45,7 +53,7 @@ export function calculateTaxes(raw: string, taxes: Taxes) {
     const bruto = cents(raw);
     if (bruto <= 0)
       throw new UserError("Informe o valor bruto maior que zero.");
-    return { items, ...calcularRetencoes(bruto, items) };
+    return { items, ...calcularRetencoes(bruto, items, { pf }) };
   } catch (error) {
     return {
       items: undefined,
@@ -56,11 +64,13 @@ export function calculateTaxes(raw: string, taxes: Taxes) {
 }
 
 export function Withholding({
+  pf,
   receiving,
   taxes,
   change,
   summary,
 }: {
+  pf: boolean;
   receiving: boolean;
   taxes: Taxes;
   change: (value: Taxes) => void;
@@ -84,7 +94,12 @@ export function Withholding({
                 />
                 {nomesRetencao[tributo]}
               </Label>
-              {checked && (
+              {checked && pf && tributo === "irrf" && (
+                <span className="max-w-1/2 text-right text-xs">
+                  Tabela progressiva (pessoa física)
+                </span>
+              )}
+              {checked && !(pf && tributo === "irrf") && (
                 <>
                   <Input
                     required

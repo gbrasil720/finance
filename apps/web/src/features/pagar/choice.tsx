@@ -5,10 +5,12 @@ export function Choice({
   label,
   name,
   initial,
+  onValueChange,
   options,
 }: {
   label: string;
   name: string;
+  onValueChange?: (id: string) => void;
   initial?: string | null;
   options: {
     id: string;
@@ -20,7 +22,12 @@ export function Choice({
   return (
     <Label>
       {label}
-      <Select aria-label={label} name={name} defaultValue={initial ?? ""}>
+      <Select
+        onValueChange={onValueChange}
+        aria-label={label}
+        name={name}
+        defaultValue={initial ?? ""}
+      >
         <SelectItem value="">Não informado</SelectItem>
         {options
           .filter((o) => o.ativo || o.id === initial)

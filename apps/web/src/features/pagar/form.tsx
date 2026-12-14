@@ -101,9 +101,7 @@ export function BillForm({
   const { api, role, person } = billConfig[natureza];
   const [raw, amount] = useState(bill ? decimal(bill.bruto) : "");
   const [taxes, setTaxes] = useState(() => initialTaxes(bill));
-  const summary = taxes.some((t) => t.checked)
-    ? calculateTaxes(raw, taxes)
-    : null;
+  const [personId, setPersonId] = useState(bill?.pessoaId ?? "");
   const [vencimento, due] = useState(bill?.vencimento ?? "");
   const [documento, document] = useState(bill?.documento ?? "");
   const [invalid, error] = useState(false);
@@ -134,6 +132,13 @@ export function BillForm({
       return { people, accounts, centers, banks };
     },
   });
+  const pf =
+    natureza === "pagar" &&
+    options.data?.people.find((p) => p.id === personId)?.documento?.length ===
+      11;
+  const summary = taxes.some((t) => t.checked)
+    ? calculateTaxes(raw, taxes, { pf })
+    : null;
   return (
     <Modal
       busy={busy}
@@ -237,6 +242,7 @@ export function BillForm({
           <Choice
             label={person}
             name="pessoaId"
+            onValueChange={setPersonId}
             initial={bill?.pessoaId}
             options={options.data.people}
           />
@@ -285,6 +291,7 @@ export function BillForm({
           </div>
           {modo === "nenhuma" && !bill?.origem && (
             <Withholding
+              pf={pf}
               taxes={taxes}
               change={setTaxes}
               summary={summary}
