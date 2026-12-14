@@ -28,6 +28,10 @@ test("CFOP classes", () => {
   expect(classeCfop("5102", "entrada")).toBe("credito"); // supplier's sale
   expect(classeCfop("5202", "entrada")).toBe("devolucao"); // our sale returned
   expect(classeCfop("5949", "entrada")).toBe("outro"); // remessa
+  // Sales made outside the supplier's establishment are still purchases.
+  for (const c of ["5103", "5104", "6105", "6106"]) {
+    expect(classeCfop(c, "entrada")).toBe("credito");
+  }
 });
 
 test("ICMS credit carries to the next month", () => {
@@ -83,6 +87,22 @@ test("returns: sales returned cut revenue, purchases returned cut credits", () =
     debito: 1320,
     credito: 660,
     aRecolher: 660,
+  });
+});
+
+test("a return beyond the month's purchases reverses earlier credits", () => {
+  const meses = totaisPorMes([
+    item("2026-10", "entrada", "5102", 100000),
+    item("2026-11", "saida", "5202", 40000), // returned to the supplier
+  ]);
+  const out = apurar("real", meses, "2026-11");
+  // October's credit (1650) carries; November reverses 40000 × 1.65% = 660.
+  expect(linha(out, "pis")).toMatchObject({
+    debito: 660,
+    credito: 0,
+    saldoAnterior: 1650,
+    aRecolher: 0,
+    saldoCredor: 990,
   });
 });
 

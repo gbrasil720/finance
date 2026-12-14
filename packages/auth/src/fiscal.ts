@@ -42,7 +42,7 @@ const DEVOLUCAO_SAIDA = new Set(
   ),
 );
 const CREDITO = new Set(
-  "101 102 111 113 116 117 118 120 121 122 124 125 126 401 403 651 652 653 658 659".split(
+  "101 102 103 104 105 106 111 113 116 117 118 120 121 122 124 125 126 401 403 651 652 653 658 659".split(
     " ",
   ),
 );
@@ -135,17 +135,20 @@ export function apurar(
   if (ordem.at(-1)?.mes !== mes) ordem.push(vazio(mes));
   for (const m of ordem) {
     const receita = Math.max(0, m.saida.receita - m.entrada.devolucao);
-    const creditavel = Math.max(0, m.entrada.base - m.saida.devolucao);
+    // Returns beyond the month's purchases reverse credits taken before.
+    const creditavel = m.entrada.base - m.saida.devolucao;
+    const estorno = regime === "real" ? Math.max(0, -creditavel) : 0;
+    const credito = regime === "real" ? Math.max(0, creditavel) : 0;
     const base = {
       icms: [m.saida.icms, m.entrada.icms],
       ipi: [m.saida.ipi, m.entrada.ipi],
       pis: [
-        Math.round(receita * aliq.pis),
-        regime === "real" ? Math.round(creditavel * aliq.pis) : 0,
+        Math.round((receita + estorno) * aliq.pis),
+        Math.round(credito * aliq.pis),
       ],
       cofins: [
-        Math.round(receita * aliq.cofins),
-        regime === "real" ? Math.round(creditavel * aliq.cofins) : 0,
+        Math.round((receita + estorno) * aliq.cofins),
+        Math.round(credito * aliq.cofins),
       ],
     } as Record<Tributo, [number, number]>;
     linhas = tributos.map((t) => {
