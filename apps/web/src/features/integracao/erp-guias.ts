@@ -67,7 +67,7 @@ export const guiasErp: GuiaErp[] = [
       {
         titulo: "Copie as duas chaves",
         texto: [
-          "Copie o valor de App Key e cole no campo App Key aqui ao lado.",
+          "Copie o valor de App Key e cole no campo App Key deste formulário.",
           "Copie o valor de App Secret e cole no campo App Secret.",
           "Trate o App Secret como uma senha: não envie por e-mail nem por mensagem.",
         ],
@@ -177,7 +177,7 @@ export const guiasErp: GuiaErp[] = [
         titulo: "Cole o link de redirecionamento",
         texto: [
           "Em Dados básicos, preencha nome e descrição como quiser (por exemplo, Konto).",
-          "No campo Link de redirecionamento, cole exatamente o endereço mostrado no formulário ao lado (botão Copiar). É para esse endereço que o Bling devolve você depois de autorizar.",
+          "No campo Link de redirecionamento, cole exatamente o endereço mostrado neste formulário, logo acima de Credenciais (botão Copiar). É para esse endereço que o Bling devolve você depois de autorizar.",
         ],
         imagem: {
           src: "/guias/bling/3-link-redirecionamento.webp",
@@ -207,7 +207,7 @@ export const guiasErp: GuiaErp[] = [
         titulo: "Copie o Client Id e o Client Secret",
         texto: [
           "Depois de salvar, abra o aplicativo e vá até Informações do app.",
-          "Copie o Client ID e o Client Secret (ícone de copiar ao lado de cada um) e cole nos campos ao lado.",
+          "Copie o Client ID e o Client Secret (ícone de copiar ao lado de cada um) e cole nos campos Client Id e Client Secret deste formulário.",
           "Trate o Client Secret como uma senha: não envie por e-mail nem por mensagem.",
         ],
         imagem: {
@@ -319,7 +319,7 @@ export const guiasErp: GuiaErp[] = [
       {
         titulo: "Preencha e conecte",
         texto: [
-          "Cole o endereço, o usuário e a senha ao lado e clique em Conectar. O Konto faz uma consulta de teste antes de salvar.",
+          "Preencha endereço, usuário e senha neste formulário e clique em Conectar. O Konto faz uma consulta de teste antes de salvar.",
         ],
       },
     ],
