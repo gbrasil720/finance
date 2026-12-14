@@ -347,7 +347,8 @@ function registros0150a0200(
     }
   }
   if (servicos.length) unidades.add("UN");
-  for (const u of unidades) f.add("0190", u, u);
+  // DESCR must differ from UNID (Guia Prático, 0190).
+  for (const u of unidades) f.add("0190", u, `Unidade ${u}`);
   for (const [cod, i] of itens) {
     // TIPO_ITEM 00: goods for resale. ponytail: raw materials (01) need a
     // per-item setting.

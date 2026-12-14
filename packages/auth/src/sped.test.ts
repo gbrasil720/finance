@@ -799,4 +799,13 @@ describe("NF-e + CT-e + NFS-e", () => {
     // Imported before the issue date was read: the competência.
     expect(a100[1]?.slice(9, 11)).toEqual(["10112026", "10112026"]);
   });
+
+  test("0190 describes each unit apart from its code", () => {
+    for (const r of [contrib(todos), icmsDe(todos)]) {
+      const u0190 = r.filter(([x]) => x === "0190");
+      expect(u0190.length).toBeGreaterThan(0);
+      for (const [, unid, descr] of u0190)
+        expect(descr).toBe(`Unidade ${unid}`);
+    }
+  });
 });
