@@ -356,17 +356,25 @@ export function Bills(props: Props) {
                           </p>
                         )}
                         {row.retencoes.map(
-                          ({ tributo, valor, dispensada, acumular, guia }) => (
+                          ({
+                            tributo,
+                            valor,
+                            dispensada,
+                            acumular,
+                            darf,
+                            guia,
+                          }) => (
                             <p key={tributo}>
                               {tributo.toUpperCase()}{" "}
-                              {guia && `· ${guiaRetencao[tributo]} · `}
+                              {guia &&
+                                `· ${guia.documento ?? guiaRetencao[tributo]} · `}
                               {dispensada ? (
                                 "dispensada"
                               ) : (
                                 <Money value={guia?.valor ?? valor} />
                               )}
                               {acumular &&
-                                " · acumular com o próximo DARF do mesmo código"}
+                                ` · acumular com o próximo DARF ${darf ?? "do mesmo código"}`}
                               {guia && (
                                 <>
                                   {" "}

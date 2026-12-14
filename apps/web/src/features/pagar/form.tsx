@@ -1,4 +1,5 @@
 import { lerBoleto } from "@gestor-financeiro/auth/boleto";
+import { levaNatureza } from "@gestor-financeiro/auth/natureza-rendimento";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { Label } from "@gestor-financeiro/ui/components/label";
@@ -146,8 +147,10 @@ export function BillForm({
     : null;
   const checked = (tributo: string) =>
     taxes.some((t) => t.tributo === tributo && t.checked);
-  // EFD-Reinf natRend: only a conta a pagar with IRRF withheld.
-  const withNature = natureza === "pagar" && checked("irrf");
+  // EFD-Reinf natRend: a conta a pagar with IRRF, or CSRF from a PJ.
+  const withNature =
+    natureza === "pagar" &&
+    levaNatureza({ pf, irrf: checked("irrf"), csrf: checked("csrf") });
   return (
     <Modal
       busy={busy}
