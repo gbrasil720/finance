@@ -3,6 +3,7 @@ CREATE TABLE "erp_baixa" (
 	"organization_id" text NOT NULL,
 	"erp" text NOT NULL,
 	"titulo_id" uuid NOT NULL,
+	"conta" text DEFAULT '' NOT NULL,
 	"pago_em" date NOT NULL,
 	"valor" bigint NOT NULL,
 	"codigo" text NOT NULL,
@@ -26,6 +27,7 @@ CREATE TABLE "erp_conexao" (
 	"oauth_estado" text,
 	"oauth_expira_em" timestamp with time zone,
 	"versao" integer DEFAULT 0 NOT NULL,
+	"baixas_ligadas" boolean DEFAULT true NOT NULL,
 	"cursor_baixas" text,
 	"proxima_em" timestamp with time zone DEFAULT now() NOT NULL,
 	"em_execucao" timestamp with time zone,
@@ -40,6 +42,8 @@ CREATE TABLE "erp_conexao" (
 );
 --> statement-breakpoint
 ALTER TABLE "erp_conexao" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "titulo" ADD COLUMN "erp_origem" text;--> statement-breakpoint
+ALTER TABLE "titulo" ADD COLUMN "erp_conta" text;--> statement-breakpoint
 ALTER TABLE "erp_baixa" ADD CONSTRAINT "erp_baixa_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "erp_baixa" ADD CONSTRAINT "erp_baixa_titulo_id_titulo_id_fk" FOREIGN KEY ("titulo_id") REFERENCES "public"."titulo"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "erp_conexao" ADD CONSTRAINT "erp_conexao_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

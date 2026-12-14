@@ -1,1 +1,0 @@
-ALTER TABLE "erp_conexao" ADD COLUMN "baixas_ligadas" boolean DEFAULT true NOT NULL;

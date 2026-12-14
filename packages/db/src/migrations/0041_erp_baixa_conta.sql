@@ -1,1 +1,0 @@
-ALTER TABLE "erp_baixa" ADD COLUMN "conta" text DEFAULT '' NOT NULL;

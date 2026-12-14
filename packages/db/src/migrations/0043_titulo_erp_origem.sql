@@ -1,1 +1,0 @@
-ALTER TABLE "titulo" ADD COLUMN "erp_origem" text;
