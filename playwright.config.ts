@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-const baseURL = "http://localhost:3001";
+const baseURL = "http://127.0.0.1:43871";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -11,9 +11,9 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: {
-    // Prefer the web-only workspace script when a monorepo task runner is present.
-    command: "pnpm run dev:web",
+    command:
+      "pnpm --filter web build && pnpm --filter web serve --host 127.0.0.1 --port 43871 --strictPort",
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
   },
 });
