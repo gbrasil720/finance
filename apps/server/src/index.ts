@@ -1,4 +1,10 @@
 import { createContext } from "@gestor-financeiro/api/context";
+import {
+  concluirBling,
+  mensagem,
+  sincronizarErps,
+} from "@gestor-financeiro/api/modules/integracao/erp/sincronizar";
+import { ErroErp } from "@gestor-financeiro/api/modules/integracao/erp/tipos";
 import { entregarWebhooks } from "@gestor-financeiro/api/modules/integracao/webhooks";
 import { sincronizarPlanilhas } from "@gestor-financeiro/api/modules/relatorios/planilha";
 import { appRouter, publicRouter } from "@gestor-financeiro/api/routers/index";
@@ -59,6 +65,24 @@ app.post(
     });
   },
 );
+
+// Bling sends the admin's browser back here after they authorize Konto in
+// their own Bling app (the redirect URL registered there).
+app.get("/api/erp/bling/callback", async (c) => {
+  const volta = new URL("/configuracoes/integracoes", env.CORS_ORIGIN);
+  volta.searchParams.set("erp", "bling");
+  const code = c.req.query("code");
+  const estado = c.req.query("state");
+  try {
+    if (!code || !estado) throw new ErroErp("Autorização recusada no Bling");
+    await concluirBling(estado, code);
+    volta.searchParams.set("bling", "ok");
+  } catch (e) {
+    volta.searchParams.set("bling", "erro");
+    volta.searchParams.set("mensagem", mensagem(e));
+  }
+  return c.redirect(volta.toString());
+});
 
 export const apiHandler = new OpenAPIHandler(appRouter, {
   plugins: [
@@ -163,3 +187,11 @@ setInterval(
   () => entregarWebhooks().catch((e) => console.error("webhooks", e)),
   30_000,
 );
+
+// ERP connectors: due connections are picked up every 30 seconds.
+if (env.ERP_CRED_KEY) {
+  setInterval(
+    () => sincronizarErps().catch((e) => console.error("erps", e)),
+    30_000,
+  );
+}
