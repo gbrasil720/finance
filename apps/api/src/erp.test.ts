@@ -780,6 +780,58 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect(t?.pessoaId).toBe(p?.id);
   });
 
+  test("an ERP cancel rechecks the título under its lock", async () => {
+    const { planoDaEmpresa } = await import(
+      "@gestor-financeiro/auth/plano-empresa"
+    );
+    const plano = await planoDaEmpresa(orgA);
+    const t = (await doErp()).find(
+      (x) => x.externoId === "totvs:se1-01-NF1-1",
+    ) as { id: string; canceladoEm: Date | null };
+    expect(t.canceladoEm).toBeNull();
+    // Konto adds a withholding while the ERP cancel is on its way.
+    let soltar = () => {};
+    const segura = new Promise<void>((r) => {
+      soltar = r;
+    });
+    const edicao = mod.db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(pagar.titulo)
+        .where(mod.eq(pagar.titulo.id, t.id))
+        .for("update");
+      await tx.insert(pagar.retencao).values({
+        organizationId: orgA,
+        tituloId: t.id,
+        tributo: "irrf",
+        aliquota: 150,
+        base: 50_000,
+        valor: 750,
+      });
+      await segura;
+    });
+    const cancelamento = mod.withTenant(orgA, (tx) =>
+      sync.gravar({ tx, organizationId: orgA, plano }, "totvs", {
+        pessoas: [],
+        titulos: [
+          {
+            externoId: "totvs:se1-01-NF1-1",
+            natureza: "receber",
+            descricao: "NF 1",
+            valor: 50_000,
+            vencimento: "2026-12-30",
+            situacao: "cancelado",
+          },
+        ],
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    soltar();
+    await edicao;
+    expect((await cancelamento).cancelados).toBe(0);
+    expect((await doErp()).find((x) => x.id === t.id)?.canceladoEm).toBeNull();
+  });
+
   test("no manual sync is queued on a server without ERP_CRED_KEY", async () => {
     const antes = (await conexao()).proximaEm;
     const chave = process.env.ERP_CRED_KEY;

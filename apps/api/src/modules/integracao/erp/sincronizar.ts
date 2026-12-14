@@ -482,6 +482,20 @@ export async function gravar(
     if (t.situacao === "cancelado") {
       if (!local) continue;
       const ok = await tentar(t.descricao, async (tx) => {
+        // Read again under the row lock: Konto may have paid it, or added
+        // withholdings, since the list above was read.
+        const [agora] = await tx
+          .select({ pagoEm: titulo.pagoEm, canceladoEm: titulo.canceladoEm })
+          .from(titulo)
+          .where(eq(titulo.id, local.id))
+          .for("update");
+        if (!agora || agora.pagoEm || agora.canceladoEm) return false;
+        const [retida] = await tx
+          .select({ id: retencao.id })
+          .from(retencao)
+          .where(eq(retencao.tituloId, local.id))
+          .limit(1);
+        if (retida) return false;
         await tx
           .update(titulo)
           .set({ canceladoEm: new Date() })
