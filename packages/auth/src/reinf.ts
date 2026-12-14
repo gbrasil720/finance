@@ -97,6 +97,7 @@ export type EmpresaReinf = {
 
 /** A paid conta a pagar with IRRF and/or CSRF withheld (series R-4000). */
 export type PagamentoReinf = {
+  id?: string; // título, so the screen can fix its natureza
   titulo: string; // description, for messages
   documento: string | null; // beneficiary's CPF/CNPJ
   data: string; // payment date, YYYY-MM-DD
@@ -238,6 +239,24 @@ export function gerarReinf({
   }
   // Each payment carries its natureza; with none, the default for its kind.
   // A PJ code in R-4010 (or PF in R-4020) is rejected by the Reinf: blocks.
+  // Títulos whose natureza the screen offers to fix, with the reason.
+  const corrigir: {
+    id: string;
+    titulo: string;
+    natRend: string | null;
+    pf: boolean;
+    motivo: string;
+  }[] = [];
+  const marcar = (p: PagamentoReinf, pf: boolean, motivo: string) => {
+    if (p.id)
+      corrigir.push({
+        id: p.id,
+        titulo: p.titulo,
+        natRend: p.natRend ?? null,
+        pf,
+        motivo,
+      });
+  };
   const semNatureza: string[] = [];
   for (const [lista, ehPf] of [
     [pf, true],
@@ -246,22 +265,32 @@ export function gerarReinf({
     for (const p of lista) {
       if (!p.natRend) {
         semNatureza.push(`"${p.titulo}"`);
+        marcar(p, ehPf, "Sem natureza: foi a padrão");
         p.natRend = ehPf ? NAT_REND_PF : NAT_REND_PJ;
         continue;
       }
       const n = naturezaDe(p.natRend);
       if (n && n.beneficiario !== (ehPf ? "pf" : "pj")) {
-        pendencias.push(
-          `Natureza ${n.codigo} de "${p.titulo}" é para pessoa ${n.beneficiario === "pf" ? "física" : "jurídica"}: troque a natureza ou o favorecido`,
-        );
+        const motivo = `Natureza ${n.codigo} de "${p.titulo}" é para pessoa ${n.beneficiario === "pf" ? "física" : "jurídica"}: troque a natureza ou o favorecido`;
+        pendencias.push(motivo);
+        marcar(p, ehPf, motivo);
         continue;
       }
-      for (const a of divergenciasNatureza(p.natRend, {
+      // CSRF goes as "agregado" (vlrAgreg): a natureza with no CSRF code in
+      // the Anexo I (15001 cooperativas) has none, and the Reinf rejects it.
+      if (n && !ehPf && p.csrf && !n.csrf) {
+        const motivo = `Natureza ${n.codigo} de "${p.titulo}" não tem CSRF no Anexo I: troque a natureza ou tire a CSRF`;
+        pendencias.push(motivo);
+        marcar(p, ehPf, motivo);
+        continue;
+      }
+      const divergencias = divergenciasNatureza(p.natRend, {
         pf: ehPf,
         irrf: ehPf ? null : (p.irrf?.aliquota ?? null),
-        csrf: !!p.csrf,
-      }))
-        avisos.push(`"${p.titulo}": ${a}`);
+        csrf: false,
+      });
+      for (const a of divergencias) avisos.push(`"${p.titulo}": ${a}`);
+      if (divergencias.length) marcar(p, ehPf, divergencias.join("; "));
     }
   if (semNatureza.length)
     avisos.push(
@@ -283,7 +312,7 @@ export function gerarReinf({
   for (const [arquivo, recibo] of Object.entries(recibos))
     if (!RECIBO_REINF.test(recibo))
       pendencias.push(`Recibo inválido para ${arquivo}: ${recibo}`);
-  if (pendencias.length) return { eventos: [], pendencias, avisos };
+  if (pendencias.length) return { eventos: [], pendencias, avisos, corrigir };
 
   // Root of 8 positions, alphanumeric since NT 03/2026 (leiaute 2.1.2).
   const raiz = empresa.cnpj.slice(0, 8);
@@ -566,5 +595,6 @@ export function gerarReinf({
     eventos: eventos.length > 1 ? eventos : [],
     pendencias,
     avisos,
+    corrigir,
   };
 }
