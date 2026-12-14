@@ -12,6 +12,7 @@ import { Retry, UserError, useAction } from "../company/common";
 import { Footer, Modal } from "../company/modal";
 import { cents, type DialogProps, Money } from "../tesouraria/shared";
 import { Choice } from "./choice";
+import { Nature } from "./nature";
 import {
   type Bill,
   billConfig,
@@ -102,6 +103,10 @@ export function BillForm({
   const [raw, amount] = useState(bill ? decimal(bill.bruto) : "");
   const [taxes, setTaxes] = useState(() => initialTaxes(bill));
   const [personId, setPersonId] = useState(bill?.pessoaId ?? "");
+  const [accountId, setAccountId] = useState(bill?.contaId ?? "");
+  const [nature, setNature] = useState<string | null>(
+    bill?.naturezaRendimento ?? null,
+  );
   const [vencimento, due] = useState(bill?.vencimento ?? "");
   const [documento, document] = useState(bill?.documento ?? "");
   const [invalid, error] = useState(false);
@@ -139,6 +144,10 @@ export function BillForm({
   const summary = taxes.some((t) => t.checked)
     ? calculateTaxes(raw, taxes, { pf })
     : null;
+  const checked = (tributo: string) =>
+    taxes.some((t) => t.tributo === tributo && t.checked);
+  // EFD-Reinf natRend: only a conta a pagar with IRRF withheld.
+  const withNature = natureza === "pagar" && checked("irrf");
   return (
     <Modal
       busy={busy}
@@ -171,6 +180,9 @@ export function BillForm({
                 centroCustoId: fields.get("centroCustoId"),
                 contaFinanceiraId: fields.get("contaFinanceiraId"),
                 observacao: fields.get("observacao"),
+                naturezaRendimento: withNature
+                  ? fields.get("naturezaRendimento")
+                  : undefined,
               };
               if (bill) await api.atualizar({ id: bill.id, dados });
               else
@@ -296,7 +308,23 @@ export function BillForm({
               change={setTaxes}
               summary={summary}
               receiving={natureza === "receber"}
-            />
+            >
+              {withNature && (
+                <Nature
+                  company={company}
+                  pf={pf}
+                  personId={personId}
+                  accountId={accountId}
+                  value={nature}
+                  change={setNature}
+                  irrf={
+                    summary?.items?.find((i) => i.tributo === "irrf")
+                      ?.aliquota ?? null
+                  }
+                  csrf={checked("csrf")}
+                />
+              )}
+            </Withholding>
           )}
           {modo !== "nenhuma" && (
             <>
@@ -319,6 +347,7 @@ export function BillForm({
           <Choice
             label="Categoria"
             name="contaId"
+            onValueChange={setAccountId}
             initial={bill?.contaId}
             options={options.data.accounts}
           />

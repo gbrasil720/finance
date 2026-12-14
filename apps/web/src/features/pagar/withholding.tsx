@@ -7,6 +7,7 @@ import {
 import { Checkbox } from "@gestor-financeiro/ui/components/checkbox";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { Label } from "@gestor-financeiro/ui/components/label";
+import type { ReactNode } from "react";
 import { UserError } from "../company/common";
 import { cents, Money } from "../tesouraria/shared";
 import { type Bill, decimal } from "./shared";
@@ -69,7 +70,9 @@ export function Withholding({
   taxes,
   change,
   summary,
+  children,
 }: {
+  children?: ReactNode;
   pf: boolean;
   receiving: boolean;
   taxes: Taxes;
@@ -138,6 +141,7 @@ export function Withholding({
           </div>
         );
       })}
+      {children}
       {summary && (
         <div aria-live="polite" className="pay-tax-summary">
           {summary.items ? (
