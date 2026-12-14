@@ -194,7 +194,7 @@ async function entregar(w: Endpoint) {
     tx.insert(integracaoLog).values({
       organizationId: w.organizationId,
       operacao: "webhook",
-      externoId: `${pagina.itens.length} títulos`,
+      externoId: `${pagina.itens.length} ${pagina.itens.length === 1 ? "título" : "títulos"}`,
       ok: !erro,
       erro,
     }),
