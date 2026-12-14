@@ -1,4 +1,11 @@
-import { isValidCnpj, normalizeCnpj } from "@gestor-financeiro/auth/cnpj";
+import {
+  type CampoFiscal,
+  isValidCnpj,
+  nomesCampoFiscal,
+  normalizarCadastroFiscal,
+  normalizeCnpj,
+  ufs,
+} from "@gestor-financeiro/auth/cnpj";
 import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import { Alert } from "@gestor-financeiro/ui/components/alert";
 import { Button } from "@gestor-financeiro/ui/components/button";
@@ -8,7 +15,14 @@ import { Label } from "@gestor-financeiro/ui/components/label";
 import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
 import { useEffect, useState } from "react";
 import { client } from "@/utils/orpc";
-import { activate, friendlyError, org, unwrap, useAction } from "./common";
+import {
+  activate,
+  friendlyError,
+  org,
+  UserError,
+  unwrap,
+  useAction,
+} from "./common";
 import { workspace } from "./shell";
 
 function mask(s: string) {
@@ -34,6 +48,23 @@ export function Company({ create = false }: { create?: boolean }) {
   const [cnpj, setCnpj] = useState(normalizeCnpj(initial?.cnpj ?? ""));
   const [regime, setRegime] = useState(initial?.regimeTributario ?? "");
   const [status, setStatus] = useState("");
+  const [fiscal, setFiscal] = useState<Partial<Record<CampoFiscal, string>>>(
+    {},
+  );
+  function field(key: CampoFiscal, placeholder?: string, numeric = false) {
+    return (
+      <Label className="min-w-0">
+        {nomesCampoFiscal[key]}
+        <Input
+          type={key === "contadorEmail" ? "email" : "text"}
+          inputMode={numeric ? "numeric" : undefined}
+          placeholder={placeholder}
+          value={fiscal[key] ?? initial?.[key] ?? ""}
+          onChange={(e) => setFiscal({ ...fiscal, [key]: e.target.value })}
+        />
+      </Label>
+    );
+  }
   const valid = isValidCnpj(cnpj);
   const action = useAction();
   useEffect(() => {
@@ -78,7 +109,17 @@ export function Company({ create = false }: { create?: boolean }) {
                 );
                 await activate(company.id);
               } else {
-                unwrap(await org.update({ organizationId: active?.id, data }));
+                const { invalido } = normalizarCadastroFiscal(fiscal);
+                if (invalido)
+                  throw new UserError(
+                    `Confira o campo ${nomesCampoFiscal[invalido]}.`,
+                  );
+                unwrap(
+                  await org.update({
+                    organizationId: active?.id,
+                    data: { ...data, ...fiscal },
+                  }),
+                );
                 location.reload();
               }
             }, "Não foi possível salvar. Confira o CNPJ e os dados da empresa.");
@@ -156,6 +197,42 @@ export function Company({ create = false }: { create?: boolean }) {
                 <SelectItem value="real">Lucro Real</SelectItem>
               </Select>
             </Label>
+            {!create && (
+              <>
+                <h2 className="border-t pt-5">Dados fiscais (SPED)</h2>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Label>
+                    UF
+                    <Select
+                      aria-label="UF"
+                      disabled={!edit || action.busy}
+                      value={fiscal.uf ?? initial?.uf ?? ""}
+                      onValueChange={(uf) => setFiscal({ ...fiscal, uf })}
+                    >
+                      <SelectItem value="">Não informada</SelectItem>
+                      {ufs.map((uf) => (
+                        <SelectItem key={uf} value={uf}>
+                          {uf}
+                        </SelectItem>
+                      ))}
+                    </Select>
+                  </Label>
+                  {field("inscricaoEstadual", "Número ou ISENTO")}
+                  {field("codigoMunicipio", "7 dígitos", true)}
+                  {field("cep", "00000-000", true)}
+                  <div className="sm:col-span-2">{field("endereco")}</div>
+                  {field("numero")}
+                  {field("bairro")}
+                </div>
+                <h3 className="border-t pt-5 font-semibold">Contador</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {field("contadorNome")}
+                  {field("contadorCpf", "000.000.000-00", true)}
+                  {field("contadorCrc")}
+                  {field("contadorEmail")}
+                </div>
+              </>
+            )}
             {action.feedback}
             {edit && (
               <Button
