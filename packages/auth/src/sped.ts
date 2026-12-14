@@ -284,9 +284,17 @@ export function pendenciasSped(
         `A apuração do ICMS (débitos ${reais(icms.debito)}, créditos ${reais(icms.credito)}) não fecha com as notas (débitos ${reais(debito)}, créditos ${reais(credito)}): reimporte as notas do mês ou revise as reclassificações`,
         "notas",
       );
-    if (icms.aRecolher > 0 && !codigoReceitaIcms[e.uf ?? ""])
+    // Only SP's code was validated in the PVA (cenários); the other UFs come
+    // from the PVA's tables but the accountant confirms them.
+    const codRec = codigoReceitaIcms[e.uf ?? ""];
+    if (icms.aRecolher > 0 && !codRec)
       aviso(
         `Sem código de receita do ICMS para ${e.uf ?? "a UF"}: informe o COD_REC do registro E116 no PVA antes de transmitir`,
+        "contador",
+      );
+    else if (icms.aRecolher > 0 && e.uf !== "SP")
+      aviso(
+        `Código de receita do ICMS (COD_REC ${codRec}, registro E116) tirado da tabela de ${e.uf}: confira o COD_REC no PVA antes de transmitir`,
         "contador",
       );
   }
@@ -843,8 +851,10 @@ const versaoIcms = (mes: string) =>
  * own operations, of a company that is not industrial (IND_ATIV 1), from
  * each UF's table in the PVA (REC_REF_OBRIGACAO, Guia Prático 5.4).
  * ponytail: UFs whose table splits it by activity in a way the app cannot
- * tell (MG, RS, AC) are left out: the file goes without it and the
- * download warns, for the accountant to fill it in the PVA.
+ * tell (MG, RS, AC), and RR, which has no table in the PVA 6.2.1, are left
+ * out: the file goes without it and the download warns, for the accountant
+ * to fill it in the PVA. Only SP was validated in the PVA: every other UF
+ * gets a warning to confirm the code.
  */
 export const codigoReceitaIcms: Record<string, string> = {
   AL: "13170",

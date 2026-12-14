@@ -293,6 +293,23 @@ describe("pendenciasSped", () => {
     expect(p[0]?.mensagem).toContain("E116");
   });
 
+  test("RR has no COD_REC; other UFs than SP get a 'confira' warning", () => {
+    const c = presumido();
+    c.empresa.uf = "RR";
+    expect(tipos(c, "icms-ipi")[0]?.mensagem).toContain(
+      "Sem código de receita do ICMS para RR",
+    );
+    c.empresa.uf = "RJ";
+    expect(tipos(c, "icms-ipi")).toEqual([
+      expect.objectContaining({
+        tipo: "aviso",
+        mensagem: expect.stringContaining("confira o COD_REC no PVA"),
+      }),
+    ]);
+    c.empresa.uf = "SP";
+    expect(tipos(c, "icms-ipi")).toEqual([]);
+  });
+
   test("an empty month warns: it goes as sem movimento", () => {
     const c = cenario("sem-movimento");
     expect(tipos(c, "contribuicoes")).toEqual([
