@@ -1,0 +1,288 @@
+import crypto from "node:crypto";
+import { erpBaixa } from "@gestor-financeiro/db/schema/integracao";
+import { titulo } from "@gestor-financeiro/db/schema/pagar";
+import { withTenant } from "@gestor-financeiro/db/tenant";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { brutoSql } from "../../pagar/retencoes";
+import { titulosDesde } from "../api";
+import type { Adaptador, Baixa } from "./tipos";
+import { codigoBaixa, ErroErp } from "./tipos";
+
+type Marca = typeof erpBaixa.$inferSelect;
+
+// A refused payment is retried on the next syncs, up to this many times.
+const MAX_TENTATIVAS = 5;
+
+// Omie's answer when the integration code was already used: the payment is
+// there. ponytail: matched by wording, the message is not documented.
+const repetido = (e: unknown) =>
+  e instanceof ErroErp &&
+  /j[aá] (foi )?(cadastrad|utilizad|existe)|duplic|repetid/i.test(e.message);
+
+type Ctx = {
+  org: string;
+  erp: string;
+  a: Adaptador;
+  avisos: string[];
+  log: (
+    op: string,
+    ok: boolean,
+    ext: string | null,
+    erro?: string | null,
+  ) => Promise<unknown>;
+};
+
+/** What Konto says now: paid on which day, for which gross amount. */
+async function estado(org: string, ids: string[]) {
+  if (!ids.length) return [];
+  return withTenant(org, async (tx) => {
+    const rows = await tx
+      .select({
+        id: titulo.id,
+        externoId: titulo.externoId,
+        natureza: titulo.natureza,
+        descricao: titulo.descricao,
+        pagoEm: titulo.pagoEm,
+        // The ERP has the título at its gross value: withholdings go back in.
+        bruto: sql<string>`${brutoSql}`,
+      })
+      .from(titulo)
+      .where(inArray(titulo.id, ids));
+    const marcas = await tx
+      .select()
+      .from(erpBaixa)
+      .where(inArray(erpBaixa.tituloId, ids));
+    return rows.map((t) => ({
+      ...t,
+      bruto: Number(t.bruto),
+      marcas: marcas.filter(
+        (m) =>
+          m.tituloId === t.id &&
+          !["estornada", "estorno_manual"].includes(m.status),
+      ),
+    }));
+  });
+}
+
+const atualizar = (org: string, id: string, v: Partial<Marca>) =>
+  withTenant(org, (tx) =>
+    tx
+      .update(erpBaixa)
+      .set({ ...v, atualizadoEm: new Date() })
+      .where(eq(erpBaixa.id, id)),
+  );
+
+/**
+ * Brings the ERP in line with one título: reverses payments sent that no
+ * longer match Konto (reversed, or edited date or amount), then sends the
+ * current one once. Every send is recorded before it leaves ("enviando"),
+ * so a crash never leads to a blind second send.
+ */
+async function conciliar(
+  c: Ctx,
+  t: Awaited<ReturnType<typeof estado>>[number],
+) {
+  const ext = t.externoId as string;
+  const base = { externoId: ext, natureza: t.natureza };
+  const quer = t.pagoEm ? { pagoEm: t.pagoEm, valor: t.bruto } : null;
+  let atual: Marca | undefined;
+  for (const m of t.marcas) {
+    if (quer && m.pagoEm === quer.pagoEm && m.valor === quer.valor && !atual) {
+      atual = m;
+      continue;
+    }
+    const b = { ...base, codigo: m.codigo, valor: m.valor, data: m.pagoEm };
+    // Never reached the ERP: nothing to undo.
+    if (m.status === "falhou") {
+      await atualizar(c.org, m.id, {
+        status: "estornada",
+        erro: "Substituída",
+      });
+      continue;
+    }
+    let baixaId = m.externoId;
+    if (m.status !== "enviada") {
+      // Sent without an answer: find out whether it got there.
+      if (c.a.procurar) baixaId = await c.a.procurar(b);
+      else if (!c.a.idempotente) {
+        await atualizar(c.org, m.id, { status: "incerta" });
+        c.avisos.push(
+          `confira no ERP a baixa de ${t.descricao} de ${m.pagoEm}`,
+        );
+        continue;
+      }
+      if (c.a.procurar && !baixaId) {
+        await atualizar(c.org, m.id, {
+          status: "estornada",
+          erro: "Não chegou ao ERP",
+        });
+        continue;
+      }
+    }
+    if (!c.a.estornar) {
+      await atualizar(c.org, m.id, { status: "estorno_manual" });
+      c.avisos.push(`estorne no ERP a baixa de ${t.descricao} de ${m.pagoEm}`);
+      await c.log(`erp:${c.erp}:estorno`, false, ext, "Estorno manual no ERP");
+      continue;
+    }
+    try {
+      await c.a.estornar({ ...b, baixaId });
+      await atualizar(c.org, m.id, { status: "estornada", erro: null });
+      await c.log(`erp:${c.erp}:estorno`, true, ext);
+    } catch (e) {
+      const erro = e instanceof Error ? e.message : String(e);
+      // Omie's cancel of a code it never got: nothing was there.
+      if (m.status !== "enviada" && c.a.idempotente && e instanceof ErroErp) {
+        await atualizar(c.org, m.id, { status: "estornada", erro });
+        continue;
+      }
+      await atualizar(c.org, m.id, { erro });
+      c.avisos.push(`estorno da baixa de ${t.descricao}: ${erro}`);
+      await c.log(`erp:${c.erp}:estorno`, false, ext, erro);
+      // Do not send a new payment while the old one is still there.
+      return 0;
+    }
+  }
+  if (!quer || atual?.status === "enviada") return 0;
+  if (atual?.status === "incerta") {
+    c.avisos.push(
+      `confira no ERP a baixa de ${t.descricao} de ${atual.pagoEm}`,
+    );
+    return 0;
+  }
+  if (atual?.status === "falhou" && atual.tentativas >= MAX_TENTATIVAS) {
+    c.avisos.push(`baixa de ${t.descricao}: ${atual.erro}`);
+    return 0;
+  }
+  if (!atual) {
+    const id = crypto.randomUUID();
+    [atual] = await withTenant(c.org, (tx) =>
+      tx
+        .insert(erpBaixa)
+        .values({
+          id,
+          organizationId: c.org,
+          erp: c.erp,
+          tituloId: t.id,
+          pagoEm: quer.pagoEm,
+          valor: quer.valor,
+          codigo: codigoBaixa(id),
+          status: "enviando",
+        })
+        .returning(),
+    );
+  } else if (atual.status === "enviando") {
+    // A send from a run that died: ask the ERP before sending again.
+    if (c.a.procurar) {
+      const achado = await c.a.procurar({
+        ...base,
+        codigo: atual.codigo,
+        valor: atual.valor,
+        data: atual.pagoEm,
+      });
+      if (achado) {
+        await atualizar(c.org, atual.id, {
+          status: "enviada",
+          externoId: achado,
+        });
+        return 1;
+      }
+    } else if (!c.a.idempotente) {
+      await atualizar(c.org, atual.id, { status: "incerta" });
+      c.avisos.push(
+        `confira no ERP a baixa de ${t.descricao} de ${atual.pagoEm}`,
+      );
+      return 0;
+    }
+  } else {
+    await atualizar(c.org, atual.id, { status: "enviando" });
+  }
+  const m = atual as Marca;
+  const b: Baixa = {
+    ...base,
+    codigo: m.codigo,
+    valor: m.valor,
+    data: m.pagoEm,
+  };
+  try {
+    const r = await c.a.baixar?.(b);
+    await atualizar(c.org, m.id, {
+      status: "enviada",
+      externoId: r?.baixaId ?? null,
+      erro: null,
+      tentativas: m.tentativas + 1,
+    });
+    await c.log(`erp:${c.erp}:baixa`, true, ext);
+    return 1;
+  } catch (e) {
+    if (c.a.idempotente && repetido(e)) {
+      await atualizar(c.org, m.id, {
+        status: "enviada",
+        tentativas: m.tentativas + 1,
+      });
+      return 1;
+    }
+    const erro = e instanceof Error ? e.message.slice(0, 300) : String(e);
+    // The ERP answered no: safe to retry. No answer at all: only an ERP that
+    // dedupes (or can be asked) may get it again.
+    const respondeu = e instanceof ErroErp;
+    await atualizar(c.org, m.id, {
+      status: respondeu
+        ? "falhou"
+        : c.a.idempotente || c.a.procurar
+          ? "enviando"
+          : "incerta",
+      erro,
+      tentativas: m.tentativas + 1,
+    });
+    c.avisos.push(`baixa de ${t.descricao}: ${erro}`);
+    await c.log(`erp:${c.erp}:baixa`, false, ext, erro);
+    return 0;
+  }
+}
+
+/**
+ * Payments back to the ERP: first the markers still pending (retries and
+ * sends without an answer), then the títulos changed since the cursor,
+ * saving the cursor after each page.
+ */
+export async function devolverBaixas(
+  conexao: { organizationId: string; erp: string; cursorBaixas: string | null },
+  a: Adaptador,
+  salvarCursor: (cursor: string | null) => Promise<unknown>,
+  log: Ctx["log"],
+) {
+  const org = conexao.organizationId;
+  const c: Ctx = { org, erp: conexao.erp, a, avisos: [], log };
+  let enviadas = 0;
+  const pendentes = await withTenant(org, (tx) =>
+    tx
+      .selectDistinct({ id: erpBaixa.tituloId })
+      .from(erpBaixa)
+      .where(
+        and(
+          eq(erpBaixa.erp, conexao.erp),
+          inArray(erpBaixa.status, ["enviando", "falhou"]),
+          lt(erpBaixa.tentativas, MAX_TENTATIVAS),
+        ),
+      ),
+  );
+  for (const t of await estado(
+    org,
+    pendentes.map((p) => p.id),
+  )) {
+    enviadas += await conciliar(c, t);
+  }
+  let cursor = conexao.cursorBaixas;
+  for (let p = 0; p < 10; p++) {
+    const pagina = await withTenant(org, (tx) => titulosDesde(tx, cursor, 100));
+    const ids = pagina.itens
+      .filter((t) => t.externoId?.startsWith(`${conexao.erp}:`))
+      .map((t) => t.id);
+    for (const t of await estado(org, ids)) enviadas += await conciliar(c, t);
+    cursor = pagina.proximo;
+    await salvarCursor(cursor);
+    if (pagina.itens.length < 100) break;
+  }
+  return { enviadas, avisos: c.avisos };
+}

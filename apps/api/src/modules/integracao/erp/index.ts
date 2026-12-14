@@ -1,7 +1,7 @@
 import { erpConexao } from "@gestor-financeiro/db/schema/integracao";
 import { env } from "@gestor-financeiro/env/server";
 import { ORPCError } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { can, exige } from "../../../index";
 import { log } from "../../helpers";
@@ -20,6 +20,7 @@ import {
   decifrarCred,
   mensagem,
   novoEstado,
+  VALIDADE_ESTADO,
 } from "./sincronizar";
 
 // Connecting an ERP lets it write company data: admins only, with audit.
@@ -102,6 +103,7 @@ const conectar = admin
       final: finalDe(input),
       status: bling ? "pendente" : "conectada",
       oauthEstado: estado?.hash ?? null,
+      oauthExpiraEm: estado ? new Date(Date.now() + VALIDADE_ESTADO) : null,
       ultimoErro: null,
       proximaEm: new Date(),
     };
@@ -117,7 +119,12 @@ const conectar = admin
       })
       .onConflictDoUpdate({
         target: [erpConexao.organizationId, erpConexao.erp],
-        set: { ...valores, criadoPor: context.session.user.id },
+        // A sync still running with the old credentials must not land.
+        set: {
+          ...valores,
+          criadoPor: context.session.user.id,
+          versao: sql`${erpConexao.versao} + 1`,
+        },
       })
       .returning({ id: erpConexao.id });
     await log(context, "conectar", "erp", row?.id as string, {
@@ -154,7 +161,11 @@ const autorizarBling = admin.handler(async ({ context }) => {
   const estado = novoEstado();
   await context.tx
     .update(erpConexao)
-    .set({ oauthEstado: estado.hash, criadoPor: context.session.user.id })
+    .set({
+      oauthEstado: estado.hash,
+      oauthExpiraEm: new Date(Date.now() + VALIDADE_ESTADO),
+      criadoPor: context.session.user.id,
+    })
     .where(eq(erpConexao.id, row.id));
   return { autorizarUrl: blingAutorizacao(c.clientId, estado.estado) };
 });

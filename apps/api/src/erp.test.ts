@@ -19,6 +19,11 @@ describe.skipIf(!url)("conectores de ERP", () => {
   let orgB: string;
   const pedidos: { url: string; body?: string }[] = [];
   let statusPagar = "A VENCER";
+  let valorPagar = 300;
+  // How Omie answers the next payment: ok, refused, or lost on the way back
+  // after being recorded.
+  let resposta: "ok" | "recusa" | "perdida" = "ok";
+  const codigos = new Set<string>();
 
   // Omie, as documented: contas a pagar/receber and clientes, 100 per page.
   const omie: Http = async (u, init = {}) => {
@@ -56,7 +61,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
               codigo_lancamento_omie: 500,
               codigo_cliente_fornecedor: 1,
               data_vencimento: "20/12/2026",
-              valor_documento: 300,
+              valor_documento: valorPagar,
               numero_documento: "NF 1",
               status_titulo: statusPagar,
             },
@@ -84,8 +89,25 @@ describe.skipIf(!url)("conectores de ERP", () => {
           ],
         });
       case "LancarRecebimento":
-      case "LancarPagamento":
-        return json({ codigo_status: "0", codigo_baixa: 1 });
+      case "LancarPagamento": {
+        const codigo = b.param[0].codigo_baixa_integracao;
+        if (codigos.has(codigo))
+          return json(
+            { faultstring: "ERROR: Código de integração já cadastrado!" },
+            500,
+          );
+        if (resposta === "recusa")
+          return json(
+            { faultstring: "ERROR: Data de pagamento inválida" },
+            500,
+          );
+        codigos.add(codigo);
+        if (resposta === "perdida") throw new Error("socket hang up");
+        return json({ codigo_status: "0", codigo_baixa: codigos.size });
+      }
+      case "CancelarRecebimento":
+      case "CancelarPagamento":
+        return json({ codigo_status: "0", descricao_status: "Cancelado" });
     }
     return json({ faultstring: "?" }, 500);
   };
@@ -251,32 +273,96 @@ describe.skipIf(!url)("conectores de ERP", () => {
     );
   });
 
-  test("Konto payment goes back to the ERP once; ERP cancel cancels here", async () => {
-    const conta = await call<{ id: string }>(
-      mod.appRouter.tesouraria.conta.criar,
-      {
-        nome: "Banco",
+  test("sync writes only what the ERP sends: local fields and approval stay", async () => {
+    const [centro] = await mod.withTenant(orgA, (tx) =>
+      tx
+        .insert(cad.centroCusto)
+        .values({ organizationId: orgA, nome: `Loja ${run}` })
+        .returning(),
+    );
+    const [plano] = await mod.withTenant(orgA, (tx) =>
+      tx
+        .insert(cad.conta)
+        .values({ organizationId: orgA, codigo: "4.1", nome: "Insumos" })
+        .returning(),
+    );
+    const cp = (await doErp()).find((t) => t.externoId === "omie:cp:500");
+    const local = {
+      contaId: plano?.id,
+      centroCustoId: centro?.id,
+      observacao: "conferido com o pedido",
+      pessoaId: cp?.pessoaId,
+      requerAprovacao: true,
+      aprovadoEm: new Date(),
+    };
+    await mod.withTenant(orgA, (tx) =>
+      tx
+        .update(pagar.titulo)
+        .set(local)
+        .where(mod.eq(pagar.titulo.id, cp?.id as string)),
+    );
+    const manter = (t?: typeof pagar.titulo.$inferSelect) => ({
+      contaId: t?.contaId,
+      centroCustoId: t?.centroCustoId,
+      observacao: t?.observacao,
+      pessoaId: t?.pessoaId,
+    });
+    await sync.sincronizarConexao(await conexao());
+    let depois = (await doErp()).find((t) => t.id === cp?.id);
+    expect(manter(depois)).toEqual(manter({ ...cp, ...local } as never));
+    // Nothing the ERP sends changed: the approval stands.
+    expect(depois?.aprovadoEm).not.toBeNull();
+
+    // A new amount in the ERP lands; Konto's own fields stay.
+    valorPagar = 320;
+    await sync.sincronizarConexao(await conexao());
+    depois = (await doErp()).find((t) => t.id === cp?.id);
+    expect(depois?.valor).toBe(32_000);
+    expect(manter(depois)).toEqual(manter({ ...cp, ...local } as never));
+    valorPagar = 300;
+    await sync.sincronizarConexao(await conexao());
+  });
+
+  const conta = async () =>
+    (
+      await call<{ id: string }>(mod.appRouter.tesouraria.conta.criar, {
+        nome: `Banco ${Math.random()}`,
         tipo: "corrente",
         saldoInicial: 0,
         dataSaldoInicial: "2026-01-01",
-      },
+      })
+    ).id;
+  const marcas = (tituloId: string) =>
+    mod.withTenant(orgA, (tx) =>
+      tx
+        .select()
+        .from(schema.erpBaixa)
+        .where(mod.eq(schema.erpBaixa.tituloId, tituloId))
+        .orderBy(schema.erpBaixa.createdAt),
     );
+  const enviados = (call: string) =>
+    pedidos
+      .map((p) => JSON.parse(p.body ?? "{}"))
+      .filter((b) => b.call === call)
+      .map((b) => b.param[0]);
+
+  test("Konto payment goes back to the ERP once; ERP cancel cancels here", async () => {
     const cr = (await doErp()).find((t) => t.externoId === "omie:cr:600");
     await call(mod.appRouter.receber.receber, {
       ids: [cr?.id],
-      contaFinanceiraId: conta.id,
+      contaFinanceiraId: await conta(),
       data: "2026-12-22",
     });
     statusPagar = "CANCELADO";
     pedidos.length = 0;
     await sync.sincronizarConexao(await conexao());
-    const baixas = pedidos
-      .map((p) => JSON.parse(p.body ?? "{}"))
-      .filter((b) => b.call === "LancarRecebimento");
-    expect(baixas.map((b) => b.param[0])).toEqual([
+    const [m] = await marcas(cr?.id as string);
+    expect(m).toMatchObject({ status: "enviada", externoId: "1" });
+    expect(m?.codigo).toMatch(/^K[0-9a-f]{19}$/);
+    expect(enviados("LancarRecebimento")).toEqual([
       expect.objectContaining({
         codigo_lancamento: 600,
-        codigo_baixa_integracao: `konto-${cr?.id}`,
+        codigo_baixa_integracao: m?.codigo,
         valor: 150.5,
         data: "22/12/2026",
       }),
@@ -289,9 +375,125 @@ describe.skipIf(!url)("conectores de ERP", () => {
 
     pedidos.length = 0;
     await sync.sincronizarConexao(await conexao());
-    expect(pedidos.some((p) => p.body?.includes("LancarRecebimento"))).toBe(
-      false,
-    );
+    expect(enviados("LancarRecebimento")).toEqual([]);
+    statusPagar = "A VENCER";
+  });
+
+  test("reversed or edited payment is undone in the ERP before the new one", async () => {
+    const cr = (await doErp()).find((t) => t.externoId === "omie:cr:600");
+    const [antiga] = await marcas(cr?.id as string);
+    await call(mod.appRouter.receber.estornar, { id: cr?.id });
+    await call(mod.appRouter.receber.receber, {
+      ids: [cr?.id],
+      contaFinanceiraId: await conta(),
+      data: "2026-12-23",
+    });
+    pedidos.length = 0;
+    await sync.sincronizarConexao(await conexao());
+    expect(enviados("CancelarRecebimento")).toEqual([
+      { codigo_baixa_integracao: antiga?.codigo },
+    ]);
+    expect(enviados("LancarRecebimento")).toEqual([
+      expect.objectContaining({ data: "23/12/2026" }),
+    ]);
+    const todas = await marcas(cr?.id as string);
+    expect(todas.map((x) => [x.pagoEm, x.status])).toEqual([
+      ["2026-12-22", "estornada"],
+      ["2026-12-23", "enviada"],
+    ]);
+    // Reversed in Konto and not paid again: the ERP payment is undone.
+    await call(mod.appRouter.receber.estornar, { id: cr?.id });
+    pedidos.length = 0;
+    await sync.sincronizarConexao(await conexao());
+    expect(enviados("CancelarRecebimento")).toHaveLength(1);
+    expect(enviados("LancarRecebimento")).toEqual([]);
+    expect((await marcas(cr?.id as string)).at(-1)?.status).toBe("estornada");
+  });
+
+  test("refused payment is retried; one lost on the way is never doubled", async () => {
+    const cr = (await doErp()).find((t) => t.externoId === "omie:cr:600");
+    await call(mod.appRouter.receber.receber, {
+      ids: [cr?.id],
+      contaFinanceiraId: await conta(),
+      data: "2026-12-24",
+    });
+    resposta = "recusa";
+    await sync.sincronizarConexao(await conexao());
+    expect((await marcas(cr?.id as string)).at(-1)).toMatchObject({
+      status: "falhou",
+      tentativas: 1,
+    });
+    expect((await conexao()).ultimoErro).toMatch(/baixa pede atenção/);
+
+    // Next run: ERP recorded it but the answer was lost.
+    resposta = "perdida";
+    await sync.sincronizarConexao(await conexao());
+    const perdida = (await marcas(cr?.id as string)).at(-1);
+    expect(perdida).toMatchObject({ status: "enviando", tentativas: 2 });
+
+    // Then: same code again, Omie says it already has it. Exactly once.
+    resposta = "ok";
+    pedidos.length = 0;
+    await sync.sincronizarConexao(await conexao());
+    expect(enviados("LancarRecebimento")).toEqual([
+      expect.objectContaining({ codigo_baixa_integracao: perdida?.codigo }),
+    ]);
+    expect((await marcas(cr?.id as string)).at(-1)?.status).toBe("enviada");
+    expect([...codigos].filter((c) => c === perdida?.codigo)).toHaveLength(1);
+    pedidos.length = 0;
+    await sync.sincronizarConexao(await conexao());
+    expect(enviados("LancarRecebimento")).toEqual([]);
+  });
+
+  test("título with withholdings: not overwritten, payment goes back gross", async () => {
+    const cp = (await doErp()).find((t) => t.externoId === "omie:cp:500");
+    // Konto keeps the net (300 - 15 IRRF) and the guide; the ERP the gross.
+    await mod.withTenant(orgA, async (tx) => {
+      await tx
+        .update(pagar.titulo)
+        // Reopened (cancelled by the ERP in an earlier test).
+        .set({ valor: 28_500, canceladoEm: null })
+        .where(mod.eq(pagar.titulo.id, cp?.id as string));
+      await tx.insert(pagar.retencao).values({
+        organizationId: orgA,
+        tituloId: cp?.id as string,
+        tributo: "irrf",
+        aliquota: 500,
+        base: 30_000,
+        valor: 1_500,
+      });
+    });
+    valorPagar = 310;
+    await sync.sincronizarConexao(await conexao());
+    expect((await doErp()).find((t) => t.id === cp?.id)?.valor).toBe(28_500);
+    expect((await conexao()).ultimoErro ?? "").not.toMatch(/retenç|CONFLICT/i);
+    valorPagar = 300;
+
+    await call(mod.appRouter.pagar.pagar, {
+      ids: [cp?.id],
+      contaFinanceiraId: await conta(),
+      data: "2026-12-20",
+    });
+    pedidos.length = 0;
+    await sync.sincronizarConexao(await conexao());
+    expect(enviados("LancarPagamento")).toEqual([
+      expect.objectContaining({ codigo_lancamento: 500, valor: 300 }),
+    ]);
+  });
+
+  test("a reconnection during a sync wins over the sync's writes", async () => {
+    const velha = await conexao();
+    await call(erp().conectar, { ...credOmie, appKey: "app-key-1111" });
+    const nova = await conexao();
+    expect(nova.versao).toBe(velha.versao + 1);
+    await sync.sincronizarConexao(velha);
+    const depois = await conexao();
+    expect(depois.final).toBe("1111");
+    expect(depois.credenciais).toBe(nova.credenciais);
+    // The stale run neither reschedules nor reports over the new connection.
+    expect(depois.proximaEm.getTime()).toBe(nova.proximaEm.getTime());
+    expect(depois.ultimaSincronizacao).toEqual(nova.ultimaSincronizacao);
+    expect(depois.emExecucao).toBeNull();
   });
 
   test("Protheus/SAP URL must be public https (SSRF)", async () => {
@@ -368,6 +570,32 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect(await call(erp().testar, { erp: "bling" })).toMatchObject({
       ok: true,
     });
+
+    // The authorization link lasts ~10 minutes.
+    const nova = async () =>
+      new URL(
+        (await call<{ autorizarUrl: string }>(erp().autorizarBling, {}))
+          .autorizarUrl,
+      ).searchParams.get("state") as string;
+    const vencida = await nova();
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ oauthExpiraEm: new Date(Date.now() - 1000) })
+      .where(mod.eq(schema.erpConexao.erp, "bling"));
+    await expect(
+      sync.concluirBling(vencida, "c0de", await usuarioAdmin()),
+    ).rejects.toThrow(/expirada/);
+    // Started as admin, no longer admin when coming back: refused.
+    const estadoLeitor = await nova();
+    const idLeitor = (await mod.auth.api.getSession({ headers: leitor }))?.user
+      .id as string;
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ criadoPor: idLeitor })
+      .where(mod.eq(schema.erpConexao.erp, "bling"));
+    await expect(
+      sync.concluirBling(estadoLeitor, "c0de", idLeitor),
+    ).rejects.toThrow(/administradores/);
     sync.transporte.http = omie;
   });
 
@@ -381,6 +609,9 @@ describe.skipIf(!url)("conectores de ERP", () => {
       {},
     );
     expect(conexoes.map((c) => c.erp)).toEqual(["bling"]);
-    expect(await doErp()).toHaveLength(2);
+    // The two imported títulos stay (plus the IRRF guide paid earlier).
+    expect(
+      (await doErp()).filter((t) => t.externoId?.startsWith("omie:")),
+    ).toHaveLength(2);
   });
 });

@@ -1,23 +1,42 @@
 import crypto from "node:crypto";
 import { cifrar, decifrar } from "@gestor-financeiro/auth/cofre";
+import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import { planoDaEmpresa } from "@gestor-financeiro/auth/plano-empresa";
 import type { Situacao } from "@gestor-financeiro/auth/planos";
 import { db } from "@gestor-financeiro/db";
+import { member } from "@gestor-financeiro/db/schema/auth";
 import {
   erpConexao,
   integracaoLog,
 } from "@gestor-financeiro/db/schema/integracao";
-import { titulo } from "@gestor-financeiro/db/schema/pagar";
+import { retencao, titulo } from "@gestor-financeiro/db/schema/pagar";
 import { recordAudit, type Tx, withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
-import { and, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { pessoaInput } from "../../cadastros";
-import { temRetencao } from "../../pagar/retencoes";
-import { gravarPessoa, gravarTitulo, tituloInput, titulosDesde } from "../api";
+import { gravarPessoa, gravarTitulo, tituloInput } from "../api";
 import { pedir } from "../webhooks";
 import { adaptador, type Credenciais, type Erp, nomesErp } from "./adaptadores";
+import { devolverBaixas } from "./baixas";
 import { blingToken, type CredBling } from "./bling";
-import { ErroErp, type Http, type PessoaErp, type TituloErp } from "./tipos";
+import {
+  ErroErp,
+  type Http,
+  MAX_PAGINAS,
+  type PessoaErp,
+  type TituloErp,
+} from "./tipos";
 
 type Conexao = typeof erpConexao.$inferSelect;
 
@@ -39,13 +58,23 @@ export const decifrarCred = (
     chaveCofre(),
   );
 
-/** Persists refreshed tokens right away (owner pool: runs outside a request). */
+/** Only while the connection is the one this run started with. */
+const mesma = (row: Pick<Conexao, "id" | "versao">) =>
+  and(eq(erpConexao.id, row.id), eq(erpConexao.versao, row.versao));
+
+/**
+ * Persists refreshed tokens right away (owner pool: runs outside a request),
+ * unless the admin reconnected meanwhile: never over newer credentials.
+ */
 const salvarCred = (row: Conexao) => async (c: Credenciais) => {
   await db
     .update(erpConexao)
     .set({ credenciais: cifrarCred(row.organizationId, c) })
-    .where(eq(erpConexao.id, row.id));
+    .where(mesma(row));
 };
+
+/** ~10 minutes for the admin to authorize in Bling. */
+export const VALIDADE_ESTADO = 10 * 60_000;
 
 /** The network seam: tests swap `http` for fixtures. */
 export const transporte: { http: Http } = { http: pedir };
@@ -83,10 +112,23 @@ export async function concluirBling(
       and(
         eq(erpConexao.oauthEstado, hash(estado)),
         eq(erpConexao.criadoPor, usuario),
+        gt(erpConexao.oauthExpiraEm, sql`now()`),
       ),
     )
     .returning();
-  if (row?.erp !== "bling") {
+  // Still an admin of that company (the role may have changed since).
+  const vinculo =
+    row &&
+    (await db.query.member.findFirst({
+      where: and(
+        eq(member.organizationId, row.organizationId),
+        eq(member.userId, usuario),
+      ),
+    }));
+  if (vinculo && !hasPermission(vinculo.role, { organization: ["update"] })) {
+    throw new ErroErp("Só administradores autorizam o Bling", "sessao");
+  }
+  if (row?.erp !== "bling" || !vinculo) {
     throw new ErroErp(
       "Autorização expirada. Clique em Autorizar de novo.",
       "expirada",
@@ -117,6 +159,7 @@ export async function concluirBling(
         status: "conectada",
         ultimoErro: null,
         proximaEm: new Date(),
+        versao: sql`${erpConexao.versao} + 1`,
       })
       .where(eq(erpConexao.id, row.id));
     await recordAudit(tx, {
@@ -174,15 +217,18 @@ export async function sincronizarConexao(
 ) {
   const org = row.organizationId;
   const plano = await planoDaEmpresa(org);
-  const fim = (extra: Partial<Conexao>, ms: number) =>
-    db
+  // The run is over either way; its results only land on the same version
+  // (a reconnection meanwhile keeps its own status and schedule).
+  const fim = async (extra: Partial<Conexao>, ms: number) => {
+    await db
       .update(erpConexao)
-      .set({
-        proximaEm: new Date(Date.now() + ms),
-        emExecucao: null,
-        ...extra,
-      })
+      .set({ emExecucao: null })
       .where(eq(erpConexao.id, row.id));
+    await db
+      .update(erpConexao)
+      .set({ proximaEm: new Date(Date.now() + ms), ...extra })
+      .where(mesma(row));
+  };
   if (!plano.recursos.includes("api") || plano.bloqueada) return fim({}, HORA);
   const registrar = (
     operacao: string,
@@ -202,8 +248,14 @@ export async function sincronizarConexao(
       gravar({ tx, organizationId: org, plano }, row.erp as Erp, dados),
     );
     const b = a.baixar
-      ? await devolver(row, a.baixar, registrar)
-      : { enviadas: 0, falhas: [] as string[], cursor: row.cursorBaixas };
+      ? await devolverBaixas(
+          row,
+          a,
+          (cursorBaixas) =>
+            db.update(erpConexao).set({ cursorBaixas }).where(mesma(row)),
+          registrar,
+        )
+      : { enviadas: 0, avisos: [] as string[] };
     const resumo = [
       `${r.pessoas} cadastros`,
       `${r.titulos} títulos`,
@@ -212,13 +264,18 @@ export async function sincronizarConexao(
     ]
       .filter(Boolean)
       .join(", ");
-    const falhas = [...r.falhas, ...b.falhas];
-    const erro = falhas.length
-      ? `${falhas.length} ${falhas.length === 1 ? "item não importado" : "itens não importados"}. Ex.: ${falhas[0]}`.slice(
-          0,
-          500,
-        )
-      : null;
+    const partes = [
+      dados.truncados.length
+        ? `Lista grande demais, lidas só as ${MAX_PAGINAS} primeiras páginas de: ${dados.truncados.join(", ")}`
+        : "",
+      r.falhas.length
+        ? `${r.falhas.length} ${r.falhas.length === 1 ? "item não importado" : "itens não importados"}. Ex.: ${r.falhas[0]}`
+        : "",
+      b.avisos.length
+        ? `${b.avisos.length} ${b.avisos.length === 1 ? "baixa pede atenção" : "baixas pedem atenção"}: ${b.avisos[0]}`
+        : "",
+    ].filter(Boolean);
+    const erro = partes.length ? partes.join(" · ").slice(0, 500) : null;
     await registrar(`erp:${row.erp}`, !erro, resumo, erro);
     await fim(
       {
@@ -226,7 +283,6 @@ export async function sincronizarConexao(
         ultimaSincronizacao: new Date(),
         ultimoResumo: resumo,
         ultimoErro: erro,
-        cursorBaixas: b.cursor,
       },
       INTERVALO,
     );
@@ -329,6 +385,7 @@ export async function gravar(
         .select({
           id: titulo.id,
           externoId: titulo.externoId,
+          descricao: titulo.descricao,
           pagoEm: titulo.pagoEm,
           canceladoEm: titulo.canceladoEm,
         })
@@ -341,16 +398,31 @@ export async function gravar(
         )
     ).map((t) => [t.externoId, t]),
   );
+  // With withholdings Konto keeps the net amount and the guides: the ERP's
+  // gross value would only conflict on every sync.
+  const comRetencao = new Set(
+    (
+      await c.tx
+        .selectDistinct({ id: retencao.tituloId })
+        .from(retencao)
+        .where(
+          inArray(
+            retencao.tituloId,
+            [...locais.values()].map((t) => t.id),
+          ),
+        )
+    ).map((r) => r.id),
+  );
   let gravados = 0;
   let cancelados = 0;
   for (const t of titulos) {
     const local = locais.get(t.externoId);
     // Settled or cancelled in Konto: Konto has the last word.
     if (local && (local.pagoEm || local.canceladoEm)) continue;
+    if (local && comRetencao.has(local.id)) continue;
     if (t.situacao === "cancelado") {
       if (!local) continue;
       const ok = await tentar(t.descricao, async (tx) => {
-        if (await temRetencao(tx, local.id)) return false;
         await tx
           .update(titulo)
           .set({ canceladoEm: new Date() })
@@ -374,7 +446,7 @@ export async function gravar(
     const pessoa = apelido.get(t.pessoa ?? "") ?? t.pessoa;
     const input = tituloInput.safeParse({
       natureza: t.natureza,
-      descricao: t.descricao,
+      descricao: t.descricaoProvisoria && local ? local.descricao : t.descricao,
       valor: t.valor,
       vencimento: t.vencimento,
       competencia: t.competencia,
@@ -392,61 +464,12 @@ export async function gravar(
         { ...c, tx },
         { ...input.data, externoId: t.externoId },
         { erp },
+        { parcial: true },
       ),
     );
     if (r) gravados++;
   }
   return { pessoas: gravadas.size, titulos: gravados, cancelados, falhas };
-}
-
-/**
- * Sends back the payments made in Konto since the cursor, for títulos that
- * came from this ERP. A refused payment is logged and does not hold the rest.
- */
-async function devolver(
-  row: Conexao,
-  baixar: NonNullable<ReturnType<typeof adaptadorDe>["baixar"]>,
-  registrar: (
-    op: string,
-    ok: boolean,
-    ext: string | null,
-    erro?: string | null,
-  ) => Promise<unknown>,
-) {
-  let cursor = row.cursorBaixas;
-  let enviadas = 0;
-  const falhas: string[] = [];
-  for (let p = 0; p < 10; p++) {
-    const pagina = await withTenant(row.organizationId, (tx) =>
-      titulosDesde(tx, cursor, 100),
-    );
-    for (const t of pagina.itens) {
-      if (
-        t.status !== "pago" ||
-        !t.pagoEm ||
-        !t.externoId?.startsWith(`${row.erp}:`)
-      )
-        continue;
-      try {
-        await baixar({
-          id: t.id,
-          externoId: t.externoId,
-          natureza: t.natureza,
-          valor: t.valor,
-          data: t.pagoEm,
-        });
-        enviadas++;
-        await registrar(`erp:${row.erp}:baixa`, true, t.externoId);
-      } catch (e) {
-        const erro = mensagem(e);
-        falhas.push(`baixa de ${t.descricao}: ${erro}`);
-        await registrar(`erp:${row.erp}:baixa`, false, t.externoId, erro);
-      }
-    }
-    cursor = pagina.proximo;
-    if (pagina.itens.length < 100) break;
-  }
-  return { enviadas, falhas, cursor };
 }
 
 export { nomesErp };
