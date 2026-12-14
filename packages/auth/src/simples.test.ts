@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
 import {
   aliquota,
+  anexos,
   apurarMei,
   apurarSimples,
   configPadrao,
+  parteDe,
   receitasPorMes,
   vencimentoDas,
 } from "./simples";
@@ -59,7 +61,7 @@ describe("apurarSimples", () => {
       { mes: "2026-11", mercadoria: R(50_000), servico: 0 },
     ];
     const das = apurarSimples(
-      { ...configPadrao, rbt12Ajuste: R(20_000) },
+      { ...configPadrao, rbt12Ajuste: R(20_000), referencia: "2026-11" },
       receitas,
       "2026-11",
     );
@@ -80,7 +82,7 @@ describe("apurarSimples", () => {
     );
     expect(das.rbt12).toBe(R(120_000));
     expect(das.valor).toBe(R(400));
-    expect(das.avisos[0]).toMatch(/início de atividade/);
+    expect(das.avisos[0]).toMatch(/Primeiro mês/);
   });
 
   test("services go to their own anexo, at the same RBT12", () => {
@@ -105,7 +107,12 @@ describe("apurarSimples", () => {
       ...meses(12, R(15_000)),
       { mes: "2026-11", mercadoria: R(10_000), servico: 0 },
     ];
-    const cfg = { ...configPadrao, anexo: 5 as const, fatorR: true };
+    const cfg = {
+      ...configPadrao,
+      anexo: 5 as const,
+      fatorR: true,
+      referencia: "2026-11",
+    };
     const com = apurarSimples({ ...cfg, folha12: R(50_400) }, base, "2026-11");
     expect(com.fatorR).toBeCloseTo(0.28);
     expect(com.parcelas[0]).toMatchObject({ anexo: 3, valor: R(600) });
@@ -138,6 +145,109 @@ describe("apurarSimples", () => {
   });
 });
 
+describe("revisão", () => {
+  test("less than 12 months: RBT12 is the average × 12 (art. 18 §2º)", () => {
+    const julho = { mes: "2026-07", mercadoria: R(50_000) };
+    const ago = apurarSimples(
+      configPadrao,
+      [julho, { mes: "2026-08", mercadoria: R(10_000) }],
+      "2026-08",
+    );
+    expect(ago.rbt12).toBe(R(600_000));
+    expect(ago.avisos[0]).toMatch(/proporcional \(média de 1 mês/);
+    // Months after the start count in the average even without notes.
+    const out = apurarSimples(
+      configPadrao,
+      [julho, { mes: "2026-10", mercadoria: R(10_000) }],
+      "2026-10",
+    );
+    // July to September: (50.000 + 0 + 0) / 3 × 12
+    expect(out.rbt12).toBe(R(200_000));
+  });
+
+  test("folha and adjustment count only for their month and the next", () => {
+    const cfg = {
+      ...configPadrao,
+      rbt12Ajuste: R(120_000),
+      referencia: "2026-09",
+    };
+    const receitas = meses(13, R(10_000), "2026-11");
+    expect(apurarSimples(cfg, receitas, "2026-09").rbt12Ajuste).toBe(
+      R(120_000),
+    );
+    expect(apurarSimples(cfg, receitas, "2026-10").rbt12Ajuste).toBe(
+      R(120_000),
+    );
+    const nov = apurarSimples(cfg, receitas, "2026-11");
+    expect(nov.rbt12Ajuste).toBe(0);
+    expect(nov.rbt12).toBe(nov.rbt12Notas);
+    expect(nov.avisos.join()).toMatch(/09\/2026 e não valem em 11\/2026/);
+    // Without a reference month nothing informed is used.
+    expect(
+      apurarSimples(
+        { ...configPadrao, fatorR: true, anexo: 3, folha12: R(1) },
+        receitas,
+        "2026-11",
+      ).fatorR,
+    ).toBeNull();
+  });
+
+  test("ICMS-ST (x405) and exports leave their taxes out of the DAS", () => {
+    const das = apurarSimples(
+      configPadrao,
+      [
+        ...meses(12, R(15_000)),
+        {
+          mes: "2026-11",
+          mercadoria: R(10_000),
+          mercadoriaSt: R(10_000),
+          exportacao: R(10_000),
+        },
+      ],
+      "2026-11",
+    );
+    // Faixa 1 of anexo I: 4%; ST without ICMS (34%), export without
+    // PIS, COFINS and ICMS (49,5%).
+    expect(das.parcelas.map((p) => [p.tipo, p.valor])).toEqual([
+      ["mercadoria", R(400)],
+      ["mercadoriaSt", R(264)],
+      ["exportacao", R(202)],
+    ]);
+    expect(das.parcelas[1]?.efetiva).toBeCloseTo(0.0264, 10);
+  });
+
+  test("above the sublimit the band has no ICMS/ISS share", () => {
+    expect(parteDe(1, 5, ["icms"])).toBeCloseTo(0.335);
+    expect(parteDe(1, 6, ["icms"])).toBe(0);
+    expect(parteDe(3, 6, ["iss"])).toBe(0);
+    const das = apurarSimples(
+      configPadrao,
+      [...meses(12, R(310_000)), { mes: "2026-11", mercadoria: R(100_000) }],
+      "2026-11",
+    );
+    expect(das.parcelas[0]).toMatchObject({ faixa: 6, excluida: 0 });
+    expect(das.avisos.join()).toMatch(/fora do DAS/);
+  });
+
+  test("every band of the repartição sums 100%", () => {
+    const todos = [
+      "irpj",
+      "csll",
+      "cofins",
+      "pis",
+      "cpp",
+      "ipi",
+      "icms",
+      "iss",
+    ] as const;
+    for (const anexo of anexos) {
+      for (let faixa = 1; faixa <= 6; faixa++) {
+        expect(parteDe(anexo, faixa, [...todos])).toBeCloseTo(1, 10);
+      }
+    }
+  });
+});
+
 test("receitasPorMes: sales by kind, net of sales returns", () => {
   expect(
     receitasPorMes([
@@ -157,6 +267,10 @@ describe("apurarMei", () => {
     expect(apurarMei("servico", [], "2026-11").valor).toBe(8_605);
     expect(apurarMei("ambos", [], "2026-11").valor).toBe(8_705);
     expect(apurarMei("comercio", [], "2025-03").valor).toBe(7_690);
+    // A year missing from the table blocks the guide instead of guessing.
+    const semTabela = apurarMei("comercio", [], "2027-01");
+    expect(semTabela.bloqueio).toMatch(/2027 não cadastrado/);
+    expect(apurarMei("comercio", [], "2026-11").bloqueio).toBeNull();
   });
 
   test("warns past the yearly limit", () => {
