@@ -281,6 +281,20 @@
       "when": 1797273426816,
       "tag": "0039_contador_municipio_contas",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797272578926,
+      "tag": "0041_erp_baixa",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797272586575,
+      "tag": "0042_erp_baixa_grants",
+      "breakpoints": true
     }
   ]
 }

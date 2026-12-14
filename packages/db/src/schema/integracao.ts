@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
+  date,
   index,
   integer,
   pgTable,
@@ -12,6 +14,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { tenantPolicy } from "./audit";
 import { organization, user } from "./auth";
+import { titulo } from "./pagar";
 
 /**
  * API keys for ERP integrations. Only a SHA-256 hash is stored; the key is
@@ -133,6 +136,11 @@ export const erpConexao = pgTable(
     final: text("final").notNull(),
     // SHA-256 of the OAuth state while the Bling authorization is pending.
     oauthEstado: text("oauth_estado").unique(),
+    // The state above is refused after this moment (about 10 minutes).
+    oauthExpiraEm: timestamp("oauth_expira_em", { withTimezone: true }),
+    // Bumped on every (re)connection: a sync started with older credentials
+    // writes nothing back over the new ones.
+    versao: integer("versao").default(0).notNull(),
     // titulosDesde cursor: payments made in Konto after it go back to the ERP.
     cursorBaixas: text("cursor_baixas"),
     proximaEm: timestamp("proxima_em", { withTimezone: true })
@@ -164,6 +172,56 @@ export const erpConexao = pgTable(
       sql`${t.status} in ('pendente', 'conectada', 'erro')`,
     ),
     index("erp_conexao_proxima_idx").on(t.proximaEm),
+    tenantPolicy(),
+  ],
+).enableRLS();
+
+/**
+ * One payment of a título sent (or being sent) to the ERP: the marker that
+ * makes baixas exactly-once. `codigo` is our idempotency code (20 chars, the
+ * size of Omie's codigo_baixa_integracao). A Konto payment matches a marker
+ * by pago_em and valor; when either changes, or the payment is reversed, the
+ * old one is reversed in the ERP first.
+ *
+ * status: enviando (sent, no answer yet), enviada, falhou (the ERP refused;
+ * retried), incerta (no answer and the ERP cannot dedupe: check by hand),
+ * estornada, estorno_manual (the ERP has no reversal API: undo it there).
+ */
+export const erpBaixa = pgTable(
+  "erp_baixa",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    erp: text("erp").notNull(),
+    tituloId: uuid("titulo_id")
+      .notNull()
+      .references(() => titulo.id, { onDelete: "cascade" }),
+    pagoEm: date("pago_em").notNull(),
+    valor: bigint("valor", { mode: "number" }).notNull(),
+    codigo: text("codigo").notNull(),
+    status: text("status").notNull(),
+    externoId: text("externo_id"),
+    tentativas: integer("tentativas").default(0).notNull(),
+    erro: text("erro"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    atualizadoEm: timestamp("atualizado_em", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("erp_baixa_codigo_uidx").on(t.organizationId, t.codigo),
+    index("erp_baixa_titulo_idx").on(t.tituloId, t.erp),
+    index("erp_baixa_pendente_idx")
+      .on(t.organizationId, t.erp)
+      .where(sql`${t.status} in ('enviando', 'falhou')`),
+    check(
+      "erp_baixa_status",
+      sql`${t.status} in ('enviando', 'enviada', 'falhou', 'incerta', 'estornada', 'estorno_manual')`,
+    ),
     tenantPolicy(),
   ],
 ).enableRLS();
