@@ -229,6 +229,38 @@ describe("revisão", () => {
     expect(das.avisos.join()).toMatch(/fora do DAS/);
   });
 
+  test("CT-e freight: anexo III without ISS plus the anexo I ICMS", () => {
+    const das = apurarSimples(
+      { ...configPadrao, anexo: 5, fatorR: true }, // never moves freight
+      [...meses(12, R(15_000)), { mes: "2026-11", transporte: R(10_000) }],
+      "2026-11",
+    );
+    // Faixa 1: 6% × (1 − 33,5%) + 4% × 34% = 5,35%
+    expect(das.parcelas[0]).toMatchObject({ anexo: 3, valor: R(535) });
+  });
+
+  test("the accountant's class overrides the CFOP", () => {
+    expect(
+      receitasPorMes([
+        {
+          mes: "2026-11",
+          lado: "saida",
+          cfop: "5102",
+          valor: 100,
+          classe: "outro",
+        },
+        {
+          mes: "2026-11",
+          lado: "saida",
+          cfop: "5949",
+          valor: 40,
+          classe: "receita",
+        },
+        { mes: "2026-11", lado: "saida", cfop: "5353", valor: 30 },
+      ]),
+    ).toEqual([{ mes: "2026-11", mercadoria: 40, transporte: 30 }]);
+  });
+
   test("every band of the repartição sums 100%", () => {
     const todos = [
       "irpj",
