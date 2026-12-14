@@ -32,6 +32,7 @@ import {
 import {
   arquivosSped,
   camposFaltando,
+  ctesSemTrajeto,
   type DocSped,
   efdContribuicoes,
   efdIcmsIpi,
@@ -582,6 +583,13 @@ export const fiscalModule = {
         });
       }
       const docs = await docsSped(context.tx, input.mes, empresa.cnpj);
+      const semTrajeto = ctesSemTrajeto(docs);
+      if (semTrajeto.length) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `Importe de novo o XML destes CT-e para ler o trajeto e o frete: ${semTrajeto.map((d) => d.numero).join(", ")}`,
+          data: { cte: semTrajeto.map((d) => d.chave) },
+        });
+      }
       const { totais, linhas } = await totaisEApuracao(context, input.mes);
       const linha = (t: Tributo) => {
         const l = linhas?.find((x) => x.tributo === t);
