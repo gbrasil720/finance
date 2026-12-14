@@ -109,6 +109,9 @@ export const documentoFiscal = pgTable(
     // it comes in already cancelled.
     substituida: text("substituida"),
     canceladaEm: timestamp("cancelada_em", { withTimezone: true }),
+    // The ERP connector that brought the XML (bling, omie, …). Null: the
+    // file was uploaded in Konto.
+    origem: text("origem"),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -116,6 +119,10 @@ export const documentoFiscal = pgTable(
   },
   (t) => [
     check("documento_fiscal_lado", sql`${t.lado} in ('entrada', 'saida')`),
+    check(
+      "documento_fiscal_origem",
+      sql`${t.origem} in ('bling', 'omie', 'totvs', 'sap')`,
+    ),
     check(
       "documento_fiscal_retencao_iss",
       sql`${t.retencaoIss} in ('nao', 'tomador', 'intermediario')`,
