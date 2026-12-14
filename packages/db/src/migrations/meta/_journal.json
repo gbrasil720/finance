@@ -225,6 +225,13 @@
       "when": 1797264551183,
       "tag": "0031_ibs_cbs",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797265248209,
+      "tag": "0032_config_simples",
+      "breakpoints": true
     }
   ]
 }
