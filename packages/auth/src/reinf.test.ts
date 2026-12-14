@@ -36,8 +36,16 @@ const serv = (o: Partial<ServicoReinf>): ServicoReinf => ({
   bruto: 10_000_00,
   base: 6_000_00,
   valor: 660_00,
+  aliquota: 1100,
   ...o,
 });
+const gerar = (
+  e: EmpresaReinf,
+  mes: string,
+  pagamentos: PagamentoReinf[],
+  servicos: ServicoReinf[],
+  agora: Date,
+) => gerarReinf({ empresa: e, mes, pagamentos, servicos, agora });
 /** Text of each `<tag>` in `xml`, in order. */
 const tags = (xml: string, tag: string) =>
   [...xml.matchAll(new RegExp(`<${tag}>([^<]*)</${tag}>`, "g"))].map(
@@ -52,7 +60,7 @@ describe("EFD-Reinf", () => {
   });
 
   test("nothing withheld: no file at all", () => {
-    expect(gerarReinf(empresa, "2027-03", [], [], agora)).toEqual({
+    expect(gerar(empresa, "2027-03", [], [], agora)).toEqual({
       eventos: [],
       pendencias: [],
       avisos: [],
@@ -60,7 +68,7 @@ describe("EFD-Reinf", () => {
   });
 
   test("R-4020: one event per PJ, one infoPgto per payment, CSRF aggregated", () => {
-    const { eventos } = gerarReinf(
+    const { eventos } = gerar(
       empresa,
       "2027-03",
       [
@@ -107,7 +115,7 @@ describe("EFD-Reinf", () => {
   });
 
   test("R-4010: PF gets IRRF only, CSRF left out with a warning", () => {
-    const r = gerarReinf(
+    const r = gerar(
       empresa,
       "2027-03",
       [pgto({ documento: PF, titulo: "Autônomo" })],
@@ -128,7 +136,7 @@ describe("EFD-Reinf", () => {
 
   test("R-2010/R-2020 by other party, R-2099 flags which ones went", () => {
     const outro = "11444777000161";
-    const { eventos } = gerarReinf(
+    const { eventos } = gerar(
       empresa,
       "2027-03",
       [],
@@ -164,8 +172,103 @@ describe("EFD-Reinf", () => {
     expect(eventos.some((e) => e.evento === "R-4099")).toBe(false);
   });
 
+  test("tpAmb: production restrita unless asked; receipts rectify", () => {
+    const r = gerarReinf({
+      empresa,
+      mes: "2027-03",
+      pagamentos: [pgto({})],
+      servicos: [],
+      agora,
+    });
+    expect(r.eventos.every((e) => tags(e.xml, "tpAmb")[0] === "2")).toBe(true);
+    expect(tags(r.eventos[1]?.xml ?? "", "indRetif")).toEqual(["1"]);
+    const recibo = "1-00-1234-5678-9";
+    const ret = gerarReinf({
+      empresa,
+      mes: "2027-03",
+      pagamentos: [pgto({})],
+      servicos: [],
+      agora,
+      ambiente: 1,
+      recibos: { [`R-4020-${PJ}.xml`]: recibo },
+    });
+    const xml = ret.eventos[1]?.xml ?? "";
+    expect(tags(xml, "tpAmb")).toEqual(["1"]);
+    expect(xml).toContain(
+      `<indRetif>2</indRetif><nrRecibo>${recibo}</nrRecibo><perApur>2027-03</perApur>`,
+    );
+    // Closing events are never rectified.
+    expect(tags(ret.eventos[2]?.xml ?? "", "indRetif")).toEqual([]);
+    expect(
+      gerarReinf({
+        empresa,
+        mes: "2027-03",
+        pagamentos: [pgto({})],
+        servicos: [],
+        agora,
+        recibos: { "R-4020.xml": "x" },
+      }).pendencias,
+    ).toEqual(["Recibo inválido para R-4020.xml: x"]);
+  });
+
+  test("same day to the same PJ: one infoPgto; waived CSRF keeps its base", () => {
+    const { eventos } = gerar(
+      empresa,
+      "2027-03",
+      [
+        pgto({}),
+        pgto({
+          bruto: 200_00,
+          irrf: { base: 200_00, valor: 3_00 },
+          csrf: { base: 200_00, valor: 0 },
+        }),
+        pgto({
+          data: "2027-03-20",
+          bruto: 150_00,
+          irrf: null,
+          csrf: { base: 150_00, valor: 0 },
+        }),
+      ],
+      [],
+      agora,
+    );
+    const xml = eventos[1]?.xml ?? "";
+    expect(tags(xml, "dtFG")).toEqual(["2027-03-05", "2027-03-20"]);
+    expect(tags(xml, "vlrBruto")).toEqual(["10200,00", "150,00"]);
+    expect(tags(xml, "vlrIR")).toEqual(["153,00"]);
+    expect(tags(xml, "vlrBaseAgreg")).toEqual(["10200,00", "150,00"]);
+    expect(tags(xml, "vlrAgreg")).toEqual(["465,00"]);
+    expect(eventos[1]?.documentos).toBe(3);
+  });
+
+  test("INSS: CPF goes to the eSocial, CPRB at 3,5%, competência required", () => {
+    const r = gerar(
+      empresa,
+      "2027-03",
+      [],
+      [
+        serv({ aliquota: 350, base: 10_000_00, valor: 350_00 }),
+        serv({ documento: PF, titulo: "Autônomo" }),
+      ],
+      agora,
+    );
+    expect(r.avisos).toEqual([
+      'INSS de "Autônomo" (pessoa física) vai pelo eSocial, não pela Reinf',
+    ]);
+    expect(r.eventos.map((e) => e.evento)).toEqual([
+      "R-1000",
+      "R-2010",
+      "R-2099",
+    ]);
+    expect(tags(r.eventos[1]?.xml ?? "", "indCPRB")).toEqual(["1"]);
+    expect(
+      gerar(empresa, "2027-03", [], [serv({ emissao: null })], agora)
+        .pendencias,
+    ).toEqual(['Informe a competência (mês da nota) de "Limpeza"']);
+  });
+
   test("R-1000 from the company: class by regime, contact escaped", () => {
-    const simples = gerarReinf(
+    const simples = gerar(
       { ...empresa, regime: "simples" },
       "2027-03",
       [pgto({})],
@@ -175,8 +278,7 @@ describe("EFD-Reinf", () => {
     expect(tags(simples ?? "", "classTrib")).toEqual(["01"]);
     expect(tags(simples ?? "", "indEscrituracao")).toEqual(["0"]);
     const xml =
-      gerarReinf(empresa, "2027-03", [pgto({})], [], agora).eventos[0]?.xml ??
-      "";
+      gerar(empresa, "2027-03", [pgto({})], [], agora).eventos[0]?.xml ?? "";
     expect(tags(xml, "classTrib")).toEqual(["99"]);
     expect(tags(xml, "iniValid")).toEqual(["2027-03"]);
     expect(xml).toContain(
@@ -185,7 +287,7 @@ describe("EFD-Reinf", () => {
   });
 
   test("pendências block the file and say what to fix", () => {
-    const r = gerarReinf(
+    const r = gerar(
       { ...empresa, contadorCpf: null },
       "2027-03",
       [pgto({ documento: null })],
