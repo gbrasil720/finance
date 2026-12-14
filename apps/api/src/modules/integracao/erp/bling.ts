@@ -184,20 +184,30 @@ export function bling(
     `/contas/${b.natureza === "pagar" ? "pagar" : "receber"}/${b.externoId.split(":").at(-1)}`;
 
   /**
-   * A send without answer: the conta lists its borderôs. ponytail: a paid
-   * conta's last borderô is taken as ours (a baixa made by hand in Bling
-   * meanwhile would be counted); reading the borderô's historico needs the
-   * Borderôs scope.
+   * A send without answer: the conta lists its borderôs, and ours carries
+   * the Konto code in its historico. Without the Borderôs scope (403) a paid
+   * conta's last borderô is taken as ours. ponytail: a baixa made by hand in
+   * Bling meanwhile would then be counted.
    */
   async function procurar(b: Baixa) {
     const r = await get<{
       data?: { situacao?: number; borderos?: number[] };
     }>(caminhoConta(b));
     const d = r?.data;
-    const ultimo = d?.borderos?.at(-1);
-    return ultimo && (d?.situacao === 2 || d?.situacao === 3)
-      ? String(ultimo)
-      : null;
+    const borderos = (d?.borderos ?? []).map(String);
+    try {
+      for (const id of borderos.toReversed()) {
+        const x = await get<{ data?: { historico?: string } }>(
+          `/borderos/${id}`,
+        );
+        if (x?.data?.historico?.includes(`(${b.codigo})`)) return id;
+      }
+      return null;
+    } catch (e) {
+      if (!(e instanceof ErroErp && /HTTP 403/.test(e.message))) throw e;
+      const ultimo = borderos.at(-1);
+      return ultimo && (d?.situacao === 2 || d?.situacao === 3) ? ultimo : null;
+    }
   }
 
   const tituloDe =

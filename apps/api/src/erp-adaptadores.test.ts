@@ -547,6 +547,30 @@ describe("Bling", () => {
         { status: 204, texto: "" },
       ],
       [
+        (p) => p.url.endsWith("/contas/receber/82"),
+        // Ours, then one made by hand in Bling.
+        {
+          json: {
+            data: { id: 82, situacao: 2, saldo: 0, borderos: [601, 602] },
+          },
+        },
+      ],
+      [
+        (p) =>
+          p.url.endsWith("/borderos/555") || p.url.endsWith("/borderos/601"),
+        {
+          json: {
+            data: {
+              historico: "Baixa registrada no Konto (K0123456789abcdef012)",
+            },
+          },
+        },
+      ],
+      [
+        (p) => p.method !== "DELETE" && /\/borderos\/(556|602)$/.test(p.url),
+        { json: { data: { historico: "Pago no caixa" } } },
+      ],
+      [
         (p) => p.method === "DELETE",
         {
           status: 403,
@@ -575,6 +599,15 @@ describe("Bling", () => {
     expect(corpo(f.pedidos.at(-1) as Pedido)).not.toHaveProperty("portador");
     expect(await a.procurar?.(b)).toBe("555");
     expect(await a.procurar?.({ ...b, externoId: "bling:cr:81" })).toBeNull();
+    // The borderô with the Konto code, not the last one.
+    expect(await a.procurar?.({ ...b, externoId: "bling:cr:82" })).toBe("601");
+    expect(
+      await a.procurar?.({
+        ...b,
+        codigo: "Koutro0000000000000",
+        externoId: "bling:cr:82",
+      }),
+    ).toBeNull();
     await a.estornar?.({ ...b, baixaId: "555" });
     expect(f.pedidos.at(-1)).toMatchObject({
       method: "DELETE",
@@ -583,6 +616,25 @@ describe("Bling", () => {
     // Without the Borderôs scope the reversal says what to do.
     await expect(a.estornar?.({ ...b, baixaId: "556" })).rejects.toThrow(
       /permissão Borderôs/,
+    );
+    // Without the Borderôs scope: a paid conta's last borderô.
+    const semEscopo = bling(
+      cred,
+      falso([
+        [
+          (p) => p.url.endsWith("/contas/receber/82"),
+          { json: { data: { situacao: 2, borderos: [601, 602] } } },
+        ],
+        [
+          (p) => p.url.includes("/borderos/"),
+          { status: 403, json: { error: { type: "insufficient_scope" } } },
+        ],
+      ]).http,
+      async () => {},
+      0,
+    );
+    expect(await semEscopo.procurar?.({ ...b, externoId: "bling:cr:82" })).toBe(
+      "602",
     );
     // Undone by hand in Bling (no longer on the conta): nothing to delete.
     const antes = f.pedidos.length;
