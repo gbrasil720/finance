@@ -307,6 +307,127 @@ describe.skipIf(!url)("EFD-Reinf", () => {
     ]);
   });
 
+  test("natureza do rendimento: suggested, checked and sent", async () => {
+    const p = mod.appRouter.pagar;
+    const conta = await call<{ id: string }>(
+      mod.appRouter.tesouraria.conta.criar,
+      {
+        nome: "Banco natureza",
+        tipo: "corrente",
+        saldoInicial: 10_000_000,
+        dataSaldoInicial: "2027-01-01",
+      },
+    );
+    await call(mod.appRouter.cadastros.conta.criar, {
+      codigo: "8",
+      nome: "Serviços",
+    });
+    const categoria = await call<{ id: string }>(
+      mod.appRouter.cadastros.conta.criar,
+      { codigo: "8.1", nome: "Vigilância" },
+    );
+    const nova = (nome: string, documento: string) =>
+      call<{ id: string }>(mod.appRouter.cadastros.pessoa.criar, {
+        nome,
+        documento,
+        fornecedor: true,
+      });
+    const vigia = await nova("Vigia Ltda", "45723174000110");
+    const outro = await nova("Outra Vigia", "34028316000103");
+    const sugerir = (input: object) =>
+      call<{ codigo: string; origem: string } | null>(p.sugerirNatureza, input);
+
+    expect(await sugerir({ pessoaId: vigia.id })).toBeNull();
+    // IRRF at 1,5% where 15045 asks for 1%: saved anyway, warned in the Reinf.
+    const [errado] = await call<{ id: string; naturezaRendimento: string }[]>(
+      p.criar,
+      {
+        descricao: "Vigilância junho",
+        pessoaId: vigia.id,
+        contaId: categoria.id,
+        valor: 4_000_00,
+        vencimento: "2027-06-10",
+        naturezaRendimento: "15045",
+        retencoes: [{ tributo: "irrf", aliquota: 150 }],
+      },
+    );
+    expect(errado?.naturezaRendimento).toBe("15045");
+    // Without IRRF the natureza is not kept.
+    const [semIr] = await call<{ naturezaRendimento: string | null }[]>(
+      p.criar,
+      {
+        descricao: "Sem IR",
+        pessoaId: outro.id,
+        valor: 100_00,
+        vencimento: "2027-06-10",
+        naturezaRendimento: "15014",
+      },
+    );
+    expect(semIr?.naturezaRendimento).toBeNull();
+    await expect(
+      call(p.criar, {
+        descricao: "Código inventado",
+        valor: 100_00,
+        vencimento: "2027-06-10",
+        naturezaRendimento: "20001",
+        retencoes: [{ tributo: "irrf", aliquota: 150 }],
+      }),
+    ).rejects.toThrow();
+
+    // The supplier's last one first; a new supplier gets the category's.
+    expect(
+      await sugerir({ pessoaId: vigia.id, contaId: categoria.id }),
+    ).toEqual({
+      codigo: "15045",
+      origem: "fornecedor",
+    });
+    expect(
+      await sugerir({ pessoaId: outro.id, contaId: categoria.id }),
+    ).toEqual({
+      codigo: "15045",
+      origem: "categoria",
+    });
+    // Another company sees none of it.
+    expect(
+      await call(p.sugerirNatureza, { contaId: categoria.id }, outra),
+    ).toBeNull();
+
+    const [certo] = await call<{ id: string }[]>(p.criar, {
+      descricao: "Consultoria junho",
+      pessoaId: outro.id,
+      valor: 2_000_00,
+      vencimento: "2027-06-12",
+      naturezaRendimento: "15014",
+      retencoes: [
+        { tributo: "irrf", aliquota: 150 },
+        { tributo: "csrf", aliquota: 465 },
+      ],
+    });
+    await call(p.pagar, {
+      ids: [errado?.id, certo?.id],
+      contaFinanceiraId: conta.id,
+      data: "2027-06-15",
+    });
+    const jun = await call<Resumo>(f().reinf, { mes: "2027-06" });
+    expect(jun.pendencias).toEqual([]);
+    expect(jun.avisos).toEqual([
+      '"Vigilância junho": 15045 (DARF 1708) retém IRRF de 1,00%, mas a alíquota aplicada foi 1,50%',
+    ]);
+    const xmls = unzip(
+      new Uint8Array(
+        await (
+          await call<File>(f().reinfArquivo, { mes: "2027-06" })
+        ).arrayBuffer(),
+      ),
+    );
+    expect(xmls["R-4020-45723174000110.xml"]).toContain(
+      "<idePgto><natRend>15045</natRend><infoPgto><dtFG>2027-06-15</dtFG>",
+    );
+    expect(xmls["R-4020-34028316000103.xml"]).toContain(
+      "<natRend>15014</natRend>",
+    );
+  });
+
   test("another company sees none of it", async () => {
     const res = await call<Resumo>(f().reinf, { mes: "2027-03" }, outra);
     expect(res).toEqual({ eventos: [], pendencias: [], avisos: [] });
