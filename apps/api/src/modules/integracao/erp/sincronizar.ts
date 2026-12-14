@@ -513,7 +513,7 @@ export async function gravar(
       continue;
     }
     const r = await tentar(p.nome, (tx) =>
-      gravarPessoa({ ...c, tx }, p.externoId, ok),
+      gravarPessoa({ ...c, tx }, p.externoId, ok, erp),
     );
     if (r) gravadas.add(p.externoId);
   }

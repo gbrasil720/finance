@@ -57,3 +57,19 @@ export function achou<T>(row: T | undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Cadastro não encontrado" });
   return row;
 }
+
+const conectores = /^(bling|omie|totvs|protheus|sap):/;
+
+/**
+ * Where a título came from: the ERP connector that imported it, the public
+ * API (any other externoId) or Konto itself (typed, recurrences, guides).
+ */
+export function fonteTitulo(t: {
+  erpOrigem: string | null;
+  externoId: string | null;
+}) {
+  if (t.erpOrigem) return t.erpOrigem;
+  const m = t.externoId ? conectores.exec(t.externoId) : null;
+  if (m) return m[1] === "protheus" ? "totvs" : (m[1] as string);
+  return t.externoId ? "api" : "konto";
+}

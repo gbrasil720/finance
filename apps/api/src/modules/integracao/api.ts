@@ -285,6 +285,8 @@ export async function gravarPessoa(
   c: Escrita,
   ext: string,
   dados: z.infer<typeof pessoaInput>,
+  /** The connector's ERP, or "api" for the public API. */
+  origem: string,
 ) {
   // Same id, or the same CPF/CNPJ already registered by hand.
   const [atual] = await c.tx
@@ -306,6 +308,7 @@ export async function gravarPessoa(
     email: dados.email ?? null,
     telefone: dados.telefone ?? null,
     externoId: ext,
+    origem,
   };
   const [row] = await unico(
     atual
@@ -473,7 +476,7 @@ export const apiPublica = {
     .input(z.object({ externoId: externoIdPublico }).and(pessoaInput))
     .handler(({ context, input: { externoId: ext, ...dados } }) =>
       registrar(context, "pessoa", ext, () =>
-        gravarPessoa(context, ext, dados),
+        gravarPessoa(context, ext, dados, "api"),
       ),
     ),
 
