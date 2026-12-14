@@ -158,6 +158,9 @@ describe.skipIf(!url)("conectores de ERP", () => {
         .where(mod.eq(pagar.titulo.organizationId, orgA)),
     );
 
+  const usuarioAdmin = async () =>
+    (await mod.auth.api.getSession({ headers: admin }))?.user.id as string;
+
   const credOmie = {
     erp: "omie",
     appKey: "app-key-9876",
@@ -348,13 +351,19 @@ describe.skipIf(!url)("conectores de ERP", () => {
     await expect(call(erp().sincronizar, { erp: "bling" })).rejects.toThrow(
       /Autorize/,
     );
-    await expect(sync.concluirBling("outro", "c0de")).rejects.toThrow(
-      /expirada/,
+    await expect(
+      sync.concluirBling("outro", "c0de", await usuarioAdmin()),
+    ).rejects.toThrow(/expirada/);
+    // Someone else's browser cannot finish it.
+    await expect(
+      sync.concluirBling(estado, "c0de", "outro-usuario"),
+    ).rejects.toThrow(/expirada/);
+    expect(await sync.concluirBling(estado, "c0de", await usuarioAdmin())).toBe(
+      orgA,
     );
-    expect(await sync.concluirBling(estado, "c0de")).toBe(orgA);
-    await expect(sync.concluirBling(estado, "c0de")).rejects.toThrow(
-      /expirada/,
-    );
+    await expect(
+      sync.concluirBling(estado, "c0de", await usuarioAdmin()),
+    ).rejects.toThrow(/expirada/);
     expect((await listar())?.status).toBe("conectada");
     expect(await call(erp().testar, { erp: "bling" })).toMatchObject({
       ok: true,

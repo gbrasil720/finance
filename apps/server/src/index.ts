@@ -75,7 +75,11 @@ app.get("/api/erp/bling/callback", async (c) => {
   const estado = c.req.query("state");
   try {
     if (!code || !estado) throw new ErroErp("Autorização recusada no Bling");
-    await concluirBling(estado, code);
+    const sessao = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!sessao) {
+      throw new ErroErp("Entre no Konto e clique em Autorizar de novo");
+    }
+    await concluirBling(estado, code, sessao.user.id);
     volta.searchParams.set("bling", "ok");
   } catch (e) {
     volta.searchParams.set("bling", "erro");
