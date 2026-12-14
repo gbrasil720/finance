@@ -138,6 +138,9 @@ export const erpConexao = pgTable(
     proximaEm: timestamp("proxima_em", { withTimezone: true })
       .defaultNow()
       .notNull(),
+    // Set while a sync runs, so "Sincronizar agora" never starts a second
+    // one (payments would go back twice). A crashed run frees it after 2 h.
+    emExecucao: timestamp("em_execucao", { withTimezone: true }),
     ultimaSincronizacao: timestamp("ultima_sincronizacao", {
       withTimezone: true,
     }),
