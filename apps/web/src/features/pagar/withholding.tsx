@@ -112,10 +112,12 @@ export function Withholding({
             {item && (
               <p>
                 {item.dispensada ? (
-                  "CSRF dispensada"
+                  `${item.tributo.toUpperCase()} dispensada (abaixo de R$ 10)`
                 ) : (
                   <Money value={item.valor} />
                 )}
+                {item.acumular &&
+                  " · abaixo de R$ 10: acumular com o próximo DARF do mesmo código"}
               </p>
             )}
           </div>

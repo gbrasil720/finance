@@ -96,6 +96,11 @@ function Credits({ company }: { company: string }) {
   return (
     <Card className="panel pay-filters">
       <h2>Créditos de retenções · {ano}</h2>
+      <p className="text-muted-foreground text-sm">
+        Informativo: retido pelos clientes nos recebimentos do mês. Não abate a
+        apuração do módulo Fiscal, que já desconta o PIS/COFINS retido nas
+        NFS-e.
+      </p>
       {data.map((row) => (
         <div
           key={row.mes}
@@ -342,7 +347,7 @@ export function Bills(props: Props) {
                           </p>
                         )}
                         {row.retencoes.map(
-                          ({ tributo, valor, dispensada, guia }) => (
+                          ({ tributo, valor, dispensada, acumular, guia }) => (
                             <p key={tributo}>
                               {tributo.toUpperCase()}{" "}
                               {guia && `· ${guiaRetencao[tributo]} · `}
@@ -351,6 +356,8 @@ export function Bills(props: Props) {
                               ) : (
                                 <Money value={guia?.valor ?? valor} />
                               )}
+                              {acumular &&
+                                " · acumular com o próximo DARF do mesmo código"}
                               {guia && (
                                 <>
                                   {" "}
