@@ -12,7 +12,8 @@ import {
 import { retencao, titulo } from "@gestor-financeiro/db/schema/pagar";
 import type { Tx } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
-import { eq, inArray, or, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 export const retencoesInput = z
@@ -87,6 +88,7 @@ async function novaGuia(
       ...daOrigem(origem, tributo),
       organizationId: context.organizationId,
       natureza: "pagar",
+      origemId: origem.id,
       valor,
       documento: guiaRetencao[tributo],
       requerAprovacao: limite !== null && valor >= limite,
@@ -124,13 +126,8 @@ export async function gravarRetencoes(
 }
 
 /** Guides are changed through their origin, never on their own. */
-export async function exigirNaoGuia(tx: Tx, t: Titulo) {
-  const [g] = await tx
-    .select({ id: retencao.id })
-    .from(retencao)
-    .where(eq(retencao.guiaId, t.id))
-    .limit(1);
-  if (g)
+export function exigirNaoGuia(t: Titulo) {
+  if (t.origemId)
     throw new ORPCError("BAD_REQUEST", {
       message: `"${t.descricao}" é guia de retenção: edite pela conta de origem`,
     });
@@ -252,7 +249,7 @@ export const brutoSql = sql`(${titulo.valor} + coalesce((select sum(r.valor) fro
  * Guides of withholdings are part of their origin's gross amount: reports
  * that use brutoSql leave them out so the tax is not counted twice.
  */
-export const naoEGuia = sql`not exists (select 1 from retencao g where g.guia_id = ${titulo.id})`;
+export const naoEGuia = sql`${titulo.origemId} is null`;
 
 /**
  * For a page of títulos: the withholdings of each one (with its guide) and,
@@ -265,7 +262,6 @@ export async function retencoesDos(tx: Tx, ids: string[]) {
     { id: string; descricao: string; tributo: string }
   >();
   if (!ids.length) return { porTitulo, origens };
-  const origem = titulo;
   const rows = await tx
     .select({
       tituloId: retencao.tituloId,
@@ -274,11 +270,28 @@ export async function retencoesDos(tx: Tx, ids: string[]) {
       base: retencao.base,
       valor: retencao.valor,
       guiaId: retencao.guiaId,
-      origemDescricao: origem.descricao,
     })
     .from(retencao)
-    .innerJoin(origem, eq(origem.id, retencao.tituloId))
-    .where(or(inArray(retencao.tituloId, ids), inArray(retencao.guiaId, ids)));
+    .where(inArray(retencao.tituloId, ids));
+  // Guides in the page, cancelled ones included, and where they came from.
+  const origem = alias(titulo, "origem");
+  const filhas = await tx
+    .select({
+      id: titulo.id,
+      documento: titulo.documento,
+      origemId: origem.id,
+      descricao: origem.descricao,
+    })
+    .from(titulo)
+    .innerJoin(origem, eq(origem.id, titulo.origemId))
+    .where(inArray(titulo.id, ids));
+  for (const f of filhas)
+    origens.set(f.id, {
+      id: f.origemId,
+      descricao: f.descricao,
+      tributo:
+        tributosRetencao.find((t) => guiaRetencao[t] === f.documento) ?? "",
+    });
   const guiaIds = rows.flatMap((r) => (r.guiaId ? [r.guiaId] : []));
   const guias = guiaIds.length
     ? await tx
@@ -293,7 +306,7 @@ export async function retencoesDos(tx: Tx, ids: string[]) {
         .where(inArray(titulo.id, guiaIds))
     : [];
   for (const r of rows) {
-    const { origemDescricao, guiaId, tituloId, ...resto } = r;
+    const { guiaId, tituloId, ...resto } = r;
     const lista = porTitulo.get(tituloId) ?? [];
     lista.push({
       ...resto,
@@ -303,12 +316,6 @@ export async function retencoesDos(tx: Tx, ids: string[]) {
       guia: guias.find((g) => g.id === guiaId) ?? null,
     });
     porTitulo.set(tituloId, lista);
-    if (guiaId)
-      origens.set(guiaId, {
-        id: tituloId,
-        descricao: origemDescricao,
-        tributo: r.tributo,
-      });
   }
   return { porTitulo, origens };
 }

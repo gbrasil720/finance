@@ -275,7 +275,7 @@ function titulos(natureza: Natureza) {
       const [atual] = await travar(context.tx, natureza, [input.id]);
       const t = achou(atual);
       exigirAberta(t);
-      await exigirNaoGuia(context.tx, t);
+      exigirNaoGuia(t);
       const limite = await (natureza === "pagar"
         ? limiteAprovacao(context)
         : null);
@@ -413,7 +413,7 @@ function titulos(natureza: Natureza) {
       const [atual] = await travar(context.tx, natureza, [input.id]);
       const t = achou(atual);
       exigirAberta(t);
-      await exigirNaoGuia(context.tx, t);
+      exigirNaoGuia(t);
       await limparRetencoes(context.tx, t, true);
       await context.tx
         .update(titulo)
