@@ -336,8 +336,14 @@ export async function gravarTitulo(
   {
     parcial = false,
     importado,
+    descricaoProvisoria = false,
   }: {
     parcial?: boolean;
+    /**
+     * The ERP sent a placeholder (Bling's list has no history): it names a
+     * new título, and leaves an existing one's description as it is now.
+     */
+    descricaoProvisoria?: boolean;
     /** The connector writing it and its ERP account: kept on the título. */
     importado?: { erp: string; conta: string };
   } = {},
@@ -368,7 +374,7 @@ export async function gravarTitulo(
   };
   if (atual) {
     const enviados = {
-      descricao: true,
+      descricao: !descricaoProvisoria,
       valor: true,
       vencimento: true,
       competencia: input.competencia !== undefined,

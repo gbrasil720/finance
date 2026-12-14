@@ -935,6 +935,48 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect((await omieRow()).emExecucao).toBeNull();
   });
 
+  test("a Bling placeholder never replaces the description read under the lock", async () => {
+    const { planoDaEmpresa } = await import(
+      "@gestor-financeiro/auth/plano-empresa"
+    );
+    const { gravarTitulo } = await import("./modules/integracao/api");
+    const plano = await planoDaEmpresa(orgA);
+    const placeholder = {
+      natureza: "pagar" as const,
+      descricao: "Conta a pagar Bling 990",
+      valor: 1_000,
+      vencimento: "2026-12-30",
+      externoId: "bling:cp:990",
+    };
+    const escrever = () =>
+      mod.withTenant(orgA, (tx) =>
+        gravarTitulo(
+          { tx, organizationId: orgA, plano },
+          placeholder,
+          { erp: "bling" },
+          {
+            parcial: true,
+            importado: { erp: "bling", conta: "B" },
+            descricaoProvisoria: true,
+          },
+        ),
+      );
+    // New: named by the placeholder.
+    const { id } = (await escrever()) as { id: string };
+    // Edited and approved in Konto after the sync read it, before it wrote.
+    const aprovadoEm = new Date();
+    await mod.db
+      .update(pagar.titulo)
+      .set({ descricao: "Farinha de trigo", aprovadoEm })
+      .where(mod.eq(pagar.titulo.id, id));
+    await escrever();
+    const [t] = await mod.db
+      .select()
+      .from(pagar.titulo)
+      .where(mod.eq(pagar.titulo.id, id));
+    expect(t).toMatchObject({ descricao: "Farinha de trigo", aprovadoEm });
+  });
+
   test("Protheus: a client listed after its supplier keeps the saved cadastro", async () => {
     const { planoDaEmpresa } = await import(
       "@gestor-financeiro/auth/plano-empresa"

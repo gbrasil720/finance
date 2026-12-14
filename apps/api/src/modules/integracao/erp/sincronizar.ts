@@ -607,7 +607,7 @@ export async function gravar(
     const pessoa = apelido.get(t.pessoa ?? "") ?? t.pessoa;
     const input = tituloInput.safeParse({
       natureza: t.natureza,
-      descricao: t.descricaoProvisoria && local ? local.descricao : t.descricao,
+      descricao: t.descricao,
       valor: t.valor,
       vencimento: t.vencimento,
       competencia: t.competencia,
@@ -625,7 +625,13 @@ export async function gravar(
         { ...c, tx },
         { ...input.data, externoId: t.externoId },
         { erp },
-        { parcial: true, importado: { erp, conta } },
+        {
+          parcial: true,
+          importado: { erp, conta },
+          // Read under the título's lock, not from the earlier read: an
+          // edit made meanwhile is neither reverted nor taken as a change.
+          descricaoProvisoria: t.descricaoProvisoria,
+        },
       ),
     );
     if (r) gravados++;
