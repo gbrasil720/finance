@@ -369,11 +369,13 @@ export function apurarSimples(
     parcelas,
     valor: parcelas.reduce((s, p) => s + p.valor, 0),
     avisos,
+    bloqueio: null as string | null,
   };
 }
 
 // art. 18-A §3º V: INSS (5% do salário mínimo) + R$ 1 de ICMS e/ou R$ 5 de ISS.
-// ponytail: minimum wage by year in code; add the new year each January.
+// ponytail: minimum wage by year in code; add the new year each January
+// (without it the DAS-MEI is not launched).
 const SALARIO_MINIMO: Record<number, number> = { 2025: 151_800, 2026: 162_100 };
 const LIMITE_MEI = 8_100_000; // art. 18-A §1º
 
@@ -384,16 +386,18 @@ export function apurarMei(
   mes: string,
 ) {
   const ano = Number(mes.slice(0, 4));
-  const anos = Object.keys(SALARIO_MINIMO).map(Number);
-  const vigente = Math.min(Math.max(ano, Math.min(...anos)), Math.max(...anos));
-  const salario = SALARIO_MINIMO[vigente] ?? 0;
-  const inss = Math.round(salario * 0.05);
+  const salario = SALARIO_MINIMO[ano];
+  const inss = salario ? Math.round(salario * 0.05) : 0;
   const icms = atividade === "servico" ? 0 : 100;
   const iss = atividade === "comercio" ? 0 : 500;
   const receitaAno = receitas
     .filter((r) => r.mes.startsWith(`${ano}-`) && r.mes <= mes)
     .reduce((s, r) => s + total(r), 0);
   const avisos: string[] = [];
+  const bloqueio = salario
+    ? null
+    : `Salário mínimo de ${ano} não cadastrado: o valor do DAS-MEI não pode ser calculado.`;
+  if (bloqueio) avisos.push(bloqueio);
   // art. 18-A §7º III: up to 20% over the limit, the excess pays in the DAS.
   if (receitaAno > LIMITE_MEI * 1.2) {
     avisos.push(
@@ -414,6 +418,7 @@ export function apurarMei(
     receitaAno,
     limite: LIMITE_MEI,
     avisos,
+    bloqueio,
   };
 }
 
