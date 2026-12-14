@@ -1,4 +1,8 @@
-import { codigosNatureza } from "@gestor-financeiro/auth/natureza-rendimento";
+import {
+  codigosNatureza,
+  levaNatureza,
+  naturezasRendimento,
+} from "@gestor-financeiro/auth/natureza-rendimento";
 import type { Situacao } from "@gestor-financeiro/auth/planos";
 import type { TributoRetencao } from "@gestor-financeiro/auth/retencoes";
 import {
@@ -105,13 +109,23 @@ export async function limiteAprovacao({
 
 type Natureza = "pagar" | "receber";
 
-/** The natureza do rendimento only means something where IRRF is withheld. */
+/**
+ * The natureza do rendimento only means something where the Reinf sends the
+ * payment: IRRF withheld, or CSRF from a PJ (R-4020 sends CSRF alone too).
+ */
 const naturezaSe = (
   natureza: Natureza,
   calc: { retencoes: { tributo: string }[] } | null,
+  pf: boolean,
   codigo: string | undefined,
 ) =>
-  natureza === "pagar" && calc?.retencoes.some((r) => r.tributo === "irrf")
+  natureza === "pagar" &&
+  calc &&
+  levaNatureza({
+    pf,
+    irrf: calc.retencoes.some((r) => r.tributo === "irrf"),
+    csrf: calc.retencoes.some((r) => r.tributo === "csrf"),
+  })
     ? (codigo ?? null)
     : null;
 
@@ -227,10 +241,9 @@ function titulos(natureza: Natureza) {
       }),
     )
     .handler(async ({ context, input: { repetir, retencoes, ...base } }) => {
+      const pf = await pagaPf(context.tx, natureza, base.pessoaId);
       const calc = retencoes?.length
-        ? calcular(base.valor, retencoes, {
-            pf: await pagaPf(context.tx, natureza, base.pessoaId),
-          })
+        ? calcular(base.valor, retencoes, { pf })
         : null;
       if (calc && repetir) {
         throw new ORPCError("BAD_REQUEST", {
@@ -251,7 +264,12 @@ function titulos(natureza: Natureza) {
         ...base,
         organizationId: context.organizationId,
         natureza,
-        naturezaRendimento: naturezaSe(natureza, calc, base.naturezaRendimento),
+        naturezaRendimento: naturezaSe(
+          natureza,
+          calc,
+          pf,
+          base.naturezaRendimento,
+        ),
         valor: calc
           ? calc.liquido
           : parcelado && i === 0
@@ -300,10 +318,9 @@ function titulos(natureza: Natureza) {
         ? limiteAprovacao(context)
         : null);
       const { retencoes, ...d } = input.dados;
+      const pf = await pagaPf(context.tx, natureza, d.pessoaId);
       const calc = retencoes?.length
-        ? calcular(d.valor, retencoes, {
-            pf: await pagaPf(context.tx, natureza, d.pessoaId),
-          })
+        ? calcular(d.valor, retencoes, { pf })
         : null;
       const [row] = await referencia(
         context.tx
@@ -322,6 +339,7 @@ function titulos(natureza: Natureza) {
             naturezaRendimento: naturezaSe(
               natureza,
               calc,
+              pf,
               d.naturezaRendimento,
             ),
             // Any edit voids the approval: supplier or boleto could be swapped.
@@ -516,6 +534,19 @@ const sugerirNatureza = orgProcedure
     z.object({ pessoaId: opcional(z.uuid()), contaId: opcional(z.uuid()) }),
   )
   .handler(async ({ context, input }) => {
+    // Only codes for the supplier's kind: a PF never gets a 15xxx.
+    const pf = input.pessoaId
+      ? await pagaPf(context.tx, "pagar", input.pessoaId)
+      : null;
+    const doTipo =
+      pf === null
+        ? undefined
+        : inArray(
+            titulo.naturezaRendimento,
+            naturezasRendimento
+              .filter((n) => n.beneficiario === (pf ? "pf" : "pj"))
+              .map((n) => n.codigo),
+          );
     for (const [origem, filtro] of [
       ["fornecedor", input.pessoaId && eq(titulo.pessoaId, input.pessoaId)],
       ["categoria", input.contaId && eq(titulo.contaId, input.contaId)],
@@ -529,6 +560,7 @@ const sugerirNatureza = orgProcedure
             eq(titulo.natureza, "pagar"),
             isNotNull(titulo.naturezaRendimento),
             filtro,
+            doTipo,
           ),
         )
         .orderBy(desc(titulo.createdAt))
