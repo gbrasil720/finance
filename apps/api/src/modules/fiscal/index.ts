@@ -167,13 +167,23 @@ async function totaisEApuracao(
 async function dasDe(
   tx: Tx,
   regime: Parameters<typeof apurar>[0],
-  rows: { mes: string; lado: string; cfop: string; valor: number }[],
+  rows: {
+    mes: string;
+    lado: string;
+    cfop: string;
+    classe: string | null; // the accountant's override wins over the CFOP
+    valor: number;
+  }[],
   mes: string,
 ) {
   if (regime !== "simples" && regime !== "mei") return null;
   const config = await configDe(tx);
   const receitas = receitasPorMes(
-    rows.map((r) => ({ ...r, lado: r.lado as "entrada" | "saida" })),
+    rows.map((r) => ({
+      ...r,
+      lado: r.lado as "entrada" | "saida",
+      classe: r.classe as ClasseItem | null,
+    })),
   );
   const das =
     regime === "mei"
