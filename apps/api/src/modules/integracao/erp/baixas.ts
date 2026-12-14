@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { erpBaixa } from "@gestor-financeiro/db/schema/integracao";
 import { titulo } from "@gestor-financeiro/db/schema/pagar";
-import { withTenant } from "@gestor-financeiro/db/tenant";
+import { type Tx, withTenant } from "@gestor-financeiro/db/tenant";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { brutoSql } from "../../pagar/retencoes";
 import { titulosDesde } from "../api";
@@ -305,16 +305,61 @@ async function conciliar(
     await c.log(`erp:${c.erp}:baixa`, false, ext, erro);
     return 0;
   }
+  // Accepted without its id (Bling may answer so): looked up by our code
+  // now, so a later reversal targets it. Best effort: the payment is in.
+  let baixaId = r?.baixaId ?? null;
+  if (!baixaId && c.a.procurar)
+    baixaId = await c.a.procurar(b).catch(() => null);
   // Only the ERP call decides the outcome: what follows cannot turn a
   // payment the ERP accepted into an uncertain one.
   await atualizar(c.org, m.id, {
     status: "enviada",
-    externoId: r?.baixaId ?? null,
+    externoId: baixaId,
     erro: null,
     tentativas: m.tentativas + 1,
   });
   await c.log(`erp:${c.erp}:baixa`, true, ext);
   return 1;
+}
+
+/**
+ * Old payments the ERP still has and Konto no longer wants (reversed, or
+ * paid on another day or amount), that no sync can undo on its own: the
+ * reversal was refused (not found under our code, no permission, an ERP
+ * that has none) or its outcome is unknown. Each blocks the título's new
+ * payment until someone undoes it in the ERP and says so here.
+ */
+export async function aConferir(tx: Tx, erp: string, id?: string) {
+  const q = tx
+    .select({
+      id: erpBaixa.id,
+      tituloId: erpBaixa.tituloId,
+      descricao: titulo.descricao,
+      pagoEm: erpBaixa.pagoEm,
+      valor: erpBaixa.valor,
+      erro: erpBaixa.erro,
+      pagoAgora: titulo.pagoEm,
+      bruto: sql<string>`${brutoSql}`,
+    })
+    .from(erpBaixa)
+    .innerJoin(titulo, eq(titulo.id, erpBaixa.tituloId))
+    .where(
+      and(
+        eq(erpBaixa.erp, erp),
+        id ? eq(erpBaixa.id, id) : undefined,
+        or(
+          eq(erpBaixa.status, "incerta"),
+          and(eq(erpBaixa.status, "enviada"), isNotNull(erpBaixa.erro)),
+        ),
+      ),
+    )
+    .orderBy(erpBaixa.createdAt);
+  // One marker to settle: locked against a sync deciding it meanwhile.
+  const rows = await (id ? q.for("update", { of: erpBaixa }) : q);
+  // The one Konto still wants is not to be undone: never offered.
+  return rows
+    .filter((r) => r.pagoAgora !== r.pagoEm || Number(r.bruto) !== r.valor)
+    .map(({ pagoAgora: _, bruto: __, ...r }) => r);
 }
 
 /**
@@ -416,7 +461,7 @@ export async function devolverBaixas(
   // Each ERP account keeps its own place: another account's scan skips
   // this one's títulos, and must not move this one past them.
   const todos = cursores(conexao.cursorBaixas);
-  let cursor = todos[conexao.conta] ?? todos["*"] ?? null;
+  let cursor: string | null = todos[conexao.conta] ?? todos["*"] ?? null;
   for (let p = 0; p < 10; p++) {
     const pagina = await withTenant(org, (tx) => titulosDesde(tx, cursor, 100));
     const ids = pagina.itens

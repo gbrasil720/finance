@@ -188,7 +188,8 @@ export const erpConexao = pgTable(
  *
  * status: enviando (sent, no answer yet), enviada, falhou (the ERP refused;
  * retried), incerta (no answer and the ERP cannot dedupe: check by hand),
- * estornada, estorno_manual (the ERP has no reversal API: undo it there).
+ * estornada, estorno_manual (undone in the ERP by hand, as an admin
+ * confirmed in Konto).
  */
 export const erpBaixa = pgTable(
   "erp_baixa",

@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { client } from "@/utils/orpc";
 import { Retry } from "../company/common";
 import { Integration } from "../company/icons";
+import { currency } from "../tesouraria/shared";
 import {
   type ErpId,
   type GuiaErp,
@@ -210,6 +211,9 @@ function ErpCard({
   const [ligar, setLigar] = useState<{ id: string; versao: number } | null>(
     null,
   );
+  const [estornada, setEstornada] = useState<
+    Connection["aConferir"][number] | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [authorization, setAuthorization] = useState<string | null>(null);
   // Pending after it once synced: Bling revoked the authorization.
@@ -346,6 +350,80 @@ function ErpCard({
           {c.ultimoErro && (
             <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
               {c.ultimoErro}
+            </div>
+          )}
+          {c.aConferir.length > 0 && (
+            <div className="mt-2 grid gap-2 rounded-lg border bg-stone-50 p-3 text-sm">
+              <strong>Baixas para estornar no {g.nome}</strong>
+              <p>
+                O Konto não conseguiu desfazer estas baixas, e o pagamento novo
+                de cada título espera por isso. Estorne no {g.nome} e confirme
+                aqui.
+              </p>
+              <ul className="grid gap-2">
+                {c.aConferir.map((m) => (
+                  <li key={m.id} className="line">
+                    <span className="min-w-0">
+                      {m.descricao}: baixa de{" "}
+                      {m.pagoEm.split("-").reverse().join("/")},{" "}
+                      {currency.format(m.valor / 100)}
+                      {m.erro && (
+                        <span className="block text-stone-600">{m.erro}</span>
+                      )}
+                    </span>
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => setEstornada(m)}
+                    >
+                      Já estornei
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              <AlertDialog
+                open={!!estornada}
+                onOpenChange={(v) => {
+                  if (!busy && !v) setEstornada(null);
+                }}
+              >
+                <AlertDialogContent className="workspace modal [overflow-wrap:anywhere]">
+                  <AlertDialogTitle>
+                    Confirma que estornou esta baixa no {g.nome}?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {estornada?.descricao}. Se ela ainda estiver no {g.nome}, o
+                    título fica com duas baixas lá: a próxima sincronização
+                    envia o pagamento atual. A ação fica registrada na
+                    auditoria.
+                  </AlertDialogDescription>
+                  <div className="line">
+                    <AlertDialogClose
+                      disabled={busy}
+                      render={<Button variant="outline" />}
+                    >
+                      Cancelar
+                    </AlertDialogClose>
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          await api.confirmarEstorno({
+                            erp,
+                            id: estornada?.id ?? "",
+                          });
+                          setEstornada(null);
+                          toast.success(
+                            "Estorno confirmado. A próxima sincronização envia o pagamento atual.",
+                          );
+                        })
+                      }
+                    >
+                      Confirmar estorno
+                    </Button>
+                  </div>
+                </AlertDialogContent>
+              </AlertDialog>
             </div>
           )}
         </div>

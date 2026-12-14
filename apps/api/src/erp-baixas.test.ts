@@ -549,6 +549,72 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     expect((await marcas(id))[0]).toMatchObject({ status: "enviada" });
   });
 
+  test("an old payment no sync can undo waits for the admin, then the new one goes", async () => {
+    // Accepted without its id: looked up by our code right away.
+    const achado = await titulo("bling", "2026-12-10", 70);
+    let achavel = true;
+    const enviados: Baixa[] = [];
+    const a = falso({
+      async baixar(b) {
+        enviados.push(b);
+        return { baixaId: null };
+      },
+      async procurar(b) {
+        return achavel && enviados.some((e) => e.codigo === b.codigo)
+          ? "P1"
+          : null;
+      },
+      async estornar(b) {
+        // As Bling: no id and not found under our code (undone by hand).
+        if (!b.baixaId)
+          throw new tipos.ErroErp(
+            "Não achei esta baixa no Bling para estornar",
+          );
+      },
+    }).a;
+    await rodar("bling", a);
+    expect((await marcas(achado))[0]).toMatchObject({
+      status: "enviada",
+      externoId: "P1",
+    });
+
+    // Never found: the reversal cannot happen and the new payment waits.
+    achavel = false;
+    const id = await titulo("bling", "2026-12-10", 71);
+    await rodar("bling", a);
+    expect((await marcas(id))[0]).toMatchObject({ externoId: null });
+    await pagarEm(id, null);
+    await pagarEm(id, "2026-12-12");
+    const r = await rodar("bling", a);
+    expect(r.avisos.join()).toMatch(/Não achei esta baixa/);
+    expect(enviados).toHaveLength(2);
+    const lista = await mod.withTenant(org, (tx) =>
+      baixas.aConferir(tx, "bling"),
+    );
+    expect(lista).toEqual([
+      expect.objectContaining({ tituloId: id, pagoEm: "2026-12-10" }),
+    ]);
+    // Undone by hand in Bling, confirmed here: the new payment goes.
+    const confirmar = (marca: string) =>
+      call(mod.appRouter.integracao.erp.confirmarEstorno, {
+        erp: "bling",
+        id: marca,
+      });
+    await confirmar(lista[0]?.id as string);
+    await expect(confirmar(lista[0]?.id as string)).rejects.toThrow(
+      /não está pendente/,
+    );
+    await rodar("bling", a);
+    expect(enviados).toHaveLength(3);
+    const [velha, nova] = await marcas(id);
+    expect(velha).toMatchObject({ status: "estorno_manual", erro: null });
+    expect(nova).toMatchObject({ status: "enviada", pagoEm: "2026-12-12" });
+    // The payment Konto still wants is never offered.
+    await expect(confirmar(nova?.id as string)).rejects.toThrow(
+      /não está pendente/,
+    );
+  });
+
   test("no payment starts once the connection changed", async () => {
     await titulo("s1");
     const erp = falso();

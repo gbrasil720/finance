@@ -1,5 +1,5 @@
 import { db } from "@gestor-financeiro/db";
-import { erpConexao } from "@gestor-financeiro/db/schema/integracao";
+import { erpBaixa, erpConexao } from "@gestor-financeiro/db/schema/integracao";
 import { withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { ORPCError } from "@orpc/server";
@@ -17,6 +17,7 @@ import {
   nomesErp,
   recebeBaixas,
 } from "./adaptadores";
+import { aConferir } from "./baixas";
 import { blingAutorizacao } from "./bling";
 import {
   adaptadorDe,
@@ -52,6 +53,13 @@ const semChave = () => {
 /** One row per ERP the company has connected; credentials never leave. */
 const listar = adminLeitura.handler(async ({ context }) => {
   const rows = await context.tx.select().from(erpConexao);
+  const conferir = new Map(
+    await Promise.all(
+      rows.map(
+        async (r) => [r.erp, await aConferir(context.tx, r.erp)] as const,
+      ),
+    ),
+  );
   return {
     callbackBling: callbackBling(),
     conexoes: rows.map((r) => {
@@ -77,6 +85,8 @@ const listar = adminLeitura.handler(async ({ context }) => {
         ultimaSincronizacao: r.ultimaSincronizacao,
         ultimoResumo: r.ultimoResumo,
         ultimoErro: r.ultimoErro,
+        // Old payments to undo in the ERP by hand, then confirm here.
+        aConferir: conferir.get(r.erp) ?? [],
         createdAt: r.createdAt,
       };
     }),
@@ -349,6 +359,39 @@ const ligarBaixas = admin
     return { ok: true };
   });
 
+/**
+ * The admin undid, in the ERP, an old payment no sync could reverse (not
+ * found under Konto's code, or refused): the título's current payment goes
+ * on the next sync. Only payments Konto no longer wants are accepted.
+ */
+const confirmarEstorno = admin
+  .input(z.object({ erp: z.enum(erps), id: z.string() }))
+  .handler(async ({ context, input }) => {
+    const [m] = await aConferir(context.tx, input.erp, input.id);
+    if (!m) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Esta baixa já não está pendente de conferência. Atualize a página.",
+      });
+    }
+    await context.tx
+      .update(erpBaixa)
+      .set({ status: "estorno_manual", erro: null, atualizadoEm: new Date() })
+      .where(eq(erpBaixa.id, m.id));
+    const [row] = await context.tx
+      .update(erpConexao)
+      .set({ proximaEm: new Date() })
+      .where(eq(erpConexao.erp, input.erp))
+      .returning({ id: erpConexao.id });
+    await log(context, "confirmar_estorno", "erp", row?.id ?? m.id, {
+      erp: input.erp,
+      titulo: m.tituloId,
+      pagoEm: m.pagoEm,
+      valor: m.valor,
+    });
+    return { ok: true };
+  });
+
 /** Deletes the connection and its credentials. Imported data stays. */
 const desconectar = adminLeitura
   .input(erpInput)
@@ -370,5 +413,6 @@ export const erpModule = {
   testar,
   sincronizar,
   ligarBaixas,
+  confirmarEstorno,
   desconectar,
 };
