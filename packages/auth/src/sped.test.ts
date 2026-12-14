@@ -446,6 +446,7 @@ describe("NF-e + CT-e + NFS-e", () => {
         iss: 4500,
         pisRetido: 650,
         cofinsRetido: 3000,
+        emitida: "2026-11-12",
       },
       ...o,
     });
@@ -790,5 +791,12 @@ describe("NF-e + CT-e + NFS-e", () => {
         cte(46, { cancelada: true, transporte: null }),
       ]),
     ).toEqual([antigo]);
+  });
+
+  test("A100 DT_DOC is the issue date, DT_EXE_SERV the competência", () => {
+    const a100 = contrib(todos).filter(([x]) => x === "A100");
+    expect(a100[0]?.slice(9, 11)).toEqual(["12112026", "10112026"]);
+    // Imported before the issue date was read: the competência.
+    expect(a100[1]?.slice(9, 11)).toEqual(["10112026", "10112026"]);
   });
 });

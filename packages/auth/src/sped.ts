@@ -97,6 +97,7 @@ export type DocSped = {
     iss: number;
     pisRetido: number;
     cofinsRetido: number;
+    emitida?: string | null; // issue date; emissao holds the competência
   } | null;
 };
 
@@ -860,8 +861,10 @@ export function efdContribuicoes(
       "",
       d.numero,
       d.chave,
-      data(d.emissao),
-      data(d.emissao), // competência: the month the service was rendered
+      // DT_DOC: the issue date; NFS-e imported before it was read (0037)
+      // fall back to the competência.
+      data(s.emitida ?? d.emissao),
+      data(d.emissao), // DT_EXE_SERV: the competência
       vl(s.valor),
       "1", // IND_PGTO: a prazo (payment terms are not read)
       vl(s.desconto),
