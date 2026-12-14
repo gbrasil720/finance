@@ -148,6 +148,83 @@ describe.skipIf(!url)("fiscal", () => {
     });
   });
 
+  test("CT-e: tomador takes cost and ICMS credit, transportadora revenue and debit; CBS/IBS informative", async () => {
+    const f = mod.appRouter.fiscal;
+    const cte = (n: number, emit: string, dest: string, icms: string) => {
+      const chave = `352612${emit}57001${String(n).padStart(9, "0")}1${String(n).padStart(9, "0")}`;
+      return {
+        chave,
+        xml: `<cteProc><CTe><infCte Id="CTe${chave}"><ide><CFOP>5353</CFOP><natOp>Frete</natOp><mod>57</mod><serie>1</serie><nCT>${n}</nCT><dhEmi>2026-12-05T10:00:00-03:00</dhEmi><tpCTe>0</tpCTe><toma3><toma>3</toma></toma3></ide>
+<emit><CNPJ>${emit}</CNPJ><xNome>Transportadora</xNome></emit><rem><CNPJ>00000000000191</CNPJ><xNome>Rem</xNome></rem><dest><CNPJ>${dest}</CNPJ><xNome>Tomador</xNome></dest>
+<vPrest><vTPrest>1000.00</vTPrest></vPrest><imp><ICMS><ICMS00><CST>00</CST><vBC>1000.00</vBC><vICMS>${icms}</vICMS></ICMS00></ICMS>
+<IBSCBS><CST>000</CST><gIBSCBS><vBC>1000.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF></gIBSUF><vIBS>1.00</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>9.00</vCBS></gCBS></gIBSCBS></IBSCBS></imp></infCte></CTe>
+<protCTe><infProt><cStat>100</cStat></infProt></protCTe></cteProc>`,
+      };
+    };
+    const tomado = cte(1, "99888777000166", CNPJ, "120.00");
+    const emitido = cte(2, CNPJ, "99888777000166", "70.00");
+    const alheio = cte(3, "99888777000166", "55444333000122", "1.00");
+    const r = await call<{ situacao: string; lado?: string; erro?: string }[]>(
+      f.importar,
+      {
+        arquivos: [
+          { nome: "tomado.xml", xml: tomado.xml },
+          { nome: "emitido.xml", xml: emitido.xml },
+          { nome: "alheio.xml", xml: alheio.xml },
+        ],
+      },
+    );
+    expect(r.map((x) => x.lado ?? x.erro)).toEqual([
+      "entrada",
+      "saida",
+      "CT-e não é desta empresa",
+    ]);
+    const docs = await call<{ modelo: string; cbs: number }[]>(f.listar, {
+      mes: "2026-12",
+    });
+    expect(docs.map((d) => [d.modelo, d.cbs])).toEqual([
+      ["57", 900],
+      ["57", 900],
+    ]);
+
+    type Ap = {
+      linhas: { tributo: string; debito: number; credito: number }[];
+      reforma: {
+        informativo: boolean;
+        linhas: { tributo: string; debito: number; credito: number }[];
+      };
+    };
+    const ap = await call<Ap>(f.apuracao, { mes: "2026-12" });
+    expect(ap.linhas.find((l) => l.tributo === "icms")).toMatchObject({
+      debito: 7000,
+      credito: 12000,
+    });
+    // Presumido: freight issued is revenue for PIS (0.65% of 1000.00).
+    expect(ap.linhas.find((l) => l.tributo === "pis")).toMatchObject({
+      debito: 650,
+    });
+    expect(ap.reforma).toMatchObject({
+      informativo: true,
+      linhas: [
+        { tributo: "cbs", debito: 900, credito: 900 },
+        { tributo: "ibs", debito: 100, credito: 100 },
+      ],
+    });
+
+    // CT-e cancellation: the freight taken leaves the books.
+    const cancel = `<procEventoCTe><eventoCTe><infEvento><tpEvento>110111</tpEvento><chCTe>${tomado.chave}</chCTe></infEvento></eventoCTe><retEventoCTe><infEvento><cStat>135</cStat></infEvento></retEventoCTe></procEventoCTe>`;
+    expect(
+      (
+        await call<{ situacao: string }[]>(f.importar, {
+          arquivos: [{ nome: "c.xml", xml: cancel }],
+        })
+      )[0]?.situacao,
+    ).toBe("cancelada");
+    const depois = await call<Ap>(f.apuracao, { mes: "2026-12" });
+    expect(depois.linhas.find((l) => l.tributo === "icms")?.credito).toBe(0);
+    expect(depois.reforma.linhas[0]?.credito).toBe(0);
+  });
+
   test("add-on only: a paid plan without it cannot use fiscal", async () => {
     const { assinatura } = await import(
       "@gestor-financeiro/db/schema/abacatepay"
