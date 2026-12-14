@@ -1,11 +1,20 @@
-import { avisosReinf } from "@gestor-financeiro/auth/reinf";
+import {
+  ambientesReinf,
+  avisosReinf,
+  RECIBO_REINF,
+  retificaveisReinf,
+} from "@gestor-financeiro/auth/reinf";
 import { Alert } from "@gestor-financeiro/ui/components/alert";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
+import { Input } from "@gestor-financeiro/ui/components/input";
+import { Label } from "@gestor-financeiro/ui/components/label";
+import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
 import { Table } from "@gestor-financeiro/ui/components/table";
 import { ORPCError } from "@orpc/client";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { client } from "@/utils/orpc";
 import { formatDocument } from "../cadastros/shared";
 import { friendlyError, Retry } from "../company/common";
@@ -99,12 +108,27 @@ function download(file: File) {
 }
 
 function Reinf({ company, mes }: Pick<Period, "company" | "mes">) {
-  const { data, isError } = useQuery({
-    queryKey: ["fiscal", company, "reinf", mes],
-    queryFn: () => client.fiscal.reinf({ mes }),
+  const [ambiente, setAmbiente] = useState<1 | 2>(2);
+  const [receipts, setReceipts] = useState<
+    Record<1 | 2, Record<string, string>>
+  >({ 1: {}, 2: {} });
+  const drafts = receipts[ambiente];
+  const recibos: Record<string, string> = {};
+  let invalid = false;
+  for (const [arquivo, value] of Object.entries(drafts)) {
+    const receipt = value.trim();
+    if (!receipt) continue;
+    if (RECIBO_REINF.test(receipt)) recibos[arquivo] = receipt;
+    else invalid = true;
+  }
+  const input = { mes, ambiente, recibos };
+  const { data, isError, isPlaceholderData } = useQuery({
+    queryKey: ["fiscal", company, "reinf", mes, ambiente, recibos],
+    queryFn: () => client.fiscal.reinf(input),
+    placeholderData: keepPreviousData,
   });
-  const { mutate, error, isPending } = useMutation({
-    mutationFn: async () => download(await client.fiscal.reinfArquivo({ mes })),
+  const { mutate, error, isPending, reset } = useMutation({
+    mutationFn: async () => download(await client.fiscal.reinfArquivo(input)),
   });
   if (isError) return <Retry />;
   if (!data) return <p>Carregando EFD-Reinf…</p>;
@@ -116,13 +140,17 @@ function Reinf({ company, mes }: Pick<Period, "company" | "mes">) {
   const empty = !data.eventos.length && !pending.length;
   return (
     <Card className="panel min-w-0">
-      <div className="cash-line justify-between">
+      <div className="cash-line flex-wrap justify-between">
         <h2>EFD-Reinf</h2>
         {!empty && (
           <Button
             variant="outline"
             disabled={
-              isPending || !!data.pendencias.length || !data.eventos.length
+              invalid ||
+              isPlaceholderData ||
+              isPending ||
+              !!data.pendencias.length ||
+              !data.eventos.length
             }
             aria-busy={isPending}
             onClick={() => mutate()}
@@ -132,6 +160,33 @@ function Reinf({ company, mes }: Pick<Period, "company" | "mes">) {
           </Button>
         )}
       </div>
+      <Label className="grid min-w-0 gap-1 [&_button]:max-w-full [&_button]:min-w-0">
+        Ambiente
+        <Select
+          aria-label="Ambiente da EFD-Reinf"
+          disabled={isPending}
+          value={String(ambiente)}
+          onValueChange={(value) => {
+            reset();
+            setAmbiente(value === "1" ? 1 : 2);
+          }}
+        >
+          {Object.entries(ambientesReinf).map(([value, label]) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
+        </Select>
+      </Label>
+      <Alert
+        className="min-w-0 wrap-anywhere"
+        variant={ambiente === 1 ? "destructive" : "default"}
+        role={ambiente === 1 ? "alert" : "note"}
+      >
+        {ambiente === 1 && <strong>Produção selecionada</strong>}O arquivo
+        assinado fixa o ambiente. Gere para produção só depois de um envio de
+        teste bem-sucedido, porque produção cria um registro fiscal real.
+      </Alert>
       {empty && <p>Nenhuma retenção nesta competência</p>}
       {!!pending.length && (
         <Alert variant="destructive" className="wrap-anywhere">
@@ -173,37 +228,76 @@ function Reinf({ company, mes }: Pick<Period, "company" | "mes">) {
               </tr>
             </thead>
             <tbody>
-              {data.eventos.map((e) => (
-                <tr key={e.arquivo}>
-                  <th scope="row" colSpan={e.contraparte ? 1 : 7}>
-                    <strong>{e.evento}</strong> · {e.nome}
-                  </th>
-                  {e.contraparte && (
-                    <>
-                      <td>{formatDocument(e.contraparte)}</td>
-                      <td>{e.documentos}</td>
-                      <td>
-                        <Money value={e.bruto} />
-                      </td>
-                      <td>
-                        <Money value={e.irrf} />
-                      </td>
-                      <td>
-                        <Money value={e.csrf} />
-                      </td>
-                      <td>
-                        <Money value={e.inss} />
-                      </td>
-                    </>
-                  )}
-                </tr>
-              ))}
+              {data.eventos.map((e) => {
+                const value = drafts[e.arquivo] ?? "";
+                const rectifying = !!recibos[e.arquivo];
+                const hasError = !!value.trim() && !rectifying;
+                return (
+                  <tr key={e.arquivo}>
+                    <th scope="row" colSpan={e.contraparte ? 1 : 7}>
+                      <strong>{e.evento}</strong> · {e.nome}
+                      {retificaveisReinf.includes(e.evento) && (
+                        <Label className="mt-2 grid gap-1">
+                          Nº do recibo (retificação)
+                          <Input
+                            disabled={isPending}
+                            placeholder="Opcional"
+                            value={value}
+                            aria-invalid={hasError}
+                            aria-describedby={hasError ? e.arquivo : undefined}
+                            onChange={(event) => {
+                              reset();
+                              setReceipts({
+                                ...receipts,
+                                [ambiente]: {
+                                  ...drafts,
+                                  [e.arquivo]: event.target.value,
+                                },
+                              });
+                            }}
+                          />
+                          {hasError && (
+                            <span
+                              id={e.arquivo}
+                              className="text-destructive"
+                              role="alert"
+                            >
+                              Recibo inválido. Use o formato 1-23-4567-8901-2.
+                            </span>
+                          )}
+                          {rectifying && (
+                            <strong>Será enviado como retificação</strong>
+                          )}
+                        </Label>
+                      )}
+                    </th>
+                    {e.contraparte && (
+                      <>
+                        <td>{formatDocument(e.contraparte)}</td>
+                        <td>{e.documentos}</td>
+                        <td>
+                          <Money value={e.bruto} />
+                        </td>
+                        <td>
+                          <Money value={e.irrf} />
+                        </td>
+                        <td>
+                          <Money value={e.csrf} />
+                        </td>
+                        <td>
+                          <Money value={e.inss} />
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </Table>
         </div>
       )}
       {!empty && (
-        <Alert className="gap-2" role="note">
+        <Alert className="min-w-0 gap-2 wrap-anywhere" role="note">
           <div>
             <strong>
               Os XMLs não são assinados nem transmitidos pelo Konto.
@@ -227,7 +321,7 @@ export function Obligations(props: Pick<Period, "company" | "mes">) {
   return (
     <>
       <Sped {...props} />
-      <Reinf key={props.company} {...props} />
+      <Reinf key={`${props.company}-${props.mes}`} {...props} />
     </>
   );
 }
