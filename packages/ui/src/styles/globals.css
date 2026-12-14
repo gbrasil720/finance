@@ -39,6 +39,19 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  /* Motion: strong curves; entrances start from these, never scale(0). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --enter-scale: 0.95;
+  --enter-shift: -100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Keep the fades, drop the movement. */
+  :root {
+    --enter-scale: 1;
+    --enter-shift: 0%;
+  }
 }
 
 .dark {
@@ -126,5 +139,60 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+/*
+ * Overlay motion. Base UI sets data-starting-style / data-ending-style, so
+ * these are transitions: closing mid-open turns around from where it is.
+ */
+@layer components {
+  [data-slot$="-backdrop"] {
+    transition: opacity 200ms var(--ease-out);
+  }
+  :is(
+    [data-slot$="-backdrop"],
+    [data-slot="select-popup"],
+    [data-slot^="dropdown-menu"][data-slot$="content"],
+    [data-slot="tooltip-content"]
+  ):is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+  }
+  [data-slot$="-backdrop"][data-ending-style] {
+    pointer-events: none;
+  }
+  @starting-style {
+    [data-slot$="-backdrop"] {
+      opacity: 0;
+    }
+  }
+  /* Menus grow out of their trigger. */
+  :is(
+    [data-slot="select-popup"],
+    [data-slot^="dropdown-menu"][data-slot$="content"]
+  ) {
+    transform-origin: var(--transform-origin);
+    transition:
+      opacity 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  :is(
+    [data-slot="select-popup"],
+    [data-slot^="dropdown-menu"][data-slot$="content"]
+  ):is([data-starting-style], [data-ending-style]) {
+    transform: scale(var(--enter-scale));
+  }
+  [data-slot="tooltip-content"] {
+    transform-origin: var(--transform-origin);
+    transition:
+      opacity 125ms var(--ease-out),
+      transform 125ms var(--ease-out);
+  }
+  [data-slot="tooltip-content"]:is([data-starting-style], [data-ending-style]) {
+    transform: scale(max(var(--enter-scale), 0.97));
+  }
+  /* Once one tooltip is open, its neighbours swap in instantly. */
+  [data-slot="tooltip-content"][data-instant] {
+    transition-duration: 0ms;
   }
 }

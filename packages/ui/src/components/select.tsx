@@ -52,7 +52,10 @@ export function Select({
           alignItemWithTrigger={false}
           className="z-50"
         >
-          <Primitive.Popup className="bg-popover text-popover-foreground max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded-lg border p-1 shadow-md">
+          <Primitive.Popup
+            data-slot="select-popup"
+            className="bg-popover text-popover-foreground max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded-lg border p-1 shadow-md"
+          >
             {children}
           </Primitive.Popup>
         </Primitive.Positioner>

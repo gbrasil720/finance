@@ -9,6 +9,7 @@ export function DialogContent(props: Primitive.Popup.Props) {
     <Primitive.Portal>
       <Primitive.Backdrop
         forceRender
+        data-slot="dialog-backdrop"
         className="bg-foreground/40 fixed inset-0 z-40"
       />
       <Primitive.Popup data-slot="dialog-content" {...props} />

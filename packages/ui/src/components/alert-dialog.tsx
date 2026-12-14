@@ -9,6 +9,7 @@ export function AlertDialogContent(props: Primitive.Popup.Props) {
     <Primitive.Portal>
       <Primitive.Backdrop
         forceRender
+        data-slot="alert-dialog-backdrop"
         className="bg-foreground/40 fixed inset-0 z-40"
       />
       <Primitive.Popup data-slot="alert-dialog-content" {...props} />
