@@ -39,6 +39,7 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -141,6 +142,10 @@ async function totaisEApuracao(
 /**
  * The month's notes for the SPED files, with their items. Cancelled notes stay
  * only when issued by the company (C100 with COD_SIT 02).
+ * ponytail: CT-e (modelo 57) is left out: it belongs in D100/D190 (EFD
+ * ICMS/IPI) and D101/D105 (Contribuições), not in C100. E110 still takes the
+ * CT-e ICMS from the apuração, so the PVA may point at the gap to the C190
+ * sums; add the D block when the accountant needs it.
  */
 async function docsSped(tx: Tx, mes: string, cnpj: string) {
   const docs = await tx
@@ -150,6 +155,7 @@ async function docsSped(tx: Tx, mes: string, cnpj: string) {
       and(
         gte(documentoFiscal.emissao, `${mes}-01`),
         lte(documentoFiscal.emissao, fimDoMes(mes)),
+        ne(documentoFiscal.modelo, "57"),
         or(
           isNull(documentoFiscal.canceladaEm),
           eq(documentoFiscal.emitenteDocumento, cnpj),
