@@ -1,6 +1,7 @@
 import { projetar } from "@gestor-financeiro/auth/fluxo";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
+import { Table } from "@gestor-financeiro/ui/components/table";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -201,7 +202,7 @@ export function CashPage({ company }: { company: string }) {
               </div>
             </div>
             <div className="scroll">
-              <table aria-label="Fluxo por período">
+              <Table aria-label="Fluxo por período">
                 <thead>
                   <tr>
                     <th>Período</th>
@@ -256,7 +257,7 @@ export function CashPage({ company }: { company: string }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             </div>
           </Card>
         </>

@@ -1,0 +1,35 @@
+.overview-grid,
+.overview-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+  gap: 12px;
+  margin-top: 24px;
+}
+.workspace .overview-grid .panel {
+  margin: 0;
+  padding: 18px;
+  height: 100%;
+  gap: 12px;
+}
+.overview-grid strong {
+  font-size: clamp(18px, 1.65vw, 26px);
+  letter-spacing: -0.04em;
+}
+.overview-grid a:first-child .panel {
+  background: var(--ink);
+  color: white;
+}
+.overview-grid a:first-child p {
+  color: #f0efe7;
+}
+.overview-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+}
+.overview-links a:hover,
+.overview-grid a:hover p {
+  text-decoration: underline;
+}

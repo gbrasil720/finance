@@ -1,5 +1,6 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
+import { Table } from "@gestor-financeiro/ui/components/table";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { client } from "@/utils/orpc";
@@ -55,7 +56,7 @@ function Items({
         <p>Esta nota não tem itens.</p>
       ) : (
         <div className="budget-scroll min-w-0 wrap-anywhere">
-          <table aria-label="Itens da nota">
+          <Table aria-label="Itens da nota">
             <thead>
               <tr>
                 <th>Item</th>
@@ -88,7 +89,7 @@ function Items({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         </div>
       )}
       <strong>
@@ -155,7 +156,8 @@ export function Notes({ company, mes, write }: Period) {
             {visible?.length ? (
               <div className="divide-y">
                 {visible.map((n) => (
-                  <button
+                  <Button
+                    variant="ghost"
                     key={n.id}
                     type="button"
                     onClick={() => select(n)}
@@ -189,7 +191,7 @@ export function Notes({ company, mes, write }: Period) {
                     >
                       <Money value={n.total} />
                     </span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             ) : (

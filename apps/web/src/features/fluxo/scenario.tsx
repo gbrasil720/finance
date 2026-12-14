@@ -1,6 +1,8 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
 import { Input } from "@gestor-financeiro/ui/components/input";
+import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
+import { Slider } from "@gestor-financeiro/ui/components/slider";
 import { cents } from "../tesouraria/shared";
 
 type Extra = {
@@ -54,19 +56,18 @@ export function Scenario({
         ficam fora do cálculo.
       </p>
       <div className="cash-line">
-        <label>
+        <div>
           Recebimentos esperados · {value.recebimentoPct}%
-          <input
-            className="block w-full accent-orange-700"
-            type="range"
+          <Slider
+            aria-label="Recebimentos esperados"
             min={0}
             max={100}
             value={value.recebimentoPct}
-            onChange={(e) =>
-              change({ ...value, recebimentoPct: e.target.valueAsNumber })
+            onValueChange={(recebimentoPct) =>
+              change({ ...value, recebimentoPct })
             }
           />
-        </label>
+        </div>
         <label>
           Atraso nos recebimentos (dias)
           <Input
@@ -108,13 +109,14 @@ export function Scenario({
           </label>
           <label>
             Tipo
-            <select
+            <Select
+              aria-label="Tipo"
               value={row.tipo}
-              onChange={(e) => update(row, { tipo: e.target.value })}
+              onValueChange={(value) => update(row, { tipo: value })}
             >
-              <option>Entrada</option>
-              <option>Saída</option>
-            </select>
+              <SelectItem value="Entrada">Entrada</SelectItem>
+              <SelectItem value="Saída">Saída</SelectItem>
+            </Select>
           </label>
           <label>
             Valor (R$)

@@ -129,13 +129,9 @@ export function useAction() {
 }
 export function Brand() {
   return (
-    <Link to="/" className="gf-brand">
-      <span aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </span>
-      Gestor Financeiro
+    <Link to="/" className="gf-brand brand">
+      <img src="/konto.svg" width="30" height="30" alt="" />
+      Konto
     </Link>
   );
 }

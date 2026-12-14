@@ -1,5 +1,8 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
-import { ChartSpline, TrendingUp } from "lucide-react";
+import { Card } from "@gestor-financeiro/ui/components/card";
+import { Checkbox } from "@gestor-financeiro/ui/components/checkbox";
+import { Label } from "@gestor-financeiro/ui/components/label";
+import { ChartSpline } from "lucide-react";
 import { useState } from "react";
 
 const history = [
@@ -28,19 +31,22 @@ function curve(values: number[], offset: number) {
 }
 
 export function CashPreview() {
-  const [days, setDays] = useState(90);
-  const projected = forecast.slice(0, days / 7.5);
+  const [days, setDays] = useState(30);
+  const [late, setLate] = useState(false);
+  const projected = forecast
+    .slice(0, days / 7.5)
+    .map((v, i) => (late && i >= 1 && i < 5 ? v - 40 : v));
   const balance = projected[projected.length - 1];
   const actual = curve(history, 0);
   const future = curve([184.52, ...projected], 420);
   return (
-    <div id="produto" className="gf-preview">
+    <Card id="produto" className="gf-preview">
       <div className="gf-row">
         <h2>
           <ChartSpline size={21} />
           Fluxo de caixa
         </h2>
-        <div className="gf-tabs" role="group" aria-label="Período da projeção">
+        <div className="gf-tabs">
           {[30, 60, 90].map((period) => (
             <Button
               variant="ghost"
@@ -63,7 +69,7 @@ export function CashPreview() {
           <b>
             {money(balance)}{" "}
             <small>
-              <TrendingUp size={14} />+
+              {balance >= 184.52 ? "+" : ""}
               {((balance / 184.52 - 1) * 100).toFixed(1).replace(".", ",")}%
             </small>
           </b>
@@ -78,8 +84,8 @@ export function CashPreview() {
         >
           <defs>
             <linearGradient id="cash-fill" x2="0" y2="1">
-              <stop stopColor="#ff732f" stopOpacity=".28" />
-              <stop offset="1" stopColor="#ff732f" stopOpacity="0" />
+              <stop stopColor="#629bb9" stopOpacity=".28" />
+              <stop offset="1" stopColor="#629bb9" stopOpacity="0" />
             </linearGradient>
           </defs>
           {[30, 80, 130, 180, 230].map((y) => (
@@ -95,7 +101,7 @@ export function CashPreview() {
             fill="url(#cash-fill)"
           />
           <path d="M420 0V230" stroke="#928b82" strokeDasharray="4 4" />
-          <g stroke="#f26125" strokeWidth="3" fill="none" strokeLinecap="round">
+          <g stroke="#143854" strokeWidth="3" fill="none" strokeLinecap="round">
             <path d={actual} vectorEffect="non-scaling-stroke" />
             <path
               d={future}
@@ -113,7 +119,11 @@ export function CashPreview() {
         <span>Projetado</span>
         <span>Em {days} dias</span>
       </div>
+      <Label>
+        <Checkbox checked={late} onCheckedChange={setLate} /> Adiar R$ 40 mil do
+        dia 15 para o dia 45
+      </Label>
       <p>Simulação com dados fictícios</p>
-    </div>
+    </Card>
   );
 }

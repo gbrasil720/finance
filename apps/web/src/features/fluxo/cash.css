@@ -62,7 +62,7 @@
   flex: 1 1 140px;
   min-width: 0;
 }
-.cash-extra select {
+.cash-extra [data-slot="select-trigger"] {
   height: 44px;
   border: 1px solid #d6d4cb;
   border-radius: 9px;

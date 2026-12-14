@@ -1,5 +1,7 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
+import { Input } from "@gestor-financeiro/ui/components/input";
+import { Table } from "@gestor-financeiro/ui/components/table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -66,7 +68,7 @@ function Launch({
         </p>
         <label>
           Vencimento
-          <input
+          <Input
             type="date"
             name="vencimento"
             required
@@ -104,7 +106,7 @@ export function Assessment({ company, mes, write }: Period) {
         contador antes de lançar as guias.
       </p>
       <div className="budget-scroll">
-        <table aria-label="Apuração mensal por tributo">
+        <Table aria-label="Apuração mensal por tributo">
           <thead>
             <tr>
               <th>Tributo</th>
@@ -167,7 +169,7 @@ export function Assessment({ company, mes, write }: Period) {
               );
             })}
           </tbody>
-        </table>
+        </Table>
       </div>
       {selected && write && (
         <Launch

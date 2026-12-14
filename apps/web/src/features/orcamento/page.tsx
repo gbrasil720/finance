@@ -1,6 +1,8 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
 import { Input } from "@gestor-financeiro/ui/components/input";
+import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
+import { Table } from "@gestor-financeiro/ui/components/table";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -90,47 +92,49 @@ export function BudgetPage({
   }
   const max = Math.max(1, ...total.plan, ...total.actual);
   const period = (
-    <select
+    <Select
       aria-label="Mês de referência"
-      value={month}
-      onChange={(e) => selectMonth(Number(e.target.value))}
+      value={String(month)}
+      onValueChange={(value) => selectMonth(Number(value))}
     >
       {months.map((m, i) => (
-        <option key={m} value={i + 1}>
+        <SelectItem key={m} value={String(i + 1)}>
           {m}
-        </option>
+        </SelectItem>
       ))}
-    </select>
+    </Select>
   );
   return (
     <section className="budget">
       <div className="cash-line">
         <h1>Orçamento</h1>
-        <select
+        <Select
           aria-label="Ano"
           disabled={locked}
-          value={ano}
-          onChange={(e) => year(Number(e.target.value))}
+          value={String(ano)}
+          onValueChange={(value) => year(Number(value))}
         >
           {Array.from({ length: 101 }, (_, i) => (
-            <option key={2000 + i}>{2000 + i}</option>
+            <SelectItem key={2000 + i} value={String(2000 + i)}>
+              {2000 + i}
+            </SelectItem>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Centro de custo"
           disabled={locked}
           value={scope}
-          onChange={(e) => choose(e.target.value)}
+          onValueChange={(value) => choose(value)}
         >
-          <option value="all">Todos os centros (consolidado)</option>
-          <option value="general">Geral (sem centro)</option>
+          <SelectItem value="all">Todos os centros (consolidado)</SelectItem>
+          <SelectItem value="general">Geral (sem centro)</SelectItem>
           {centers.data?.map((c) => (
-            <option key={c.id} value={c.id}>
+            <SelectItem key={c.id} value={c.id}>
               {c.nome}
               {c.ativo ? "" : " (inativo)"}
-            </option>
+            </SelectItem>
           ))}
-        </select>
+        </Select>
       </div>
       {query.isPending || centers.isPending ? (
         <p>Carregando orçamento…</p>
@@ -231,7 +235,8 @@ export function BudgetPage({
                       ", realizado R$ " +
                       format(actual);
                     return (
-                      <button
+                      <Button
+                        variant="ghost"
                         type="button"
                         key={m}
                         aria-label={label}
@@ -257,7 +262,7 @@ export function BudgetPage({
                           ))}
                         </svg>
                         {m}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -304,7 +309,7 @@ export function BudgetPage({
             )}
             {!copy && action.feedback}
             <div className="budget-scroll">
-              <table
+              <Table
                 aria-label={
                   review ? "Orçado e realizado" : "Orçamento em reais"
                 }
@@ -338,14 +343,15 @@ export function BudgetPage({
                               {!row.ativo && " (inativa)"}
                             </span>
                             {!review && canEdit && (
-                              <button
+                              <Button
+                                variant="ghost"
                                 type="button"
                                 disabled={action.busy}
                                 aria-label={`Preencher meses de ${row.nome}`}
                                 onClick={() => setFill(row)}
                               >
                                 Preencher
-                              </button>
+                              </Button>
                             )}
                           </div>
                         </th>
@@ -359,7 +365,7 @@ export function BudgetPage({
                               return (
                                 <td key={key}>
                                   {canEdit ? (
-                                    <input
+                                    <Input
                                       aria-label={
                                         row.codigo +
                                         " " +
@@ -429,7 +435,7 @@ export function BudgetPage({
                     )}
                   </tr>
                 </tfoot>
-              </table>
+              </Table>
             </div>
           </Card>
         </>
@@ -478,10 +484,10 @@ export function BudgetPage({
           >
             <label>
               Origem em {ano - 1}
-              <select className="budget-select" name="source">
-                <option value="orcado">Orçado</option>
-                <option value="realizado">Realizado</option>
-              </select>
+              <Select name="source" defaultValue="orcado">
+                <SelectItem value="orcado">Orçado</SelectItem>
+                <SelectItem value="realizado">Realizado</SelectItem>
+              </Select>
             </label>
             <label>
               Ajuste (%)
@@ -548,14 +554,14 @@ function Fill({
         </p>
         <label>
           Distribuição
-          <select
-            className="budget-select"
-            value={Number(annual)}
-            onChange={(e) => toggle(e.target.value === "1")}
+          <Select
+            aria-label="Distribuição"
+            value={String(Number(annual))}
+            onValueChange={(value) => toggle(value === "1")}
           >
-            <option value="0">Repetir valor nos 12 meses</option>
-            <option value="1">Distribuir total anual</option>
-          </select>
+            <SelectItem value="0">Repetir valor nos 12 meses</SelectItem>
+            <SelectItem value="1">Distribuir total anual</SelectItem>
+          </Select>
         </label>
         <label>
           {annual ? "Total anual" : "Valor mensal"} (R$)

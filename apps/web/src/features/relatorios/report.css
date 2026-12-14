@@ -5,7 +5,7 @@
   margin: 22px 0;
   justify-content: flex-start;
 }
-.report-controls select:last-child {
+.report-controls [data-slot="select-trigger"][aria-label="Centro de custo"] {
   flex: 1;
 }
 .report-actions {
@@ -46,7 +46,7 @@
   display: none;
 }
 @container (max-width: 520px) {
-  .report-controls select:last-child {
+  .report-controls [data-slot="select-trigger"][aria-label="Centro de custo"] {
     flex-basis: 100%;
   }
   .workspace .report-actions [data-slot="button"] {

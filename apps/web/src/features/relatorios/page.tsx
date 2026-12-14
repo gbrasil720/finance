@@ -1,5 +1,7 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
+import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
+import { Table } from "@gestor-financeiro/ui/components/table";
 import { ORPCError } from "@orpc/client";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
@@ -47,14 +49,15 @@ function Group({ row }: { row: Line }) {
       <tr className={row.details ? "" : "subtotal"}>
         <th scope="row">
           {row.details?.length ? (
-            <button
+            <Button
+              variant="ghost"
               type="button"
               aria-expanded={open}
               onClick={() => toggle(!open)}
             >
               <ChevronRight size={15} aria-hidden />
               {row.name}
-            </button>
+            </Button>
           ) : (
             row.name
           )}
@@ -83,7 +86,7 @@ function Expenses({
       <h2>Despesas por {title}</h2>
       {items.length ? (
         <div className="budget-scroll">
-          <table aria-label={`Despesas por ${title}`}>
+          <Table aria-label={`Despesas por ${title}`}>
             <thead>
               <tr>
                 <th>
@@ -102,7 +105,7 @@ function Expenses({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         </div>
       ) : (
         <p>Sem despesas no período.</p>
@@ -235,40 +238,42 @@ export function ReportsPage({ company }: { company: string }) {
             </Button>
           ))}
         </div>
-        <select
+        <Select
           aria-label="Mês de referência"
-          value={month}
-          onChange={(e) => setMonth(Number(e.target.value))}
+          value={String(month)}
+          onValueChange={(value) => setMonth(Number(value))}
         >
           {months.map((m, i) => (
-            <option key={m} value={i + 1}>
+            <SelectItem key={m} value={String(i + 1)}>
               {m}
-            </option>
+            </SelectItem>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Ano"
-          value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
+          value={String(year)}
+          onValueChange={(value) => setYear(Number(value))}
         >
           {Array.from({ length: 101 }, (_, i) => (
-            <option key={2000 + i}>{2000 + i}</option>
+            <SelectItem key={2000 + i} value={String(2000 + i)}>
+              {2000 + i}
+            </SelectItem>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="Centro de custo"
           value={scope}
-          onChange={(e) => setScope(e.target.value)}
+          onValueChange={(value) => setScope(value)}
         >
-          <option value="all">Todos os centros</option>
-          <option value="none">Sem centro</option>
+          <SelectItem value="all">Todos os centros</SelectItem>
+          <SelectItem value="none">Sem centro</SelectItem>
           {centers.data?.map((c) => (
-            <option key={c.id} value={c.id}>
+            <SelectItem key={c.id} value={c.id}>
               {c.nome}
               {c.ativo ? "" : " (inativo)"}
-            </option>
+            </SelectItem>
           ))}
-        </select>
+        </Select>
       </div>
       <p className="report-print">
         {range.headers[1]} ·{" "}
@@ -316,7 +321,7 @@ export function ReportsPage({ company }: { company: string }) {
               <p>Regime de competência · AV sobre a receita bruta</p>
             </div>
             <div className="budget-scroll">
-              <table aria-label="DRE gerencial">
+              <Table aria-label="DRE gerencial">
                 <thead>
                   <tr>
                     {data.headers.map((h, i) => (
@@ -329,7 +334,7 @@ export function ReportsPage({ company }: { company: string }) {
                     <Group key={row.id} row={row} />
                   ))}
                 </tbody>
-              </table>
+              </Table>
             </div>
           </Card>
           <Expenses title="categoria" items={data.categories} />

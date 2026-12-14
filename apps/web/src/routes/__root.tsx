@@ -23,7 +23,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
   head: () => ({
     meta: [
       {
-        title: "Gestor Financeiro",
+        title: "Konto",
       },
       {
         name: "description",
@@ -33,7 +33,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
     links: [
       {
         rel: "icon",
-        href: "/favicon.ico",
+        href: "/konto.svg",
       },
     ],
   }),

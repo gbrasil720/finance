@@ -1,144 +1,148 @@
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@gestor-financeiro/ui/components/collapsible";
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@gestor-financeiro/ui/components/accordion";
+import { buttonVariants } from "@gestor-financeiro/ui/components/button";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChartNoAxesCombined,
-  Landmark,
-  Layers,
-  Plus,
-} from "lucide-react";
+import { ArrowDown, ArrowUpRight } from "lucide-react";
+import { Brand } from "@/features/company/common";
 import { CashPreview } from "@/features/landing/cash-preview";
-import "@/features/landing/landing.css";
-
 export const Route = createFileRoute("/")({
   component: Home,
-  head: () => ({
-    meta: [
-      { title: "Gestor Financeiro | Fluxo de caixa integrado ao ERP" },
-      {
-        name: "description",
-        content:
-          "Reúna contas, bancos e orçamento e projete o caixa da sua empresa para os próximos 90 dias.",
-      },
-    ],
-  }),
+  head: () => ({ meta: [{ title: "Konto | Fluxo de caixa para empresas" }] }),
 });
-
 const questions = [
   [
-    "Preciso trocar meu ERP?",
-    "Não. Vendas, compras, estoque e produção continuam no ERP. O Gestor Financeiro recebe pedidos, notas e títulos e devolve as baixas e os lançamentos.",
+    "Posso usar os dados da minha empresa?",
+    "Sim. No app, cadastre suas contas bancárias, pagamentos e recebimentos para projetar o caixa. O simulador desta página usa valores fictícios.",
   ],
   [
-    "Como funciona a projeção de caixa?",
-    "O saldo de hoje é o ponto de partida. A cada vencimento, somamos os recebimentos previstos e descontamos os pagamentos. Assim você vê quando pode faltar dinheiro.",
+    "Preciso trocar meu ERP?",
+    "A proposta é manter vendas, compras e estoque no seu ERP. Estão previstas integrações com SAP Business One, TOTVS, Omie e Bling para trazer títulos e registrar baixas.",
+  ],
+  [
+    "Por que o lucro e o saldo são diferentes?",
+    "Uma venda a prazo pode gerar lucro no mês da venda. No caixa, o dinheiro só entra quando o cliente paga. A DRE mostra o resultado do período e o fluxo de caixa mostra o dinheiro disponível.",
   ],
   [
     "O módulo fiscal é obrigatório?",
-    "Não. Você pode manter a rotina fiscal no ERP ou com o contador e importar apenas os tributos a pagar para o caixa e a DRE.",
+    "Não. É um adicional pago para importar notas fiscais, consultar impostos e lançar guias em contas a pagar.",
   ],
 ];
-
 function Home() {
   return (
-    <div className="gf" lang="pt-BR" id="inicio">
-      <header>
-        <a href="#inicio" className="gf-brand">
-          <span aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          Gestor Financeiro
-        </a>
+    <div className="home" id="inicio">
+      <header className="mast">
+        <Brand />
         <nav>
-          <a href="#produto">Produto</a>
-          <a href="#integracoes">Integrações</a>
+          <a href="#simular">Simulador</a>
+          <a href="#guia">Guia de caixa</a>
           <a href="#duvidas">Dúvidas</a>
         </nav>
-        <Link to="/login" className="gf-action">
-          Acessar plataforma <ArrowUpRight size={17} />
+        <Link
+          to="/login"
+          className={buttonVariants({ variant: "ghost", className: "enter" })}
+        >
+          Entrar <ArrowUpRight size={18} />
         </Link>
       </header>
       <main>
-        <section className="gf-hero">
-          <div className="gf-waves" aria-hidden="true">
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 1440 600"
-              preserveAspectRatio="none"
+        <section className="cover">
+          <div>
+            <span className="kicker">Gestão financeira para empresas</span>
+            <h1>
+              Seu caixa,
+              <br />
+              <em>à vista.</em>
+            </h1>
+            <p>
+              Veja quanto dinheiro sua empresa terá nos próximos 90 dias e
+              descubra quando é melhor pagar, cobrar ou investir.
+            </p>
+            <a
+              href="#simular"
+              className={buttonVariants({
+                variant: "default",
+                className: "action",
+              })}
             >
-              {Array.from({ length: 64 }, (_, i) => (
-                <path
-                  key={String(i)}
-                  d={`M-40 ${35 + i * 4} C240 ${35 + i * 7} 220 ${590 - i * 5} 680 ${395 + i * 2} S1120 ${-35 + i * 8} 1500 ${145 - i * 2}`}
-                />
-              ))}
-            </svg>
+              Simular meu caixa <ArrowDown size={18} />
+            </a>
           </div>
-          <h1>
-            Seu caixa hoje e nos
-            <br />
-            <em>próximos 90 dias.</em>
-          </h1>
-          <p>
-            Conecte seu ERP, reúna contas a pagar e a receber e veja quando pode
-            faltar ou sobrar dinheiro.
-          </p>
-          <a className="gf-action" href="#produto">
-            Explorar projeção <ArrowRight size={18} />
-          </a>
+          <figure>
+            <img
+              src="/fjord.webp"
+              alt="Veleiro entre as montanhas de um fiorde sob o sol alaranjado"
+              width="1536"
+              height="1024"
+            />
+            <figcaption>
+              <span>Fig. 01 &nbsp; / &nbsp; Fiorde</span>
+              <span>Noruega &nbsp; ↗</span>
+            </figcaption>
+          </figure>
+        </section>
+        <section className="spread" id="simular">
+          <div>
+            <span className="kicker">01 &nbsp; Simulador</span>
+            <h2>E se um cliente atrasar?</h2>
+            <p>
+              Escolha um prazo e adie um recebimento de R$ 40 mil do dia 15 para
+              o dia 45. Compare o saldo no primeiro mês e veja quando ele se
+              recupera.
+            </p>
+          </div>
           <CashPreview />
         </section>
-        <section id="integracoes" className="gf-section">
-          <p>Integrações previstas com o seu ERP</p>
-          <div className="gf-erp">
-            <strong>SAP Business One</strong>
-            <strong>TOTVS</strong>
-            <strong>Omie</strong>
-            <strong>Bling</strong>
+        <section className="spread" id="guia">
+          <div>
+            <span className="kicker">02 &nbsp; Guia de caixa</span>
+            <h2>Antes de assumir uma despesa</h2>
           </div>
-          <h2>Do lançamento à decisão.</h2>
-          <div className="gf-grid">
-            <article>
-              <Layers />
-              <h3>Digite uma vez</h3>Pedidos e notas vêm do ERP. Ao pagar ou
-              receber, a baixa volta para ele.
-            </article>
-            <article>
-              <Landmark />
-              <h3>Confira os extratos</h3>Compare os movimentos do banco com os
-              lançamentos e encontre divergências.
-            </article>
-            <article>
-              <ChartNoAxesCombined />
-              <h3>Acompanhe o orçamento</h3>Veja desvios por centro de custo e
-              acompanhe o resultado na DRE sem fechar planilhas.
-            </article>
+          <div>
+            {[
+              [
+                "Confira o saldo disponível",
+                "Some os saldos das contas bancárias e desconte os valores bloqueados. Deixe o limite de crédito fora da conta.",
+              ],
+              [
+                "Organize os vencimentos",
+                "Distribua folha, impostos e fornecedores pelas datas de pagamento. Para cada venda, use a data provável de recebimento.",
+              ],
+              [
+                "Procure o menor saldo",
+                "Com R$ 50 mil hoje, uma folha de R$ 35 mil amanhã e uma entrada de R$ 20 mil na sexta, o saldo cai para R$ 15 mil antes de voltar a R$ 35 mil. Uma compra de R$ 18 mil pode esperar até sexta.",
+              ],
+            ].map(([title, body]) => (
+              <article key={title}>
+                <h3>{title}</h3>
+                <p>{body}</p>
+              </article>
+            ))}
           </div>
         </section>
-        <section id="duvidas" className="gf-section">
-          <h2>Dúvidas frequentes</h2>
-          {questions.map(([question, answer]) => (
-            <Collapsible className="gf-question" key={question}>
-              <CollapsibleTrigger className="gf-question-trigger">
-                {question}
-                <Plus size={20} />
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <p>{answer}</p>
-              </CollapsibleContent>
-            </Collapsible>
-          ))}
+        <section className="spread" id="duvidas">
+          <div>
+            <span className="kicker">03 &nbsp; Dúvidas</span>
+            <h2>Perguntas frequentes</h2>
+          </div>
+          <Accordion multiple>
+            {questions.map(([q, a]) => (
+              <AccordionItem key={q}>
+                <AccordionTrigger>{q}</AccordionTrigger>
+                <AccordionContent>
+                  <p>{a}</p>
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
         </section>
       </main>
-      <footer>
-        Gestor Financeiro<a href="#inicio">Voltar ao topo ↑</a>
+      <footer className="mast">
+        <Brand />
+        <a href="#inicio">Voltar ao topo ↑</a>
       </footer>
     </div>
   );

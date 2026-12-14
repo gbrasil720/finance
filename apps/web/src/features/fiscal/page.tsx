@@ -1,4 +1,5 @@
 import { Button } from "@gestor-financeiro/ui/components/button";
+import { Input } from "@gestor-financeiro/ui/components/input";
 import { useState } from "react";
 import { iso } from "../tesouraria/shared";
 import { Assessment } from "./assessment";
@@ -16,7 +17,7 @@ export function FiscalPage(props: Omit<Period, "mes">) {
         <h1>Fiscal e tributário</h1>
         <label>
           Competência
-          <input
+          <Input
             type="month"
             required
             min="0001-01"
