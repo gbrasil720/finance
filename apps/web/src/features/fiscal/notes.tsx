@@ -37,6 +37,94 @@ const labels = {
   outro: "Outro",
 } satisfies Record<ClasseItem, string>;
 
+const federal = {
+  irrfRetido: "IRRF",
+  csllRetido: "CSLL",
+  inssRetido: "INSS",
+  pisRetido: "PIS",
+  cofinsRetido: "COFINS",
+} as const;
+function service(note: Note) {
+  return (
+    [note.servicoCodigo, note.servicoDescricao].filter(Boolean).join(" · ") ||
+    "Serviço sem descrição"
+  );
+}
+function withholding(note: Note) {
+  switch (note.retencaoIss) {
+    case "tomador":
+      return "Sim, pelo tomador";
+    case "intermediario":
+      return "Sim, pelo intermediário";
+    case "nao":
+      return "Não";
+    default:
+      return "Não informado";
+  }
+}
+function ServiceDetails({ note, close }: { note: Note; close: () => void }) {
+  const retained = (Object.keys(federal) as (keyof typeof federal)[]).filter(
+    (key) => note[key] > 0,
+  );
+  return (
+    <Modal title={`NFS-e nº ${note.numero}`} busy={false} close={close}>
+      <div className="min-w-0 text-sm wrap-anywhere">
+        <strong>{service(note)}</strong>
+        <p>
+          Prestador · {note.emitenteNome} ({note.emitenteDocumento})
+        </p>
+        <p>
+          Tomador · {note.destinatarioNome || "Não informado"}{" "}
+          {note.destinatarioDocumento}
+        </p>
+        <p>Competência · {note.emissao.split("-").reverse().join("/")}</p>
+        <p>
+          Município de incidência · {note.municipioIncidenciaNome}{" "}
+          {note.municipioIncidencia}
+        </p>
+        <p>Chave · {note.chave}</p>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 text-sm">
+        <div>
+          <dt>Base do ISS</dt>
+          <dd>
+            <Money value={note.baseIss} />
+          </dd>
+        </div>
+        <div>
+          <dt>Alíquota</dt>
+          <dd>{(note.aliquotaIss / 100).toFixed(2).replace(".", ",")}%</dd>
+        </div>
+        <div>
+          <dt>ISS</dt>
+          <dd>
+            <Money value={note.iss} />
+          </dd>
+        </div>
+        <div>
+          <dt>ISS retido</dt>
+          <dd>{withholding(note)}</dd>
+        </div>
+        {retained.length > 0 && (
+          <>
+            <dt className="col-span-full font-semibold">Retenções federais</dt>
+            <dd className="col-span-full">
+              {retained.map((key) => (
+                <div key={key} className="cash-line">
+                  <span>{federal[key]}</span>
+                  <Money value={note[key]} />
+                </div>
+              ))}
+            </dd>
+          </>
+        )}
+      </dl>
+      <strong>
+        Valor do serviço · <Money value={note.servicos} />
+      </strong>
+    </Modal>
+  );
+}
 function Items({
   edit,
   company,
@@ -243,7 +331,7 @@ export function Notes({
                     key={n.id}
                     type="button"
                     onClick={() => select(n)}
-                    className="flex h-auto w-full cursor-pointer flex-wrap items-center gap-3 py-4 text-left whitespace-normal hover:bg-stone-50"
+                    className="flex h-auto w-full cursor-pointer flex-wrap items-center gap-3 py-4 text-left wrap-anywhere whitespace-normal hover:bg-stone-50"
                   >
                     <span className="min-w-0 flex-[1_1_180px]">
                       <strong
@@ -251,7 +339,14 @@ export function Notes({
                           n.canceladaEm ? "text-stone-500 line-through" : ""
                         }
                       >
-                        {documentType(n.modelo)} {n.numero} ·{" "}
+                        {n.modelo === "nfse" ? (
+                          <span className="rounded-full bg-stone-100 px-2 py-1 text-xs">
+                            NFS-e
+                          </span>
+                        ) : (
+                          documentType(n.modelo)
+                        )}{" "}
+                        {n.numero} ·{" "}
                         {n.lado === "entrada"
                           ? n.emitenteNome
                           : n.modelo === "57"
@@ -259,9 +354,30 @@ export function Notes({
                             : n.destinatarioNome}
                       </strong>
                       <span className="block text-sm text-stone-600">
+                        {n.modelo === "nfse" && "Competência "}
                         {n.emissao.split("-").reverse().join("/")} ·{" "}
-                        {n.lado === "entrada" ? "Entrada" : "Saída"}
+                        {n.modelo === "nfse"
+                          ? n.lado === "saida"
+                            ? "Serviço prestado"
+                            : "Serviço tomado"
+                          : n.lado === "entrada"
+                            ? "Entrada"
+                            : "Saída"}
                       </span>
+                      {n.modelo === "nfse" && (
+                        <>
+                          <span className="line-clamp-2 text-sm">
+                            {service(n)}
+                          </span>
+                          <span className="block text-sm text-stone-600">
+                            {n.municipioIncidenciaNome ||
+                              n.municipioIncidencia ||
+                              "Município não informado"}{" "}
+                            · ISS <Money value={n.iss} /> · ISS retido:{" "}
+                            {withholding(n)}
+                          </span>
+                        </>
+                      )}
                     </span>
                     {n.canceladaEm && (
                       <span className="rounded-full bg-stone-100 px-2 py-1 text-xs">
@@ -288,13 +404,17 @@ export function Notes({
           </Card>
         </>
       )}
-      {note && (
-        <Items
-          edit={edit}
-          company={company}
-          note={note}
-          close={() => select(undefined)}
-        />
+      {note?.modelo === "nfse" ? (
+        <ServiceDetails note={note} close={() => select(undefined)} />
+      ) : (
+        note && (
+          <Items
+            edit={edit}
+            company={company}
+            note={note}
+            close={() => select(undefined)}
+          />
+        )
       )}
     </>
   );
