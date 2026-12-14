@@ -41,6 +41,7 @@ import {
   gravarRetencoes,
   iguais,
   limparRetencoes,
+  pagaPf,
   retencoesDos,
   retencoesInput,
   sincronizarGuias,
@@ -212,7 +213,11 @@ function titulos(natureza: Natureza) {
       }),
     )
     .handler(async ({ context, input: { repetir, retencoes, ...base } }) => {
-      const calc = retencoes?.length ? calcular(base.valor, retencoes) : null;
+      const calc = retencoes?.length
+        ? calcular(base.valor, retencoes, {
+            pf: await pagaPf(context.tx, natureza, base.pessoaId),
+          })
+        : null;
       if (calc && repetir) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Retenções valem para um título só, sem parcelas",
@@ -280,7 +285,11 @@ function titulos(natureza: Natureza) {
         ? limiteAprovacao(context)
         : null);
       const { retencoes, ...d } = input.dados;
-      const calc = retencoes?.length ? calcular(d.valor, retencoes) : null;
+      const calc = retencoes?.length
+        ? calcular(d.valor, retencoes, {
+            pf: await pagaPf(context.tx, natureza, d.pessoaId),
+          })
+        : null;
       const [row] = await referencia(
         context.tx
           .update(titulo)

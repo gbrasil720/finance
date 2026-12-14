@@ -9,6 +9,7 @@ import {
   tributosRetencao,
   vencimentoRetencao,
 } from "@gestor-financeiro/auth/retencoes";
+import { pessoa } from "@gestor-financeiro/db/schema/cadastros";
 import { retencao, titulo } from "@gestor-financeiro/db/schema/pagar";
 import type { Tx } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
@@ -33,10 +34,31 @@ export const retencoesInput = z
 
 type Titulo = typeof titulo.$inferSelect;
 
+/**
+ * Whether the IRRF of a conta a pagar follows the PF table: the supplier
+ * has a CPF. On a conta a receber the beneficiary is the company itself.
+ */
+export async function pagaPf(
+  tx: Tx,
+  natureza: "pagar" | "receber",
+  pessoaId: string | null | undefined,
+) {
+  if (natureza !== "pagar" || !pessoaId) return false;
+  const [p] = await tx
+    .select({ documento: pessoa.documento })
+    .from(pessoa)
+    .where(eq(pessoa.id, pessoaId));
+  return p?.documento?.length === 11;
+}
+
 /** Gross amount split into withholdings and net, as a readable 400 on error. */
-export function calcular(bruto: number, itens: RetencaoInput[]) {
+export function calcular(
+  bruto: number,
+  itens: RetencaoInput[],
+  opcoes?: { pf?: boolean },
+) {
   try {
-    return calcularRetencoes(bruto, itens);
+    return calcularRetencoes(bruto, itens, opcoes);
   } catch (e) {
     throw new ORPCError("BAD_REQUEST", { message: (e as Error).message });
   }
