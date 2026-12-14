@@ -4,6 +4,7 @@ import { useState } from "react";
 import { iso } from "../tesouraria/shared";
 import { Assessment } from "./assessment";
 import { Notes } from "./notes";
+import { Obligations } from "./obligations";
 import "../fluxo/cash.css";
 import "../orcamento/budget.css";
 
@@ -31,7 +32,7 @@ export function FiscalPage(props: Omit<Period, "mes"> & { edit: boolean }) {
       </div>
       <div className="cash-line mt-4">
         <div className="cash-options">
-          {["Notas", "Apuração"].map((label) => (
+          {["Notas", "Apuração", "Obrigações"].map((label) => (
             <Button
               key={label}
               variant="ghost"
@@ -47,6 +48,9 @@ export function FiscalPage(props: Omit<Period, "mes"> & { edit: boolean }) {
         <Notes {...props} mes={mes} />
       </div>
       {view === "Apuração" && <Assessment key={mes} {...props} mes={mes} />}
+      {view === "Obrigações" && (
+        <Obligations key={mes} company={props.company} mes={mes} />
+      )}
     </section>
   );
 }
