@@ -7,6 +7,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -19,6 +20,16 @@ import { titulo } from "./pagar";
 
 const centavos = (nome: string) =>
   bigint(nome, { mode: "number" }).default(0).notNull();
+
+export type Participante = {
+  ie: string;
+  uf: string;
+  codigoMunicipio: string;
+  codigoPais: string;
+  endereco: string;
+  numero: string;
+  bairro: string;
+};
 
 /**
  * An imported NF-e (module 12, fiscal add-on), with the totals of its XML.
@@ -42,6 +53,9 @@ export const documentoFiscal = pgTable(
     emitenteNome: text("emitente_nome").notNull(),
     destinatarioDocumento: text("destinatario_documento").notNull(),
     destinatarioNome: text("destinatario_nome").notNull(),
+    // The other party's registration (IE, address), for SPED 0150.
+    // null on notes imported before it was read.
+    participante: jsonb("participante").$type<Participante>(),
     total: centavos("total"),
     produtos: centavos("produtos"),
     baseIcms: centavos("base_icms"),
@@ -78,6 +92,11 @@ export const documentoItem = pgTable(
     ncm: text("ncm").notNull(),
     cfop: text("cfop").notNull(),
     cst: text("cst").notNull(),
+    origem: text("origem").notNull().default("0"),
+    codigo: text("codigo").notNull().default(""), // cProd
+    unidade: text("unidade").notNull().default(""), // uCom
+    quantidade: text("quantidade").notNull().default("0"), // qCom, as in the XML
+    aliqIcms: integer("aliq_icms").notNull().default(0), // pICMS, hundredths of %
     valor: centavos("valor"),
     // indTot: false when vProd stays out of the note's products total.
     incluiTotal: boolean("inclui_total").notNull().default(true),
@@ -86,6 +105,7 @@ export const documentoItem = pgTable(
     incluiTotalAjuste: boolean("inclui_total_ajuste"),
     baseIcms: centavos("base_icms"),
     icms: centavos("icms"),
+    baseIcmsSt: centavos("base_icms_st"),
     icmsSt: centavos("icms_st"),
     ipi: centavos("ipi"),
     pis: centavos("pis"),
