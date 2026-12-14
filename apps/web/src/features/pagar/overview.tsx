@@ -1,3 +1,4 @@
+import { guiaRetencao } from "@gestor-financeiro/auth/retencoes";
 import { Badge } from "@gestor-financeiro/ui/components/badge";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
@@ -289,9 +290,52 @@ export function Bills(props: Props) {
                             .filter(Boolean)
                             .join(" · ")}
                         </p>
+                        {row.origem && (
+                          <p>
+                            {row.origem.tributo.toUpperCase()} retido de{" "}
+                            {row.origem.descricao}
+                          </p>
+                        )}
+                        {row.retencoes.length > 0 && (
+                          <p>
+                            Bruto <Money value={row.bruto} />
+                          </p>
+                        )}
+                        {row.retencoes.map(
+                          ({ tributo, valor, dispensada, guia }) => (
+                            <p key={tributo}>
+                              {tributo.toUpperCase()}{" "}
+                              {guia && `· ${guiaRetencao[tributo]} · `}
+                              {dispensada ? (
+                                "dispensada"
+                              ) : (
+                                <Money value={guia?.valor ?? valor} />
+                              )}
+                              {guia && (
+                                <>
+                                  {" "}
+                                  · Venc.{" "}
+                                  <time dateTime={guia.vencimento}>
+                                    {guia.vencimento
+                                      .split("-")
+                                      .reverse()
+                                      .join("/")}
+                                  </time>{" "}
+                                  ·{" "}
+                                  {guia.canceladoEm
+                                    ? "Cancelada"
+                                    : guia.pagoEm
+                                      ? "Paga"
+                                      : "Aberta"}
+                                </>
+                              )}
+                            </p>
+                          ),
+                        )}
                       </div>
                       {statuses[row.status]}
                       <strong>
+                        {row.retencoes.length > 0 && "Líquido "}
                         <Money value={row.valor} />
                       </strong>
                       <Menu
