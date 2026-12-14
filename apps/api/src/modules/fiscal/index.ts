@@ -151,9 +151,15 @@ async function totaisEApuracao(
       documentoItem.classe,
     );
   // An NFS-e prestada has no items: it is one service revenue line, as a
-  // service on an NF-e (CFOP x933), for PIS/COFINS and the DAS alike.
+  // service on an NF-e (CFOP x933), for PIS/COFINS and the DAS alike; what
+  // the tomadores withheld of it is paid in advance.
   const servicos = await tx
-    .select({ mes: mesDoc, valor: soma(documentoFiscal.servicos) })
+    .select({
+      mes: mesDoc,
+      valor: soma(documentoFiscal.servicos),
+      pisRetido: soma(documentoFiscal.pisRetido),
+      cofinsRetido: soma(documentoFiscal.cofinsRetido),
+    })
     .from(documentoFiscal)
     .where(
       and(
