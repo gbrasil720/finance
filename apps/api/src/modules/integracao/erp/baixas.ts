@@ -25,6 +25,9 @@ const naoExiste = (e: unknown) =>
   !e.incerto &&
   /n[aã]o (foi |foram )?encontrad|n[aã]o exist/i.test(e.message);
 
+const reconectar = (e: unknown) =>
+  e instanceof ErroErp && e.codigo === "reconectar";
+
 type Ctx = {
   org: string;
   erp: string;
@@ -160,6 +163,9 @@ async function conciliar(
       await atualizar(c.org, m.id, { status: "estornada", erro: null });
       await c.log(`erp:${c.erp}:estorno`, true, ext);
     } catch (e) {
+      // Authorization revoked: the whole connection waits for the admin;
+      // the marker stays as it was for when it comes back.
+      if (reconectar(e)) throw e;
       const erro = e instanceof Error ? e.message : String(e);
       // The ERP says that code is not there: a send that never landed.
       // Anything else (limit, credentials, outage) proves nothing: kept.
@@ -269,6 +275,9 @@ async function conciliar(
   try {
     r = await c.a.baixar?.(b);
   } catch (e) {
+    // Refresh refused before the payment went out: the marker stays
+    // "enviando" (looked up next time) and no attempt is spent.
+    if (reconectar(e)) throw e;
     if (c.a.idempotente && repetido(e)) {
       await atualizar(c.org, m.id, {
         status: "enviada",

@@ -468,6 +468,51 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     expect((await marcas(mudo))[0]).toMatchObject({ status: "incerta" });
   });
 
+  test("a revoked authorization stops the run as reconectar, spending nothing", async () => {
+    const revogada = () => {
+      throw new tipos.ErroErp("O Bling revogou a autorização", "reconectar");
+    };
+    // The payment: refresh refused before it went out.
+    const id = await titulo("rv1");
+    const erp = falso();
+    erp.responder(revogada);
+    await expect(rodar("rv1", erp.a)).rejects.toMatchObject({
+      codigo: "reconectar",
+    });
+    expect((await marcas(id))[0]).toMatchObject({
+      status: "enviando",
+      tentativas: 0,
+    });
+    // Authorized again: looked up, then sent once.
+    erp.responder(() => {});
+    expect((await rodar("rv1", erp.a, undefined, agora())).enviadas).toBe(1);
+
+    // The reversal: the old payment stays as sent, nothing is replaced.
+    let estorno: () => void = revogada;
+    const erp2 = falso({
+      async estornar() {
+        estorno();
+      },
+    });
+    const id2 = await titulo("rv2");
+    await rodar("rv2", erp2.a);
+    await pagarEm(id2, null);
+    await pagarEm(id2, "2026-12-12");
+    await expect(rodar("rv2", erp2.a)).rejects.toMatchObject({
+      codigo: "reconectar",
+    });
+    expect(await marcas(id2)).toMatchObject([
+      { status: "enviada", erro: null },
+    ]);
+    expect(erp2.recebidas).toHaveLength(1);
+    estorno = () => {};
+    await rodar("rv2", erp2.a);
+    expect((await marcas(id2)).map((m) => m.status)).toEqual([
+      "estornada",
+      "enviada",
+    ]);
+  });
+
   test("no payment starts once the connection changed", async () => {
     await titulo("s1");
     const erp = falso();
