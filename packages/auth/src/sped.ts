@@ -822,7 +822,7 @@ export function efdContribuicoes(
         d.serie,
         "",
         d.numero,
-        d.chave,
+        "", // COD_SIT 02: only SIT, OPER, EMIT, PART, SER, SUB and NUM_DOC
         ...Array(12).fill(""),
       );
       continue;
