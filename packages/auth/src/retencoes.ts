@@ -1,6 +1,8 @@
 // Client-safe withholding rules (retenções na fonte) for services.
 // Rates are in hundredths of a percent: 150 = 1,50%.
 
+import { darfsIrrf } from "./natureza-rendimento";
+
 export const tributosRetencao = ["irrf", "csrf", "inss", "iss"] as const;
 export type TributoRetencao = (typeof tributosRetencao)[number];
 
@@ -11,13 +13,29 @@ export const nomesRetencao: Record<TributoRetencao, string> = {
   iss: "ISS",
 };
 
-/** How each retention is paid. ISS goes to the city's own guide. */
+/**
+ * How each retention is paid. ISS goes to the city's own guide. IRRF's DARF
+ * code follows the natureza do rendimento (darfIrrf): 1708 is the usual one
+ * for services from a PJ.
+ */
 export const guiaRetencao: Record<TributoRetencao, string> = {
   irrf: "DARF 1708",
   csrf: "DARF 5952",
   inss: "DCTFWeb/GPS",
   iss: "Guia ISS municipal",
 };
+
+/** Document of a guide: the IRRF one carries its own código de receita. */
+export const documentoGuia = (tributo: TributoRetencao, darf: string) =>
+  tributo === "irrf" ? `DARF ${darf}` : guiaRetencao[tributo];
+
+/** The tax a guide pays, read back from its document. */
+export function tributoDaGuia(documento: string | null) {
+  const t = tributosRetencao.find((t) => guiaRetencao[t] === documento);
+  if (t) return t;
+  const darf = /^DARF (\d{4})$/.exec(documento ?? "")?.[1];
+  return darf && darfsIrrf.has(darf) ? "irrf" : null;
+}
 
 /**
  * Usual rates. IRRF 1,5% on professional services (RIR/2018, art. 714; 1% on
@@ -54,7 +72,7 @@ export type RetencaoInput = {
 export type Retencao = Required<RetencaoInput> & {
   valor: number; // centavos withheld; 0 when waived
   dispensada: boolean;
-  // IRRF under R$ 10: withheld, but paid with the next DARF of code 1708.
+  // IRRF under R$ 10: withheld, but paid with the next DARF of its code.
   acumular: boolean;
 };
 

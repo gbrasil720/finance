@@ -1,6 +1,7 @@
-// Natureza do rendimento of a payment with IRRF withheld (EFD-Reinf R-4010
-// and R-4020, field natRend). Source: "Tabela Anexo I do MOR" (natureza x
-// código de receita), Manual de Orientação do Usuário da EFD-Reinf 2.1.2,
+// Natureza do rendimento of a payment with IRRF or CSRF withheld (EFD-Reinf
+// R-4010 and R-4020, field natRend). Source: "Tabela Anexo I do MOR"
+// (natureza x código de receita), Manual de Orientação do Usuário da
+// EFD-Reinf 2.1.2.1,
 // downloaded from gov.br/sped (efd-reinf/documento-tecnicos/versao-atual/
 // tabelas/tabela-anexo-i-mor) on 2026-12-14; the NT 04/2026 codes (11009,
 // 20011) are outside this subset.
@@ -18,7 +19,7 @@
 // A new table from the RFB means a new version here: keep the old codes so
 // títulos already saved still resolve.
 
-export const VERSAO_NATUREZAS = "Anexo I MOR 2.1.2 (tabelas de 15/01/2026)";
+export const VERSAO_NATUREZAS = "Anexo I MOR 2.1.2.1 (tabelas de 15/01/2026)";
 
 export type NaturezaRendimento = {
   codigo: string;
@@ -478,6 +479,31 @@ export const naturezaDe = (codigo: string | null | undefined) =>
  */
 export const NAT_REND_PF = "10002";
 export const NAT_REND_PJ = "15099";
+
+/**
+ * Código de receita of the IRRF DARF: the natureza's, else the usual one for
+ * the beneficiary (0588 trabalho sem vínculo to a PF, 1708 serviços to a PJ).
+ */
+export const darfIrrf = (codigo: string | null | undefined, pf: boolean) =>
+  naturezaDe(codigo)?.darf ?? (pf ? "0588" : "1708");
+
+/** Every IRRF código de receita a guide may carry, for reading it back. */
+export const darfsIrrf = new Set([
+  "0588",
+  "1708",
+  ...naturezasRendimento.map((n) => n.darf),
+]);
+
+/** Whether `codigo` fits what was withheld: IRRF, or CSRF from a PJ. */
+export const levaNatureza = ({
+  pf,
+  irrf,
+  csrf,
+}: {
+  pf: boolean;
+  irrf: boolean;
+  csrf: boolean;
+}) => irrf || (csrf && !pf);
 
 /**
  * Where the natureza does not match what was withheld: the beneficiary kind,
