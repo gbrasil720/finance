@@ -889,6 +889,43 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect(p).toMatchObject({ cliente: true, fornecedor: true });
     const t = (await doErp()).find((x) => x.externoId === "totvs:se1-01-NF1-1");
     expect(t?.pessoaId).toBe(p?.id);
+
+    // The saved supplier comes back with a blank name: the client's name
+    // fills it, and a new título still links to the saved cadastro.
+    const r2 = await gravar({
+      pessoas: [
+        {
+          externoId: "totvs:sa1-C01",
+          nome: "Moinho Sul",
+          documento: doc,
+          cliente: true,
+          fornecedor: false,
+        },
+        {
+          externoId: "totvs:sa2-F01",
+          nome: " ",
+          documento: doc,
+          cliente: false,
+          fornecedor: true,
+        },
+      ],
+      titulos: [
+        {
+          externoId: "totvs:se1-01-NF2-1",
+          natureza: "receber",
+          descricao: "NF 2",
+          valor: 20_000,
+          vencimento: "2026-12-30",
+          pessoa: "totvs:sa1-C01",
+          situacao: "aberto",
+        },
+      ],
+    });
+    expect(r2.falhas).toEqual([]);
+    const t2 = (await doErp()).find(
+      (x) => x.externoId === "totvs:se1-01-NF2-1",
+    );
+    expect(t2?.pessoaId).toBe(p?.id);
   });
 
   test("an ERP cancel rechecks the título under its lock", async () => {

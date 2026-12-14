@@ -441,6 +441,8 @@ export async function gravar(
     if (ja) {
       ja.cliente ||= p.cliente;
       ja.fornecedor ||= p.fornecedor;
+      // The saved ID stays; a blank name takes the duplicate's.
+      if (!ja.nome?.trim() && p.nome?.trim()) ja.nome = p.nome;
       apelido.set(p.externoId, ja.externoId);
       continue;
     }
