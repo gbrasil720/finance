@@ -11,7 +11,7 @@ import {
   tributos,
   vencimentoPadrao,
 } from "@gestor-financeiro/auth/fiscal";
-import { ladoDaEmpresa, lerNfe } from "@gestor-financeiro/auth/nfe";
+import { ladoDaEmpresa, lerNfe, type Nfe } from "@gestor-financeiro/auth/nfe";
 import {
   arquivosSped,
   camposFaltando,
@@ -591,7 +591,10 @@ async function importarUm(
     })
     .onConflictDoNothing()
     .returning({ id: documentoFiscal.id });
-  if (!doc) return { situacao: "duplicada" as const };
+  if (!doc) {
+    await atualizarIbsCbs(context.tx, nfe);
+    return { situacao: "duplicada" as const };
+  }
   await context.tx.insert(documentoItem).values(
     nfe.itens.map((i) => ({
       ...i,
@@ -605,4 +608,39 @@ async function importarUm(
     numero: nfe.numero,
     total: nfe.total,
   };
+}
+
+/**
+ * Importing a note again refreshes only its IBS/CBS: notes imported before
+ * those fields were read (migration 0031) get them without other changes,
+ * since the XML is not stored. Items match by nItem.
+ */
+async function atualizarIbsCbs(tx: Tx, nfe: Nfe) {
+  const [doc] = await tx
+    .update(documentoFiscal)
+    .set({ ibs: nfe.ibs, cbs: nfe.cbs })
+    .where(eq(documentoFiscal.chave, nfe.chave))
+    .returning({ id: documentoFiscal.id });
+  if (!doc) return;
+  // One statement for every item (a note may have 990).
+  const itens = JSON.stringify(
+    nfe.itens.map((i) => ({
+      n: i.n,
+      base: i.ibsCbsBase,
+      p_uf: i.pIbsUf,
+      p_mun: i.pIbsMun,
+      p_cbs: i.pCbs,
+      ibs: i.ibs,
+      cbs: i.cbs,
+    })),
+  );
+  await tx.execute(sql`
+    update ${documentoItem} set
+      ibs_cbs_base = x.base, p_ibs_uf = x.p_uf, p_ibs_mun = x.p_mun,
+      p_cbs = x.p_cbs, ibs = x.ibs, cbs = x.cbs
+    from jsonb_to_recordset(${itens}::jsonb) as x(
+      n int, base bigint, p_uf numeric, p_mun numeric, p_cbs numeric,
+      ibs bigint, cbs bigint
+    )
+    where ${documentoItem.documentoId} = ${doc.id} and ${documentoItem.n} = x.n`);
 }
