@@ -1,9 +1,15 @@
-import { type PlanoId, planoIds, planos } from "@gestor-financeiro/auth/planos";
+import {
+  addonFiscal,
+  type PlanoId,
+  planoIds,
+  planos,
+} from "@gestor-financeiro/auth/planos";
 import { assinatura } from "@gestor-financeiro/db/schema/abacatepay";
 import { contaFinanceira } from "@gestor-financeiro/db/schema/tesouraria";
 import {
   checkoutAssinatura,
   portalCliente,
+  produtoFiscal,
   produtos,
 } from "@gestor-financeiro/payments/lib/abacatepay";
 import { ORPCError } from "@orpc/server";
@@ -53,6 +59,13 @@ export const assinaturaModule = {
       },
       portal: !!row?.abacatepayClienteId && !!row.abacatepayCheckoutId,
       planos: catalogo(),
+      // Add-on: on sale with a product; contracted only on top of a paid plan.
+      fiscal: {
+        ...addonFiscal,
+        ativo: !!row?.fiscal,
+        ate: row?.fiscalAte ?? null,
+        aVenda: !!produtoFiscal,
+      },
     };
   }),
 
@@ -81,6 +94,34 @@ export const assinaturaModule = {
       });
       return { url };
     }),
+
+  /** Hosted checkout for the fiscal add-on; the webhook turns it on. */
+  assinarFiscal: gerenciar.handler(async ({ context }) => {
+    if (!produtoFiscal) {
+      throw new ORPCError("BAD_REQUEST", { message: "Add-on indisponível" });
+    }
+    const [row] = await context.tx.select().from(assinatura);
+    if (!row || context.plano.bloqueada) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Assine um plano antes de contratar o add-on",
+      });
+    }
+    if (row.fiscal) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "O add-on fiscal já está ativo",
+      });
+    }
+    const url = await checkoutAssinatura(
+      context.organizationId,
+      "fiscal",
+      produtoFiscal,
+    ).catch(() => {
+      throw new ORPCError("BAD_GATEWAY", {
+        message: "Não foi possível abrir o pagamento. Tente de novo.",
+      });
+    });
+    return { url };
+  }),
 
   /** AbacatePay customer portal: payments, card and cancellation. */
   portal: gerenciar.handler(async ({ context }) => {
