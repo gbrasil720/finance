@@ -1,0 +1,213 @@
+import { erpConexao } from "@gestor-financeiro/db/schema/integracao";
+import { env } from "@gestor-financeiro/env/server";
+import { ORPCError } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { can, exige } from "../../../index";
+import { log } from "../../helpers";
+import {
+  type Credenciais,
+  credenciaisInput,
+  erps,
+  finalDe,
+  nomesErp,
+  recebeBaixas,
+} from "./adaptadores";
+import { blingAutorizacao } from "./bling";
+import {
+  adaptadorDe,
+  cifrarCred,
+  decifrarCred,
+  mensagem,
+  novoEstado,
+} from "./sincronizar";
+
+// Connecting an ERP lets it write company data: admins only, with audit.
+const admin = can({ organization: ["update"] }).use(exige("api"));
+// Seeing and disconnecting stay possible in read-only mode.
+const adminLeitura = can(
+  { organization: ["update"] },
+  { mesmoBloqueada: true },
+);
+
+const erpInput = z.object({ erp: z.enum(erps) });
+
+export const callbackBling = () =>
+  `${env.BETTER_AUTH_URL}/api/erp/bling/callback`;
+
+const semChave = () => {
+  if (!(process.env.ERP_CRED_KEY ?? env.ERP_CRED_KEY)) {
+    throw new ORPCError("PRECONDITION_FAILED", {
+      message:
+        "Conectores de ERP desligados neste servidor (falta ERP_CRED_KEY)",
+    });
+  }
+};
+
+/** One row per ERP the company has connected; credentials never leave. */
+const listar = adminLeitura.handler(async ({ context }) => {
+  const rows = await context.tx.select().from(erpConexao);
+  return {
+    callbackBling: callbackBling(),
+    conexoes: rows.map((r) => {
+      let baixas = false;
+      try {
+        baixas = recebeBaixas(decifrarCred(r));
+      } catch {}
+      return {
+        id: r.id,
+        erp: r.erp as (typeof erps)[number],
+        nome: nomesErp[r.erp as (typeof erps)[number]],
+        status: r.status as "pendente" | "conectada" | "erro",
+        final: r.final,
+        recebeBaixas: baixas,
+        sincronizando: r.status !== "pendente" && r.proximaEm <= new Date(),
+        proximaEm: r.proximaEm,
+        ultimaSincronizacao: r.ultimaSincronizacao,
+        ultimoResumo: r.ultimoResumo,
+        ultimoErro: r.ultimoErro,
+        createdAt: r.createdAt,
+      };
+    }),
+  };
+});
+
+/**
+ * Saves the company's credentials (replacing earlier ones for that ERP).
+ * Omie, Protheus and SAP are tested first and refused if the ERP refuses
+ * them; Bling returns the URL where the admin authorizes Konto.
+ */
+const conectar = admin
+  .input(credenciaisInput)
+  .handler(async ({ context, input }) => {
+    semChave();
+    const org = context.organizationId;
+    const bling = input.erp === "bling";
+    if (!bling) {
+      try {
+        await adaptadorDe({
+          organizationId: org,
+          erp: input.erp,
+          credenciais: cifrarCred(org, input),
+        } as never).testar();
+      } catch (e) {
+        throw new ORPCError("BAD_REQUEST", { message: mensagem(e) });
+      }
+    }
+    const estado = bling ? novoEstado() : null;
+    const valores = {
+      credenciais: cifrarCred(org, input as Credenciais),
+      final: finalDe(input),
+      status: bling ? "pendente" : "conectada",
+      oauthEstado: estado?.hash ?? null,
+      ultimoErro: null,
+      proximaEm: new Date(),
+    };
+    const [row] = await context.tx
+      .insert(erpConexao)
+      .values({
+        ...valores,
+        organizationId: org,
+        erp: input.erp,
+        criadoPor: context.session.user.id,
+        // Payments already made before connecting are not sent back.
+        cursorBaixas: `${new Date().toISOString()}_00000000-0000-0000-0000-000000000000`,
+      })
+      .onConflictDoUpdate({
+        target: [erpConexao.organizationId, erpConexao.erp],
+        set: { ...valores, criadoPor: context.session.user.id },
+      })
+      .returning({ id: erpConexao.id });
+    await log(context, "conectar", "erp", row?.id as string, {
+      erp: input.erp,
+      final: valores.final,
+    });
+    return {
+      id: row?.id as string,
+      autorizarUrl:
+        bling && estado
+          ? blingAutorizacao(input.clientId, estado.estado)
+          : null,
+    };
+  });
+
+const achar = async (
+  tx: Parameters<Parameters<typeof admin.handler>[0]>[0]["context"]["tx"],
+  erp: string,
+) => {
+  const [row] = await tx
+    .select()
+    .from(erpConexao)
+    .where(eq(erpConexao.erp, erp));
+  if (!row) throw new ORPCError("NOT_FOUND", { message: "ERP não conectado" });
+  return row;
+};
+
+/** New authorization link for a Bling connection (expired or revoked). */
+const autorizarBling = admin.handler(async ({ context }) => {
+  semChave();
+  const row = await achar(context.tx, "bling");
+  const c = decifrarCred(row);
+  if (c.erp !== "bling") throw new ORPCError("BAD_REQUEST");
+  const estado = novoEstado();
+  await context.tx
+    .update(erpConexao)
+    .set({ oauthEstado: estado.hash })
+    .where(eq(erpConexao.id, row.id));
+  return { autorizarUrl: blingAutorizacao(c.clientId, estado.estado) };
+});
+
+/** One cheap call to the ERP with the saved credentials. */
+const testar = admin.input(erpInput).handler(async ({ context, input }) => {
+  semChave();
+  const row = await achar(context.tx, input.erp);
+  if (row.status === "pendente") {
+    return { ok: false, mensagem: "Falta autorizar o Konto no Bling" };
+  }
+  try {
+    return { ok: true, mensagem: await adaptadorDe(row).testar() };
+  } catch (e) {
+    return { ok: false, mensagem: mensagem(e) };
+  }
+});
+
+/** Queues a sync now; the server picks it up within about 30 seconds. */
+const sincronizar = admin
+  .input(erpInput)
+  .handler(async ({ context, input }) => {
+    const row = await achar(context.tx, input.erp);
+    if (row.status === "pendente") {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Autorize o Konto no Bling antes de sincronizar",
+      });
+    }
+    await context.tx
+      .update(erpConexao)
+      .set({ proximaEm: new Date() })
+      .where(eq(erpConexao.id, row.id));
+    await log(context, "sincronizar", "erp", row.id, { erp: input.erp });
+    return { ok: true };
+  });
+
+/** Deletes the connection and its credentials. Imported data stays. */
+const desconectar = adminLeitura
+  .input(erpInput)
+  .handler(async ({ context, input }) => {
+    const [row] = await context.tx
+      .delete(erpConexao)
+      .where(and(eq(erpConexao.erp, input.erp)))
+      .returning({ id: erpConexao.id });
+    if (!row)
+      throw new ORPCError("NOT_FOUND", { message: "ERP não conectado" });
+    await log(context, "desconectar", "erp", row.id, { erp: input.erp });
+    return { ok: true };
+  });
+
+export const erpModule = {
+  listar,
+  conectar,
+  autorizarBling,
+  testar,
+  sincronizar,
+  desconectar,
+};
