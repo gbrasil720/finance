@@ -34,6 +34,17 @@ export const aliquotaPadrao: Partial<Record<TributoRetencao, number>> = {
 /** CSRF of R$ 10,00 or less is not withheld (Lei 10.833/2003, art. 31, §3º). */
 export const DISPENSA_CSRF = 1000;
 
+/**
+ * Smallest amount a guide may carry (Lei 9.430/1996, art. 68). INSS below it
+ * is not withheld: IN RFB 2.110/2022, the waiver that was art. 120, I, of
+ * IN RFB 971/2009. IRRF below it is still withheld, but its DARF is not paid
+ * alone: it is added to the next DARF of the same code (art. 68, §1º).
+ * ponytail: the article number in IN 2.110 is for the accountant to confirm;
+ * IRRF under R$ 10 gets a warning, not an automatic merge into next month's
+ * guide.
+ */
+export const MINIMO_GUIA = 1000;
+
 export type RetencaoInput = {
   tributo: TributoRetencao;
   aliquota: number;
@@ -43,6 +54,8 @@ export type RetencaoInput = {
 export type Retencao = Required<RetencaoInput> & {
   valor: number; // centavos withheld; 0 when waived
   dispensada: boolean;
+  // IRRF under R$ 10: withheld, but paid with the next DARF of code 1708.
+  acumular: boolean;
 };
 
 /** base × rate, rounded half up to the centavo, in integers only. */
@@ -53,8 +66,8 @@ export function valorRetido(base: number, aliquota: number) {
 /**
  * Withholdings on a gross amount and what is left to pay the supplier.
  * Throws on a repeated tax, a base above the gross amount or nothing left.
- * ponytail: only CSRF has the R$ 10 waiver; IRRF and INSS are always
- * withheld (conservative: the payer answers for what it fails to withhold).
+ * CSRF up to R$ 10 and INSS under R$ 10 are waived; IRRF is always withheld
+ * (the payer answers for what it fails to withhold).
  */
 export function calcularRetencoes(bruto: number, itens: RetencaoInput[]) {
   const vistos = new Set<TributoRetencao>();
@@ -68,19 +81,27 @@ export function calcularRetencoes(bruto: number, itens: RetencaoInput[]) {
         `Base de ${nomesRetencao[i.tributo]} maior que o valor bruto`,
       );
     const calculado = valorRetido(base, i.aliquota);
-    const dispensada = i.tributo === "csrf" && calculado <= DISPENSA_CSRF;
+    const dispensada =
+      (i.tributo === "csrf" && calculado <= DISPENSA_CSRF) ||
+      (i.tributo === "inss" && calculado < MINIMO_GUIA);
+    const valor = dispensada ? 0 : calculado;
     return {
       tributo: i.tributo,
       aliquota: i.aliquota,
       base,
-      valor: dispensada ? 0 : calculado,
+      valor,
       dispensada,
+      acumular: precisaAcumular(i.tributo, valor),
     };
   });
   const total = retencoes.reduce((s, r) => s + r.valor, 0);
   if (total >= bruto) throw new Error("Retenções consomem todo o valor bruto");
   return { bruto, retencoes, total, liquido: bruto - total };
 }
+
+/** IRRF withheld under R$ 10: no DARF of its own (Lei 9.430/1996, art. 68). */
+export const precisaAcumular = (tributo: TributoRetencao, valor: number) =>
+  tributo === "irrf" && valor > 0 && valor < MINIMO_GUIA;
 
 /**
  * Legal due date of a withholding. IRRF and CSRF count from the payment: by
