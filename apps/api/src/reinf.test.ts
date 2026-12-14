@@ -232,7 +232,10 @@ describe.skipIf(!url)("EFD-Reinf", () => {
           await call<File>(f().reinfArquivo, {
             mes: "2027-03",
             ambiente: 1,
-            recibos: { [`R-4020-${PRESTADOR}.xml`]: recibo },
+            recibos: {
+              [`R-4020-${PRESTADOR}.xml`]: recibo,
+              "R-2010-00000000000000.xml": recibo,
+            },
           })
         ).arrayBuffer(),
       ),
@@ -241,6 +244,16 @@ describe.skipIf(!url)("EFD-Reinf", () => {
       `<indRetif>2</indRetif><nrRecibo>${recibo}</nrRecibo>`,
     );
     expect(ret).toContain("<tpAmb>1</tpAmb>");
+    // The audit log keeps only the receipts the month used.
+    const logs = await mod.db
+      .select({ data: mod.auditLog.data })
+      .from(mod.auditLog)
+      .where(mod.eq(mod.auditLog.organizationId, orgId));
+    expect(
+      logs
+        .map((l) => (l.data as { recibos?: object } | null)?.recibos ?? {})
+        .filter((r) => Object.keys(r).length),
+    ).toEqual([{ [`R-4020-${PRESTADOR}.xml`]: recibo }]);
     await expect(
       call(f().reinf, { mes: "2027-03", recibos: { "R-4020.xml": "123" } }),
     ).rejects.toThrow();
