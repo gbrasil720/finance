@@ -27,7 +27,13 @@ import {
 import { pessoaInput } from "../../cadastros";
 import { gravarPessoa, gravarTitulo, tituloInput } from "../api";
 import { pedir } from "../webhooks";
-import { adaptador, type Credenciais, type Erp, nomesErp } from "./adaptadores";
+import {
+  adaptador,
+  type Credenciais,
+  contaDe,
+  type Erp,
+  nomesErp,
+} from "./adaptadores";
 import { devolverBaixas } from "./baixas";
 import { blingToken, type CredBling } from "./bling";
 import {
@@ -250,7 +256,7 @@ export async function sincronizarConexao(
     );
     const b = a.baixar
       ? await devolverBaixas(
-          row,
+          { ...row, conta: contaDe(decifrarCred(row)) },
           a,
           (cursorBaixas) =>
             db.update(erpConexao).set({ cursorBaixas }).where(mesma(row)),

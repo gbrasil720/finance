@@ -198,6 +198,9 @@ export const erpBaixa = pgTable(
     tituloId: uuid("titulo_id")
       .notNull()
       .references(() => titulo.id, { onDelete: "cascade" }),
+    // Which ERP account got it (hash of App Key, Client Id or server and
+    // company): new credentials for another account never touch it.
+    conta: text("conta").default("").notNull(),
     pagoEm: date("pago_em").notNull(),
     valor: bigint("valor", { mode: "number" }).notNull(),
     codigo: text("codigo").notNull(),

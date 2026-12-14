@@ -86,9 +86,10 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     a: Adaptador,
     log: Parameters<typeof baixas.devolverBaixas>[3] = async () => {},
     cursorBaixas: string | null = null,
+    conta = "A",
   ) =>
     baixas.devolverBaixas(
-      { organizationId: org, erp, cursorBaixas },
+      { organizationId: org, erp, conta, cursorBaixas },
       a,
       async () => {},
       log,
@@ -268,5 +269,50 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
       ["2026-12-10", "estornada"],
       ["2026-12-11", "enviada"],
     ]);
+  });
+
+  test("pending payments stay with the ERP account they were sent to", async () => {
+    // Sent to account A, no answer came back.
+    const pendente = await titulo("k1");
+    const contaA = falso();
+    contaA.responder(() => {
+      throw new Error("socket hang up");
+    });
+    await rodar("k1", contaA.a);
+    expect((await marcas(pendente))[0]).toMatchObject({
+      status: "enviando",
+      conta: "A",
+    });
+
+    // The company now connects account B: A's pending send is not looked
+    // up nor sent there, and a reversal is not tried in B either.
+    const contaB = falso();
+    await rodar("k1", contaB.a, undefined, agora(), "B");
+    await pagarEm(pendente, null);
+    await pagarEm(pendente, "2026-12-11");
+    const r = await rodar("k1", contaB.a, undefined, null, "B");
+    expect(r.avisos.join()).toMatch(/outra conta do ERP/);
+    expect(contaB.recebidas).toEqual([]);
+    expect(contaB.estornadas).toEqual([]);
+    expect((await marcas(pendente)).map((m) => m.conta)).toEqual(["A"]);
+
+    // Same account, rotated secret: same conta, business as usual.
+    const { contaDe } = await import("./modules/integracao/erp/adaptadores");
+    const omie = (appSecret: string) =>
+      contaDe({ erp: "omie", appKey: "123", appSecret });
+    expect(omie("velho")).toBe(omie("novo"));
+    expect(contaDe({ erp: "omie", appKey: "456", appSecret: "x" })).not.toBe(
+      omie("x"),
+    );
+    const sap = (companyDb: string, senha: string) =>
+      contaDe({
+        erp: "sap",
+        url: "https://sap.empresa.com.br:50000",
+        companyDb,
+        usuario: "manager",
+        senha,
+      });
+    expect(sap("SBO_A", "1")).toBe(sap("sbo_a", "2"));
+    expect(sap("SBO_A", "1")).not.toBe(sap("SBO_B", "1"));
   });
 });

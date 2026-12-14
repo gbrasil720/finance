@@ -28,6 +28,7 @@ const naoExiste = (e: unknown) =>
 type Ctx = {
   org: string;
   erp: string;
+  conta: string;
   a: Adaptador;
   avisos: string[];
   log: (
@@ -39,7 +40,7 @@ type Ctx = {
 };
 
 /** What Konto says now: paid on which day, for which gross amount. */
-async function estado(org: string, ids: string[]) {
+async function estado(org: string, conta: string, ids: string[]) {
   if (!ids.length) return [];
   return withTenant(org, async (tx) => {
     const rows = await tx
@@ -58,14 +59,15 @@ async function estado(org: string, ids: string[]) {
       .select()
       .from(erpBaixa)
       .where(inArray(erpBaixa.tituloId, ids));
+    const vivas = marcas.filter(
+      (m) => !["estornada", "estorno_manual"].includes(m.status),
+    );
     return rows.map((t) => ({
       ...t,
       bruto: Number(t.bruto),
-      marcas: marcas.filter(
-        (m) =>
-          m.tituloId === t.id &&
-          !["estornada", "estorno_manual"].includes(m.status),
-      ),
+      marcas: vivas.filter((m) => m.tituloId === t.id && m.conta === conta),
+      // Sent to another account of this ERP (credentials replaced).
+      deOutraConta: vivas.some((m) => m.tituloId === t.id && m.conta !== conta),
     }));
   });
 }
@@ -91,6 +93,12 @@ async function conciliar(
   const ext = t.externoId as string;
   const base = { externoId: ext, natureza: t.natureza };
   const quer = t.pagoEm ? { pagoEm: t.pagoEm, valor: t.bruto } : null;
+  if (t.deOutraConta) {
+    // Its payment lives in the account the company connected before:
+    // nothing is sent to, or undone in, the account connected now.
+    c.avisos.push(`${t.descricao} tem baixa em outra conta do ERP: confira lá`);
+    return 0;
+  }
   let atual: Marca | undefined;
   for (const m of t.marcas) {
     if (quer && m.pagoEm === quer.pagoEm && m.valor === quer.valor && !atual) {
@@ -178,6 +186,7 @@ async function conciliar(
           id,
           organizationId: c.org,
           erp: c.erp,
+          conta: c.conta,
           tituloId: t.id,
           pagoEm: quer.pagoEm,
           valor: quer.valor,
@@ -266,7 +275,13 @@ async function conciliar(
  * saving the cursor after each page.
  */
 export async function devolverBaixas(
-  conexao: { organizationId: string; erp: string; cursorBaixas: string | null },
+  conexao: {
+    organizationId: string;
+    erp: string;
+    /** contaDe() of the credentials this run uses. */
+    conta: string;
+    cursorBaixas: string | null;
+  },
   a: Adaptador,
   salvarCursor: (cursor: string | null) => Promise<unknown>,
   log: Ctx["log"],
@@ -277,6 +292,7 @@ export async function devolverBaixas(
   const c: Ctx = {
     org,
     erp: conexao.erp,
+    conta: conexao.conta,
     a,
     avisos,
     log: (...x) =>
@@ -294,6 +310,7 @@ export async function devolverBaixas(
       .where(
         and(
           eq(erpBaixa.erp, conexao.erp),
+          eq(erpBaixa.conta, conexao.conta),
           or(
             and(
               inArray(erpBaixa.status, ["enviando", "falhou"]),
@@ -310,6 +327,7 @@ export async function devolverBaixas(
   );
   for (const t of await estado(
     org,
+    conexao.conta,
     pendentes.map((p) => p.id),
   )) {
     enviadas += await conciliar(c, t);
@@ -320,7 +338,8 @@ export async function devolverBaixas(
     const ids = pagina.itens
       .filter((t) => t.externoId?.startsWith(`${conexao.erp}:`))
       .map((t) => t.id);
-    for (const t of await estado(org, ids)) enviadas += await conciliar(c, t);
+    for (const t of await estado(org, conexao.conta, ids))
+      enviadas += await conciliar(c, t);
     cursor = pagina.proximo;
     await salvarCursor(cursor);
     if (pagina.itens.length < 100) break;

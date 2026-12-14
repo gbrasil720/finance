@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { urlValida } from "../webhooks";
 import { bling, type CredBling } from "./bling";
@@ -76,6 +77,25 @@ export function finalDe(c: Credenciais) {
   const id =
     c.erp === "omie" ? c.appKey : c.erp === "bling" ? c.clientId : c.usuario;
   return id.slice(-4);
+}
+
+/**
+ * Which ERP account the credentials reach (not which secret): the same
+ * account with a rotated secret keeps it, another account does not.
+ */
+export function contaDe(c: Credenciais) {
+  const id =
+    c.erp === "omie"
+      ? c.appKey
+      : c.erp === "bling"
+        ? c.clientId
+        : c.erp === "sap"
+          ? `${c.url}|${c.companyDb}`.toLowerCase()
+          : c.url.toLowerCase();
+  return createHash("sha256")
+    .update(`${c.erp}:${id}`)
+    .digest("hex")
+    .slice(0, 16);
 }
 
 export function adaptador(
