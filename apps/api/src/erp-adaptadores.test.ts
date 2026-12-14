@@ -617,7 +617,7 @@ describe("Bling", () => {
     await expect(a.estornar?.({ ...b, baixaId: "556" })).rejects.toThrow(
       /permissão Borderôs/,
     );
-    // Without the Borderôs scope: a paid conta's last borderô.
+    // Without the Borderôs scope nothing is guessed: the lookup fails.
     const semEscopo = bling(
       cred,
       falso([
@@ -633,9 +633,9 @@ describe("Bling", () => {
       async () => {},
       0,
     );
-    expect(await semEscopo.procurar?.({ ...b, externoId: "bling:cr:82" })).toBe(
-      "602",
-    );
+    await expect(
+      semEscopo.procurar?.({ ...b, externoId: "bling:cr:82" }),
+    ).rejects.toThrow(/HTTP 403/);
     // Undone by hand in Bling (no longer on the conta): nothing to delete.
     const antes = f.pedidos.length;
     await a.estornar?.({ ...b, baixaId: "999" });
