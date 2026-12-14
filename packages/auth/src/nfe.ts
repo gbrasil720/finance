@@ -84,7 +84,7 @@ const decodificar = (s: string) =>
 type Bloco = { attrs: string; corpo: string };
 
 /** Elements named `nome` (namespace prefix allowed), in order, not nested. */
-function blocos(
+export function blocos(
   texto: string,
   nome: string,
   limite = Number.POSITIVE_INFINITY,
@@ -109,17 +109,18 @@ function blocos(
   return out;
 }
 
-const primeiro = (texto: string, nome: string) => blocos(texto, nome, 1)[0];
-const bloco = (texto: string, nome: string) =>
+export const primeiro = (texto: string, nome: string) =>
+  blocos(texto, nome, 1)[0];
+export const bloco = (texto: string, nome: string) =>
   primeiro(texto, nome)?.corpo ?? "";
 
 /** Text of the first element `nome`; "" when absent or not plain text. */
-const tag = (b: string, nome: string) => {
+export const tag = (b: string, nome: string) => {
   const t = bloco(b, nome);
   return t.includes("<") ? "" : decodificar(t).trim();
 };
 
-const valor = (b: string, nome: string) => {
+export const valor = (b: string, nome: string) => {
   const t = tag(b, nome);
   if (!t) return 0;
   const n = centavosDe(t);
@@ -129,7 +130,7 @@ const valor = (b: string, nome: string) => {
   return n;
 };
 
-const documento = (b: string) => tag(b, "CNPJ") || tag(b, "CPF");
+export const documento = (b: string) => tag(b, "CNPJ") || tag(b, "CPF");
 
 /** pICMS "18.0000" as hundredths of a percent (1800). */
 const aliquota = (b: string, nome: string) => {
