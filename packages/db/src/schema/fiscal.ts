@@ -172,7 +172,6 @@ export const guiaFiscal = pgTable(
 /**
  * Simples Nacional and MEI setup for the DAS (one row per company): anexo of
  * the revenue on the notes, Fator R, and the figures informed by hand.
- * ponytail: folha12 and rbt12Ajuste are current values, not kept per month.
  */
 export const configSimples = pgTable(
   "config_simples",
@@ -185,6 +184,8 @@ export const configSimples = pgTable(
     fatorR: boolean("fator_r").notNull().default(false),
     folha12: bigint("folha12", { mode: "number" }),
     rbt12Ajuste: centavos("rbt12_ajuste"),
+    // YYYY-MM that folha12 and rbt12Ajuste refer to (valid there and the next).
+    referencia: text("referencia"),
     atividadeMei: text("atividade_mei").notNull().default("comercio"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .defaultNow()
