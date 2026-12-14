@@ -21,6 +21,7 @@ import { z } from "zod";
 import { pessoaInput } from "../cadastros";
 import { unico } from "../helpers";
 import { exigirAberta, limiteAprovacao } from "../pagar";
+import { retencoesDos, temRetencao } from "../pagar/retencoes";
 
 export const hashChave = (chave: string) =>
   crypto.createHash("sha256").update(chave).digest("hex");
@@ -179,18 +180,37 @@ const tituloInput = z.object({
 const statusTitulo = (t: typeof titulo.$inferSelect) =>
   t.canceladoEm ? "cancelado" : t.pagoEm ? "pago" : "aberto";
 
-const saida = (t: typeof titulo.$inferSelect) => ({
-  id: t.id,
-  externoId: t.externoId,
-  natureza: t.natureza,
-  descricao: t.descricao,
-  valor: t.valor,
-  vencimento: t.vencimento,
-  competencia: t.competencia,
-  status: statusTitulo(t),
-  pagoEm: t.pagoEm,
-  atualizadoEm: t.atualizadoEm,
-});
+type Retencoes = Awaited<ReturnType<typeof retencoesDos>>;
+
+/**
+ * A título as the ERP sees it. valor is what is paid or received; with
+ * withholdings, bruto adds them back and each one names its guide. A guide
+ * carries origemId: it belongs to that título, not to the ERP.
+ */
+const saida = (t: typeof titulo.$inferSelect, ret?: Retencoes) => {
+  const retencoes = (ret?.porTitulo.get(t.id) ?? []).map((r) => ({
+    tipo: r.tributo,
+    valor: r.valor,
+    guiaId: r.guia?.id ?? null,
+  }));
+  return {
+    id: t.id,
+    externoId: t.externoId,
+    natureza: t.natureza,
+    descricao: t.descricao,
+    valor: t.valor,
+    bruto: t.valor + retencoes.reduce((s, r) => s + r.valor, 0),
+    retencoes,
+    origemId: ret?.origens.get(t.id)?.id ?? null,
+    vencimento: t.vencimento,
+    competencia: t.competencia,
+    status: statusTitulo(t),
+    pagoEm: t.pagoEm,
+    atualizadoEm: t.atualizadoEm,
+  };
+};
+
+const comRetencoes = "Título com retenções: edite no app";
 
 /** Plan account, centre and person, by the ERP's own references. */
 async function resolver(tx: Tx, input: z.infer<typeof tituloInput>) {
@@ -344,6 +364,9 @@ export const apiPublica = {
           } catch (e) {
             throw new ORPCError("CONFLICT", { message: (e as Error).message });
           }
+          // The ERP sends the gross amount and knows no guides.
+          if (await temRetencao(context.tx, atual.id))
+            throw new ORPCError("CONFLICT", { message: comRetencoes });
           // Like an edit in the app, any real change voids the approval (the
           // supplier or boleto could be swapped); an identical resend does not.
           const reaprovar = (Object.keys(dados) as (keyof typeof dados)[]).some(
@@ -407,6 +430,8 @@ export const apiPublica = {
         } catch (e) {
           throw new ORPCError("CONFLICT", { message: (e as Error).message });
         }
+        if (await temRetencao(context.tx, t.id))
+          throw new ORPCError("CONFLICT", { message: comRetencoes });
         const [row] = await context.tx
           .update(titulo)
           .set({ canceladoEm: new Date() })
@@ -485,8 +510,12 @@ export async function titulosDesde(
     .orderBy(asc(titulo.atualizadoEm), asc(titulo.id))
     .limit(limite);
   const ultimo = rows.at(-1);
+  const ret = await retencoesDos(
+    tx,
+    rows.map((r) => r.id),
+  );
   return {
-    itens: rows.map(saida),
+    itens: rows.map((t) => saida(t, ret)),
     proximo: ultimo
       ? `${ultimo.atualizadoEm.toISOString()}_${ultimo.id}`
       : (apos ?? null),
