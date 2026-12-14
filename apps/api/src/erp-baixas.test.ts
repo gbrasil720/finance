@@ -145,12 +145,19 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     expect((await marcas(id))[0]).toMatchObject({ status: "enviando" });
 
     erp.responder(() => {});
-    expect((await rodar("g1", erp.a)).enviadas).toBe(1);
+    const logs: [string, boolean][] = [];
+    const r2 = await rodar("g1", erp.a, async (op, ok) => {
+      logs.push([op, ok]);
+    });
+    expect(r2.enviadas).toBe(1);
     expect(erp.recebidas).toHaveLength(1);
+    // Found in the ERP: settled, and no longer looks like a failed reversal.
     expect((await marcas(id))[0]).toMatchObject({
       status: "enviada",
       externoId: "B1",
+      erro: null,
     });
+    expect(logs).toEqual([["erp:g1:baixa", true]]);
 
     // An ERP that can neither dedupe nor be asked: checked by hand.
     const id2 = await titulo("g2");

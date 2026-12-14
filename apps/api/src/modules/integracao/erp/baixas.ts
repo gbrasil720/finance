@@ -208,7 +208,9 @@ async function conciliar(
         await atualizar(c.org, atual.id, {
           status: "enviada",
           externoId: achado,
+          erro: null,
         });
+        await c.log(`erp:${c.erp}:baixa`, true, ext);
         return 1;
       }
     } else if (!c.a.idempotente) {
@@ -235,8 +237,10 @@ async function conciliar(
     if (c.a.idempotente && repetido(e)) {
       await atualizar(c.org, m.id, {
         status: "enviada",
+        erro: null,
         tentativas: m.tentativas + 1,
       });
+      await c.log(`erp:${c.erp}:baixa`, true, ext);
       return 1;
     }
     const erro = e instanceof Error ? e.message.slice(0, 300) : String(e);
