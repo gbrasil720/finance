@@ -715,6 +715,71 @@ describe.skipIf(!url)("conectores de ERP", () => {
     }
   });
 
+  test("Protheus: a client listed after its supplier keeps the saved cadastro", async () => {
+    const { planoDaEmpresa } = await import(
+      "@gestor-financeiro/auth/plano-empresa"
+    );
+    const plano = await planoDaEmpresa(orgA);
+    const doc = "45.723.174/0001-10";
+    const gravar = (dados: Parameters<typeof sync.gravar>[2]) =>
+      mod.withTenant(orgA, (tx) =>
+        sync.gravar({ tx, organizationId: orgA, plano }, "totvs", dados),
+      );
+    // First sync: only the supplier exists.
+    await gravar({
+      pessoas: [
+        {
+          externoId: "totvs:sa2-F01",
+          nome: "Moinho Sul",
+          documento: doc,
+          cliente: false,
+          fornecedor: true,
+        },
+      ],
+      titulos: [],
+    });
+    // Then the same CNPJ appears as a client, listed first (SA1 before SA2).
+    const r = await gravar({
+      pessoas: [
+        {
+          externoId: "totvs:sa1-C01",
+          nome: "Moinho Sul",
+          documento: doc,
+          cliente: true,
+          fornecedor: false,
+        },
+        {
+          externoId: "totvs:sa2-F01",
+          nome: "Moinho Sul",
+          documento: doc,
+          cliente: false,
+          fornecedor: true,
+        },
+      ],
+      titulos: [
+        {
+          externoId: "totvs:se1-01-NF1-1",
+          natureza: "receber",
+          descricao: "NF 1",
+          valor: 50_000,
+          vencimento: "2026-12-30",
+          pessoa: "totvs:sa1-C01",
+          situacao: "aberto",
+        },
+      ],
+    });
+    expect(r.falhas).toEqual([]);
+    const [p] = await mod.withTenant(orgA, (tx) =>
+      tx
+        .select()
+        .from(cad.pessoa)
+        .where(mod.eq(cad.pessoa.externoId, "totvs:sa2-F01")),
+    );
+    expect(p).toMatchObject({ cliente: true, fornecedor: true });
+    const t = (await doErp()).find((x) => x.externoId === "totvs:se1-01-NF1-1");
+    expect(t?.pessoaId).toBe(p?.id);
+  });
+
   test("no manual sync is queued on a server without ERP_CRED_KEY", async () => {
     const antes = (await conexao()).proximaEm;
     const chave = process.env.ERP_CRED_KEY;

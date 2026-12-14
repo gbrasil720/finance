@@ -5,6 +5,7 @@ import { planoDaEmpresa } from "@gestor-financeiro/auth/plano-empresa";
 import type { Situacao } from "@gestor-financeiro/auth/planos";
 import { db } from "@gestor-financeiro/db";
 import { member } from "@gestor-financeiro/db/schema/auth";
+import { pessoa } from "@gestor-financeiro/db/schema/cadastros";
 import {
   erpConexao,
   integracaoLog,
@@ -368,10 +369,30 @@ export async function gravar(
     papel.set(t.pessoa, p);
   }
   // One CPF/CNPJ = one cadastro (Protheus has clients and suppliers apart).
+  // The id already saved stays the cadastro, whatever order the ERP lists
+  // them in: the other id of the same document points to it.
+  const salvas = new Set(
+    pessoas.length
+      ? (
+          await c.tx
+            .select({ ext: pessoa.externoId })
+            .from(pessoa)
+            .where(
+              inArray(
+                pessoa.externoId,
+                pessoas.map((p) => p.externoId),
+              ),
+            )
+        ).map((r) => r.ext)
+      : [],
+  );
+  const ordem = [...pessoas].sort(
+    (a, b) => Number(salvas.has(b.externoId)) - Number(salvas.has(a.externoId)),
+  );
   const porDocumento = new Map<string, PessoaErp>();
   const apelido = new Map<string, string>();
   const unicas: PessoaErp[] = [];
-  for (const p0 of pessoas) {
+  for (const p0 of ordem) {
     const usado = papel.get(p0.externoId);
     const p = {
       ...p0,
