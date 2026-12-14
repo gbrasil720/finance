@@ -161,7 +161,8 @@ export async function concluirBling(
         proximaEm: new Date(),
         versao: sql`${erpConexao.versao} + 1`,
       })
-      .where(eq(erpConexao.id, row.id));
+      // Reconnected while the code was being swapped: the new keys win.
+      .where(mesma(row));
     await recordAudit(tx, {
       organizationId: row.organizationId,
       userId: row.criadoPor,
