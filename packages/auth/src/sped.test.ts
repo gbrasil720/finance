@@ -808,4 +808,15 @@ describe("NF-e + CT-e + NFS-e", () => {
         expect(descr).toBe(`Unidade ${unid}`);
     }
   });
+
+  test("a service code never takes a product's", () => {
+    const venda = doc(50, { itens: [item({ codigo: "S170101" })] });
+    const r = contrib([venda, nfse(51, {})]);
+    const r0200 = r.filter(([x]) => x === "0200").map((x) => [x[1], x[6]]);
+    expect(r0200).toEqual([
+      ["S170101", "00"],
+      ["S170101-S", "09"],
+    ]);
+    expect(r.find(([x]) => x === "A170")?.[2]).toBe("S170101-S");
+  });
 });

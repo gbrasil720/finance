@@ -312,6 +312,7 @@ function registros0150a0200(
   comItens: DocSped[],
   contribuicoes: boolean,
   servicos: DocSped[] = [],
+  codServ: (d: DocSped) => string = () => "",
 ) {
   const partes = new Map<string, DocSped>();
   for (const d of docs.filter(temParte)) {
@@ -371,7 +372,7 @@ function registros0150a0200(
   // TIPO_ITEM 09 (serviços) with COD_LST, the LC 116 item ("17.01").
   const vistos = new Set<string>();
   for (const d of servicos) {
-    const cod = codServico(d, e.cnpj);
+    const cod = codServ(d);
     if (vistos.has(cod)) continue;
     vistos.add(cod);
     const c = d.servico?.codigo ?? "";
@@ -392,9 +393,16 @@ function registros0150a0200(
   }
 }
 
-/** Own code for a service, like codItem: cTribNac, CNPJ root for a supplier. */
-const codServico = (d: DocSped, cnpj: string) =>
-  `${proprio(d, cnpj) ? "" : `${d.emitenteDocumento.slice(0, 8)}-`}S${d.servico?.codigo || "0"}`;
+/**
+ * Own code for a service, like codItem: cTribNac, CNPJ root for a supplier.
+ * Products and services share 0200, so a code some cProd already took gets
+ * "-S" until it is free.
+ */
+function codServico(d: DocSped, cnpj: string, produtos: Set<string>) {
+  let cod = `${proprio(d, cnpj) ? "" : `${d.emitenteDocumento.slice(0, 8)}-`}S${d.servico?.codigo || "0"}`;
+  while (produtos.has(cod)) cod += "-S";
+  return cod;
+}
 
 type Grupo = {
   cst: string;
@@ -810,7 +818,12 @@ export function efdContribuicoes(
     "",
     "",
   );
-  registros0150a0200(f, e, docs, validos, true, servicos);
+  // One code space for 0200: products (C170) and services (A170).
+  const produtos = new Set(
+    validos.flatMap((d) => d.itens.map((i) => txt(codItem(d, i, e.cnpj)))),
+  );
+  const codServ = (d: DocSped) => codServico(d, e.cnpj, produtos);
+  registros0150a0200(f, e, docs, validos, true, servicos, codServ);
   f.fecha("0");
 
   // Bloco A: NFS-e prestadas (IND_OPER 1) and tomadas (0), one A170 each.
@@ -880,7 +893,7 @@ export function efdContribuicoes(
     f.add(
       "A170",
       1,
-      txt(codServico(d, e.cnpj)),
+      txt(codServ(d)),
       txt(s.descricao),
       vl(s.valor),
       vl(s.desconto),
