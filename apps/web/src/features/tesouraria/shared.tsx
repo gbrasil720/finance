@@ -1,3 +1,4 @@
+import { cn } from "@gestor-financeiro/ui/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { client } from "@/utils/orpc";
 import { UserError } from "../company/common";
@@ -33,10 +34,12 @@ export function Money({
   flow?: boolean;
 }) {
   return (
+    // Amounts break only at the space after "R$", never between digits.
     <span
-      className={
-        value < 0 ? "text-destructive" : flow ? "text-emerald-700" : undefined
-      }
+      className={cn(
+        "[overflow-wrap:normal]",
+        value < 0 ? "text-destructive" : flow && "text-emerald-700",
+      )}
     >
       {flow && value > 0 ? "＋" : ""}
       {currency.format(value / 100)}
