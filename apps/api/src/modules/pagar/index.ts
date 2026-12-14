@@ -1,10 +1,15 @@
 import type { Situacao } from "@gestor-financeiro/auth/planos";
+import type { TributoRetencao } from "@gestor-financeiro/auth/retencoes";
 import {
   centroCusto,
   conta,
   pessoa,
 } from "@gestor-financeiro/db/schema/cadastros";
-import { configFinanceira, titulo } from "@gestor-financeiro/db/schema/pagar";
+import {
+  configFinanceira,
+  retencao,
+  titulo,
+} from "@gestor-financeiro/db/schema/pagar";
 import {
   contaFinanceira,
   movimento,
@@ -30,6 +35,15 @@ import { can, exige, orgProcedure } from "../../index";
 import { achou, log, referencia } from "../helpers";
 import { contaAtiva } from "../tesouraria";
 import { hojeBR, somarDias, somarMeses, statusDe } from "./datas";
+import {
+  calcular,
+  gravarRetencoes,
+  iguais,
+  limparRetencoes,
+  reprogramarGuias,
+  retencoesDos,
+  retencoesInput,
+} from "./retencoes";
 
 export { hojeBR, somarDias, somarMeses, statusDe };
 
@@ -64,6 +78,8 @@ const dados = z.object({
   contaFinanceiraId: opcional(z.uuid()),
   documento: opcional(z.string().trim().max(60)),
   observacao: opcional(z.string().trim().max(1000)),
+  // With withholdings, valor is the gross amount and the título keeps the net.
+  retencoes: retencoesInput.optional(),
 });
 const cadastroInvalido =
   "Fornecedor, categoria, centro de custo ou conta não encontrado";
@@ -161,11 +177,22 @@ function titulos(natureza: Natureza) {
         .where(and(...where))
         .orderBy(asc(titulo.vencimento), asc(titulo.createdAt))
         .limit(1000);
-      return rows.map(({ titulo: t, ...nomes }) => ({
-        ...t,
-        ...nomes,
-        status: statusDe(t, hoje),
-      }));
+      const ret = await retencoesDos(
+        context.tx,
+        rows.map((r) => r.titulo.id),
+      );
+      return rows.map(({ titulo: t, ...nomes }) => {
+        const retencoes = ret.porTitulo.get(t.id) ?? [];
+        return {
+          ...t,
+          ...nomes,
+          status: statusDe(t, hoje),
+          bruto: t.valor + retencoes.reduce((s, r) => s + r.valor, 0),
+          retencoes,
+          // Set on a withholding guide: the título it was withheld from.
+          origem: ret.origens.get(t.id) ?? null,
+        };
+      });
     });
 
   const criar = lancar
@@ -183,7 +210,13 @@ function titulos(natureza: Natureza) {
           .optional(),
       }),
     )
-    .handler(async ({ context, input: { repetir, ...base } }) => {
+    .handler(async ({ context, input: { repetir, retencoes, ...base } }) => {
+      const calc = retencoes?.length ? calcular(base.valor, retencoes) : null;
+      if (calc && repetir) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Retenções valem para um título só, sem parcelas",
+        });
+      }
       const limite = await (natureza === "pagar"
         ? limiteAprovacao(context)
         : null);
@@ -198,7 +231,11 @@ function titulos(natureza: Natureza) {
         ...base,
         organizationId: context.organizationId,
         natureza,
-        valor: parcelado && i === 0 ? base.valor - parte * (vezes - 1) : parte,
+        valor: calc
+          ? calc.liquido
+          : parcelado && i === 0
+            ? base.valor - parte * (vezes - 1)
+            : parte,
         vencimento: somarMeses(base.vencimento, i),
         competencia:
           base.competencia && !parcelado
@@ -219,11 +256,14 @@ function titulos(natureza: Natureza) {
         context.tx.insert(titulo).values(linhas).returning(),
         cadastroInvalido,
       );
+      if (calc && criados[0])
+        await gravarRetencoes(context, criados[0], calc, limite);
       await log(context, "criar", "titulo", criados[0]?.id ?? "", {
         descricao: base.descricao,
         valor: base.valor,
         vezes,
         modo: repetir?.modo,
+        retencoes: calc?.retencoes,
       });
       return criados;
     });
@@ -237,12 +277,14 @@ function titulos(natureza: Natureza) {
       const limite = await (natureza === "pagar"
         ? limiteAprovacao(context)
         : null);
-      const d = input.dados;
+      const { retencoes, ...d } = input.dados;
+      const calc = retencoes?.length ? calcular(d.valor, retencoes) : null;
       const [row] = await referencia(
         context.tx
           .update(titulo)
           .set({
             ...d,
+            valor: calc ? calc.liquido : d.valor,
             // A full edit clears optional fields left empty.
             pessoaId: d.pessoaId ?? null,
             competencia: d.competencia ?? null,
@@ -260,8 +302,16 @@ function titulos(natureza: Natureza) {
           .returning(),
         cadastroInvalido,
       );
+      const novo = achou(row);
+      // A full edit also replaces the withholdings (none = remove them).
+      if (calc && (await iguais(context.tx, novo, calc))) {
+        await reprogramarGuias(context.tx, novo);
+      } else {
+        await limparRetencoes(context.tx, novo);
+        if (calc) await gravarRetencoes(context, novo, calc, limite);
+      }
       await log(context, "atualizar", "titulo", t.id, input.dados);
-      return achou(row);
+      return novo;
     });
 
   /** Batch settlement: each título becomes a saída (pagar) or entrada (receber). */
@@ -310,6 +360,8 @@ function titulos(natureza: Natureza) {
             contaFinanceiraId: contaPg.id,
           })
           .where(eq(titulo.id, t.id));
+        // IRRF/CSRF fall due from the actual payment date.
+        await reprogramarGuias(context.tx, { ...t, pagoEm: input.data });
         total += t.valor;
       }
       await log(context, natureza, "titulo", input.ids[0] ?? "", {
@@ -350,6 +402,7 @@ function titulos(natureza: Natureza) {
       const [atual] = await travar(context.tx, natureza, [input.id]);
       const t = achou(atual);
       exigirAberta(t);
+      await limparRetencoes(context.tx, t, true);
       await context.tx
         .update(titulo)
         .set({ canceladoEm: new Date() })
@@ -479,5 +532,54 @@ const carteira = orgProcedure.handler(async ({ context }) => {
   return { aging, devedores, ...prazos };
 });
 
+/**
+ * Taxes clients withheld on received títulos, by month of receipt: credits to
+ * offset against the company's own IRRF, CSRF, INSS and ISS.
+ */
+const retencoesSofridas = orgProcedure
+  .input(z.object({ ano: z.number().int().min(2000).max(2100) }))
+  .handler(async ({ context, input }) => {
+    const mes = sql<string>`to_char(${titulo.pagoEm}, 'YYYY-MM')`;
+    const rows = await context.tx
+      .select({
+        mes,
+        tributo: retencao.tributo,
+        valor: sql<number>`sum(${retencao.valor})::bigint`.mapWith(Number),
+      })
+      .from(retencao)
+      .innerJoin(titulo, eq(titulo.id, retencao.tituloId))
+      .where(
+        and(
+          eq(titulo.natureza, "receber"),
+          isNull(titulo.canceladoEm),
+          gte(titulo.pagoEm, `${input.ano}-01-01`),
+          lte(titulo.pagoEm, `${input.ano}-12-31`),
+        ),
+      )
+      .groupBy(mes, retencao.tributo)
+      .orderBy(mes);
+    type Mes = { mes: string; total: number } & Record<TributoRetencao, number>;
+    const meses = new Map<string, Mes>();
+    for (const r of rows) {
+      const m = meses.get(r.mes) ?? {
+        mes: r.mes,
+        irrf: 0,
+        csrf: 0,
+        inss: 0,
+        iss: 0,
+        total: 0,
+      };
+      m[r.tributo as TributoRetencao] = r.valor;
+      m.total += r.valor;
+      meses.set(r.mes, m);
+    }
+    return [...meses.values()];
+  });
+
 const { baixar: receber, ...receberBase } = titulos("receber");
-export const receberModule = { ...receberBase, receber, carteira };
+export const receberModule = {
+  ...receberBase,
+  receber,
+  carteira,
+  retencoes: retencoesSofridas,
+};
