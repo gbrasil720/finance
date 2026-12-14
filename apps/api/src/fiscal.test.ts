@@ -132,6 +132,23 @@ describe.skipIf(!url)("fiscal", () => {
     ]);
     expect(r[3]?.erro).toMatch(/não é desta empresa/);
 
+    // Supplier with an alphanumeric CNPJ: key and document keep the letters.
+    const alfa = nfe(9, {
+      emit: "A1B2C3D4000193",
+      dest: CNPJ,
+      icms: "0.00",
+      vProd: "1.00",
+      dia: "2026-07-10",
+    });
+    const [ra] = await call<{ situacao: string }[]>(f.importar, {
+      arquivos: [{ nome: "alfa.xml", xml: alfa.xml }],
+    });
+    expect(ra?.situacao).toBe("importada");
+    const [doc] = await call<{ chave: string; lado: string }[]>(f.listar, {
+      mes: "2026-07",
+    });
+    expect(doc).toMatchObject({ chave: alfa.chave, lado: "entrada" });
+
     const docs = await call<{ id: string; lado: string }[]>(f.listar, {
       mes: "2026-11",
     });

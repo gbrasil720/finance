@@ -107,6 +107,21 @@ describe("lerNfse", () => {
     expect(() => lerNfse(xmlNfse({ subst: "123" }))).toThrow(/substituída/);
   });
 
+  test("alphanumeric CNPJ in the key and the parties", () => {
+    const alfa = "355030822A1B2C3D4000193000000000000126110000012345";
+    const r = lerNfse(
+      xmlNfse({ chave: alfa, prest: "A1B2C3D4000193", toma: "12ABC34501DE35" }),
+    );
+    if (r?.tipo !== "nfse") throw new Error("tipo");
+    expect(r.nfse.chave).toBe(alfa);
+    expect(r.nfse.prestador.documento).toBe("A1B2C3D4000193");
+    expect(r.nfse.tomador.documento).toBe("12ABC34501DE35");
+    expect(ladoNfse(r.nfse, "12ABC34501DE35")).toBe("entrada");
+    expect(lerNfse(xmlCancelaNfse(alfa))).toMatchObject({
+      chave: alfa,
+    });
+  });
+
   test("withholding by the tomador", () => {
     const r = lerNfse(xmlNfse({ tpRet: "2" }));
     expect(r?.tipo === "nfse" && r.nfse.retencao).toBe("tomador");

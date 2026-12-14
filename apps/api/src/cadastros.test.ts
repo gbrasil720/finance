@@ -103,6 +103,36 @@ describe.skipIf(!url)("cadastros", () => {
     ).rejects.toThrow(/não encontrado/);
   });
 
+  test("pessoa: alphanumeric CNPJ (IN RFB 2.229/2024)", async () => {
+    const pessoa = c().pessoa;
+    const criada = await call<unknown, { documento: string }>(
+      pessoa.criar,
+      { nome: "Alfa Ltda", documento: "12.abc.345/01de-35", fornecedor: true },
+      a,
+    );
+    expect(criada.documento).toBe("12ABC34501DE35");
+    await expect(
+      call(
+        pessoa.criar,
+        { nome: "DV errado", documento: "12.ABC.345/01DE-36", cliente: true },
+        a,
+      ),
+    ).rejects.toThrow(/CPF ou CNPJ/);
+    await expect(
+      call(
+        pessoa.criar,
+        { nome: "Dup", documento: "12ABC34501DE35", cliente: true },
+        a,
+      ),
+    ).rejects.toThrow(/Já existe/);
+    const busca = await call<unknown, { nome: string }[]>(
+      pessoa.listar,
+      { busca: "12.abc" },
+      a,
+    );
+    expect(busca.map((p) => p.nome)).toEqual(["Alfa Ltda"]);
+  });
+
   test("pessoa: import reports bad and duplicate rows", async () => {
     const r = await call<
       unknown,

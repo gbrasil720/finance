@@ -95,6 +95,17 @@ describe("lerNfe", () => {
     expect(ladoDaEmpresa(r.nfe, "00000000000191")).toBeNull();
   });
 
+  test("keeps the letters of an alphanumeric CNPJ and key", () => {
+    const alfa = "35261212ABC34501DE35550010000012341000012345";
+    const r = lerNfe(xmlNfe({ emit: "12ABC34501DE35" }).replace(chave, alfa));
+    if (r.tipo !== "nfe") throw new Error("tipo");
+    expect(r.nfe.chave).toBe(alfa);
+    expect(r.nfe.emitente.documento).toBe("12ABC34501DE35");
+    expect(ladoDaEmpresa(r.nfe, "12ABC34501DE35")).toBe("saida");
+    const ev = `<procEventoNFe><evento><infEvento><chNFe>${alfa}</chNFe><tpEvento>110111</tpEvento></infEvento></evento><retEvento><infEvento><cStat>135</cStat></infEvento></retEvento></procEventoNFe>`;
+    expect(lerNfe(ev)).toEqual({ tipo: "cancelamento", chave: alfa });
+  });
+
   test("rejects unauthorized notes and other files", () => {
     expect(() => lerNfe(xmlNfe({ cStat: "110" }))).toThrow(/autorização/);
     expect(() => lerNfe("<a/>")).toThrow(/não é uma NF-e/);

@@ -635,11 +635,21 @@ function registrosD100Icms(f: Arquivo, e: EmpresaSped, d: DocSped) {
 }
 
 /**
- * COD_VER by year (Tabela 3.1.1 do Guia Prático): 019 for 2025, 020 for 2026.
+ * COD_VER by year (Tabela 3.1.1 do Guia Prático): 019 for 2025, 020 for 2026,
+ * 021 from 2027 (NT 2026.001: CNPJ of 0000/0100/0150 becomes C, so an
+ * alphanumeric CNPJ is written as it is).
  * ponytail: later years repeat the last known version; update yearly.
+ * ponytail: leiaute 020 (2026) still types those CNPJ fields as N; an
+ * alphanumeric CNPJ in a 2026 file goes out as it is, for the PVA to judge.
  */
 const versaoIcms = (mes: string) =>
-  mes < "2025-01" ? "018" : mes < "2026-01" ? "019" : "020";
+  mes < "2025-01"
+    ? "018"
+    : mes < "2026-01"
+      ? "019"
+      : mes < "2027-01"
+        ? "020"
+        : "021";
 
 /**
  * EFD ICMS/IPI of the month. `icms` is the month's ICMS line of the apuração,

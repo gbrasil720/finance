@@ -303,3 +303,49 @@ describe("EFD-Reinf", () => {
     ]);
   });
 });
+
+describe("EFD-Reinf com CNPJ alfanumérico (NT 03/2026)", () => {
+  const ALFA = "12ABC34501DE35";
+  const FORN = "A1B2C3D4000193";
+  const { eventos, pendencias } = gerar(
+    { ...empresa, cnpj: ALFA },
+    "2027-03",
+    [pgto({ documento: "a1.b2c.3d4/0001-93" })],
+    [serv({ documento: "A1.B2C.3D4/0001-93" })],
+    agora,
+  );
+
+  test("root, establishment and counterpart keep their letters", () => {
+    expect(pendencias).toEqual([]);
+    expect(eventos.map((e) => e.arquivo)).toEqual([
+      "R-1000.xml",
+      `R-2010-${FORN}.xml`,
+      "R-2099.xml",
+      `R-4020-${FORN}.xml`,
+      "R-4099.xml",
+    ]);
+    const xml = eventos.map((e) => e.xml).join("");
+    expect(new Set(tags(xml, "nrInsc"))).toEqual(new Set(["12ABC345"]));
+    expect(new Set(tags(xml, "nrInscEstab"))).toEqual(new Set([ALFA]));
+    expect(tags(xml, "cnpjPrestador")).toEqual([FORN]);
+    expect(tags(xml, "cnpjBenef")).toEqual([FORN]);
+  });
+
+  test("event Id: alphanumeric root, zero-filled to 14 (Manual 2.8, 2.5)", () => {
+    for (const e of eventos)
+      expect(e.xml).toMatch(/ id="ID112ABC345000000\d{19}"/);
+  });
+
+  test("a CNPJ with a wrong check digit is a pending item", () => {
+    const r = gerar(
+      { ...empresa, cnpj: ALFA },
+      "2027-03",
+      [pgto({ documento: "A1B2C3D4000194" })],
+      [],
+      agora,
+    );
+    expect(r.pendencias).toEqual([
+      'Informe o CPF/CNPJ do favorecido de "Consultoria"',
+    ]);
+  });
+});

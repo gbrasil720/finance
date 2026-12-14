@@ -1,4 +1,5 @@
 import { isValidCnpj, normalizeCnpj } from "@gestor-financeiro/auth/cnpj";
+import { Alert } from "@gestor-financeiro/ui/components/alert";
 import { Badge } from "@gestor-financeiro/ui/components/badge";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Input } from "@gestor-financeiro/ui/components/input";
@@ -197,6 +198,8 @@ function PersonForm({
   );
   const action = useAction();
   const lookup = useAction();
+  // 14 positions is a CNPJ (letters allowed in the first 12); flag a bad DV.
+  const cnpjErrado = normalizeCnpj(doc).length === 14 && !isValidCnpj(doc);
   return (
     <Modal
       title={person ? "Editar cadastro" : "Novo cadastro"}
@@ -229,9 +232,18 @@ function PersonForm({
             <Input
               value={doc}
               onChange={(e) => setDoc(e.target.value)}
+              autoCapitalize="characters"
+              spellCheck={false}
+              aria-invalid={cnpjErrado}
               disabled={lookup.busy}
             />
           </Label>
+          {cnpjErrado && (
+            <Alert variant="destructive">
+              CNPJ inválido: os dígitos verificadores (os 2 últimos) não
+              conferem.
+            </Alert>
+          )}
           {isValidCnpj(doc) && (
             <Button
               type="button"

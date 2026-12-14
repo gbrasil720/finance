@@ -2,7 +2,14 @@
 // nfeProc/cteProc file the issuer sends, and the cancellation event
 // (procEventoNFe/procEventoCTe 110111).
 
+import { normalizeCnpj } from "./cnpj";
 import { centavosDe } from "./ofx";
+
+/**
+ * Access key: the issuer's CNPJ sits in it, so it may carry letters since
+ * jul/2026 (NT Conjunta 2025.001, CNPJ alfanumérico).
+ */
+export const CHAVE = /^[0-9A-Z]{44}$/;
 
 export type ItemNfe = {
   n: number;
@@ -141,7 +148,9 @@ export const valor = (b: string, nome: string) => {
   return n;
 };
 
-export const documento = (b: string) => tag(b, "CNPJ") || tag(b, "CPF");
+/** CNPJ (letters kept: IN RFB 2.229/2024) or CPF, normalized. */
+export const documento = (b: string) =>
+  normalizeCnpj(tag(b, "CNPJ") || tag(b, "CPF"));
 
 /** pICMS "18.0000" as hundredths of a percent (1800). */
 const aliquota = (b: string, nome: string) => {
@@ -201,7 +210,7 @@ function lerCancelamento(xml: string, evento: string): LeituraNfe {
     throw new Error("Cancelamento sem registro da SEFAZ");
   }
   const chave = tag(evento, "chNFe") || tag(evento, "chCTe");
-  if (!/^\d{44}$/.test(chave)) throw new Error("Chave de acesso inválida");
+  if (!CHAVE.test(chave)) throw new Error("Chave de acesso inválida");
   return { tipo: "cancelamento", chave };
 }
 
@@ -213,7 +222,7 @@ export function lerNfe(xml: string): LeituraNfe {
   if (cte) return lerCte(xml, cte);
 
   const inf = primeiro(xml, "infNFe");
-  const chave = /\sId="NFe(\d{44})"/.exec(inf?.attrs ?? "")?.[1];
+  const chave = /\sId="NFe([0-9A-Z]{44})"/.exec(inf?.attrs ?? "")?.[1];
   if (!inf || !chave) throw new Error("Arquivo não é uma NF-e nem CT-e");
   const corpo = inf.corpo;
   const cStat = tag(bloco(xml, "protNFe"), "cStat");
@@ -292,7 +301,7 @@ export function lerNfe(xml: string): LeituraNfe {
  * ICMS (only vICMS of ICMS00/20/90 counts); the accountant handles those.
  */
 function lerCte(xml: string, inf: Bloco): LeituraNfe {
-  const chave = /\sId="CTe(\d{44})"/.exec(inf.attrs)?.[1];
+  const chave = /\sId="CTe([0-9A-Z]{44})"/.exec(inf.attrs)?.[1];
   if (!chave) throw new Error("Arquivo não é um CT-e");
   const corpo = inf.corpo;
   if (!["100", "150"].includes(tag(bloco(xml, "protCTe"), "cStat"))) {

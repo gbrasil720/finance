@@ -4,7 +4,12 @@
 // Out of scope: signature and transmission. Each event goes out unsigned, for
 // the accountant to sign with the company's A1 certificate and transmit.
 
-import { isValidCnpj, isValidCpf, type RegimeTributario } from "./cnpj";
+import {
+  isValidCnpj,
+  isValidCpf,
+  normalizeCnpj,
+  type RegimeTributario,
+} from "./cnpj";
 
 export const eventosReinf = [
   "R-1000",
@@ -198,7 +203,7 @@ export function gerarReinf({
   // R-2010/R-2020 take a CNPJ only: INSS withheld from a CPF (autônomo) goes
   // to the eSocial (S-1200), not to the Reinf.
   const servicos = todosServicos.filter((s) => {
-    if (digitos(s.documento).length !== 11) return true;
+    if (normalizeCnpj(s.documento ?? "").length !== 11) return true;
     avisos.push(
       `INSS de "${s.titulo}" (pessoa física) vai pelo eSocial, não pela Reinf`,
     );
@@ -216,7 +221,7 @@ export function gerarReinf({
   const pf: PagamentoReinf[] = [];
   const pj: PagamentoReinf[] = [];
   for (const p of pagamentos) {
-    const doc = digitos(p.documento);
+    const doc = normalizeCnpj(p.documento ?? "");
     if (doc.length === 11 && isValidCpf(doc)) {
       // CSRF (Lei 10.833/2003, art. 30) is withheld from PJ only.
       if (p.csrf)
@@ -231,7 +236,7 @@ export function gerarReinf({
     }
   }
   for (const s of servicos) {
-    const doc = digitos(s.documento);
+    const doc = normalizeCnpj(s.documento ?? "");
     if (doc.length !== 14 || !isValidCnpj(doc))
       pendencias.push(
         `Informe o CNPJ do ${s.lado === "tomado" ? "prestador" : "tomador"} de "${s.titulo}"`,
@@ -248,6 +253,7 @@ export function gerarReinf({
       pendencias.push(`Recibo inválido para ${arquivo}: ${recibo}`);
   if (pendencias.length) return { eventos: [], pendencias, avisos };
 
+  // Root of 8 positions, alphanumeric since NT 03/2026 (leiaute 2.1.2).
   const raiz = empresa.cnpj.slice(0, 8);
   const stamp = agora.toISOString().replace(/\D/g, "").slice(0, 14);
   let seq = 0;
@@ -284,7 +290,9 @@ export function gerarReinf({
     resumo: Omit<ResumoEvento, "evento" | "arquivo">,
   ) => {
     const [schema, tag] = schemas[evento];
-    // ID + tpInsc + nrInsc in 14 digits + AAAAMMDDHHMMSS + sequence (5).
+    // ID + tpInsc + nrInsc in 14 positions (the root, zero-filled) +
+    // AAAAMMDDHHMMSS + sequence (5). Manual do Desenvolvedor 2.8 item 2.5:
+    // the root may hold letters, e.g. ID1A2CD567H000000...
     const id = `ID1${raiz}000000${stamp}${String(++seq).padStart(5, "0")}`;
     const xml = `<?xml version="1.0" encoding="UTF-8"?><Reinf xmlns="http://www.reinf.esocial.gov.br/schemas/${schema}/v2_01_02"><${tag} id="${id}">${corpo}</${tag}></Reinf>`;
     const arquivo = arquivoDe(evento, resumo.contraparte);
@@ -368,7 +376,7 @@ export function gerarReinf({
   const porParte = (lado: ServicoReinf["lado"]) =>
     agrupar(
       servicos.filter((s) => s.lado === lado),
-      (s) => digitos(s.documento),
+      (s) => normalizeCnpj(s.documento ?? ""),
     );
   const tomados = porParte("tomado");
   for (const [doc, lista] of tomados)
