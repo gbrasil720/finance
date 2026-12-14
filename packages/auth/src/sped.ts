@@ -1012,7 +1012,46 @@ export function efdContribuicoes(
     }
   }
   f.fecha("D");
-  f.vazio("F");
+
+  // F600: PIS/COFINS withheld on the NFS-e prestadas, one per fonte
+  // pagadora (Lei 10.833/03 art. 30), matching VL_RET of M200/M600.
+  // ponytail: IND_NAT_RET 03 (PJ de direito privado), COD_REC 5952 and
+  // DT_RET = the latest competência of that tomador: the payment date is not
+  // read; public bodies (01/02) need the accountant.
+  const fontes = new Map<
+    string,
+    { dt: string; base: number; pis: number; cofins: number }
+  >();
+  for (const d of servicos) {
+    const s = d.servico;
+    if (d.lado !== "saida" || !s || s.pisRetido + s.cofinsRetido === 0)
+      continue;
+    const cnpj = d.destinatarioDocumento;
+    const x = fontes.get(cnpj) ?? { dt: d.emissao, base: 0, pis: 0, cofins: 0 };
+    if (d.emissao > x.dt) x.dt = d.emissao;
+    x.base += s.valor;
+    x.pis += s.pisRetido;
+    x.cofins += s.cofinsRetido;
+    fontes.set(cnpj, x);
+  }
+  f.abre("F", fontes.size > 0);
+  if (fontes.size) f.add("F010", e.cnpj);
+  for (const [cnpj, x] of fontes) {
+    f.add(
+      "F600",
+      "03",
+      data(x.dt),
+      vl(x.base),
+      vl(x.pis + x.cofins),
+      "5952",
+      real ? "0" : "1",
+      cnpj,
+      vl(x.pis),
+      vl(x.cofins),
+      "0", // IND_DEC 0: the company is the beneficiary
+    );
+  }
+  f.fecha("F");
   f.vazio("I");
 
   f.abre("M", true);
@@ -1079,8 +1118,8 @@ export function efdContribuicoes(
     }
     // ponytail: credit carried from earlier months goes in VL_TOT_CRED_DESC_ANT
     // without its bloco 1 control (1100/1500); the accountant fills it in.
-    // ponytail: the retention controls (F600 and 1300/1700) are not
-    // written; the accountant fills them in when there is VL_RET.
+    // ponytail: withholding carried from earlier months has no 1300/1700
+    // control; the accountant fills it in.
     f.add(
       reg.cons,
       vl(real ? t.debito : 0),

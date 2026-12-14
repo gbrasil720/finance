@@ -731,4 +731,28 @@ describe("NF-e + CT-e + NFS-e", () => {
     expect(p.filter(([x]) => x === "D100")).toHaveLength(0);
     expect(p.filter(([x]) => x === "D200")).toHaveLength(1);
   });
+
+  test("F600 per fonte pagadora matches VL_RET of M200/M600", () => {
+    const r = contrib(todos);
+    const f600 = r.filter(([x]) => x === "F600");
+    expect(r.find(([x]) => x === "F010")?.[1]).toBe(CNPJ);
+    expect(f600).toEqual([
+      [
+        "F600",
+        "03",
+        "10112026",
+        "1000,00",
+        "36,50",
+        "5952",
+        "0",
+        FORN,
+        "6,50",
+        "30,00",
+        "0",
+      ],
+    ]);
+    expect(r.find(([x]) => x === "M200")?.[5]).toBe(f600[0]?.[8]);
+    expect(r.find(([x]) => x === "M600")?.[5]).toBe(f600[0]?.[9]);
+    expect(contrib(docs).find(([x]) => x === "F001")?.[1]).toBe("1");
+  });
 });
