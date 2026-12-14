@@ -99,6 +99,4 @@ export function adaptador(
 
 /** Whether payments made in Konto go back to this ERP. */
 export const recebeBaixas = (c: Credenciais) =>
-  c.erp === "omie" ||
-  (c.erp === "bling" && !!c.portadorId) ||
-  (c.erp === "sap" && !!c.contaBaixa);
+  c.erp === "omie" || c.erp === "bling" || (c.erp === "sap" && !!c.contaBaixa);

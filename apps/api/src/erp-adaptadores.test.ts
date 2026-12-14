@@ -342,7 +342,16 @@ describe("Bling", () => {
         {
           json: {
             data: [
-              { id: 70, situacao: 1, vencimento: "2026-12-30", valor: 99.9 },
+              // Shape seen on the live API: contato and formaPagamento come
+              // along even though the OpenAPI lists neither.
+              {
+                id: 70,
+                situacao: 1,
+                vencimento: "2026-12-30",
+                valor: 99.9,
+                contato: { id: 6 },
+                formaPagamento: { id: 0 },
+              },
               { id: 71, situacao: 5, vencimento: "2026-12-01", valor: 5 },
             ],
           },
@@ -426,6 +435,7 @@ describe("Bling", () => {
         valor: 9990,
         vencimento: "2026-12-30",
         competencia: undefined,
+        pessoa: "bling:6",
         situacao: "aberto",
       },
       expect.objectContaining({
@@ -470,15 +480,37 @@ describe("Bling", () => {
       historico: "Baixa registrada no Konto (K0123456789abcdef012)",
       valorRecebido: 99.9,
     });
-    // No endpoint reverses a baixa in Bling.
-    expect(a.estornar).toBeUndefined();
   });
 
-  test("no portador = no baixas; 429 is a clear message", async () => {
+  test("no portador: baixa goes to Bling's Caixa; procurar and estornar", async () => {
     const f = falso([
       [
-        () => true,
-        { status: 429, json: { error: { type: "TOO_MANY_REQUESTS" } } },
+        (p) => p.url.endsWith("/contas/receber/80/baixar"),
+        { json: { data: { bordero: { id: 555 } } } },
+      ],
+      [
+        (p) => p.url.endsWith("/contas/receber/80"),
+        // Live shape of a paid conta: its borderôs are listed.
+        { json: { data: { id: 80, situacao: 2, saldo: 0, borderos: [555] } } },
+      ],
+      [
+        (p) => p.url.endsWith("/contas/receber/81"),
+        { json: { data: { id: 81, situacao: 1, saldo: 10, borderos: [] } } },
+      ],
+      [
+        (p) => p.method === "DELETE" && p.url.endsWith("/borderos/555"),
+        { status: 204, texto: "" },
+      ],
+      [
+        (p) => p.method === "DELETE",
+        {
+          status: 403,
+          json: {
+            error: { type: "insufficient_scope" },
+            error_description:
+              "The request requires higher privileges than provided by the access token",
+          },
+        },
       ],
     ]);
     const a = bling(
@@ -487,8 +519,66 @@ describe("Bling", () => {
       async () => {},
       0,
     );
-    expect(a.baixar).toBeUndefined();
-    await expect(a.testar()).rejects.toThrow(/Limite de requisições do Bling/);
+    const b = {
+      codigo: "K0123456789abcdef012",
+      externoId: "bling:cr:80",
+      natureza: "receber" as const,
+      valor: 1000,
+      data: "2026-12-14",
+    };
+    expect(await a.baixar?.(b)).toEqual({ baixaId: "555" });
+    expect(corpo(f.pedidos.at(-1) as Pedido)).not.toHaveProperty("portador");
+    expect(await a.procurar?.(b)).toBe("555");
+    expect(await a.procurar?.({ ...b, externoId: "bling:cr:81" })).toBeNull();
+    await a.estornar?.({ ...b, baixaId: "555" });
+    expect(f.pedidos.at(-1)).toMatchObject({
+      method: "DELETE",
+      url: "https://api.bling.com.br/Api/v3/borderos/555",
+    });
+    // Without the Borderôs scope the reversal says what to do.
+    await expect(a.estornar?.({ ...b, baixaId: "556" })).rejects.toThrow(
+      /permissão Borderôs/,
+    );
+  });
+
+  test("validation errors show Bling's field messages; 429 is clear", async () => {
+    const v = falso([
+      [
+        () => true,
+        {
+          status: 400,
+          json: {
+            error: {
+              type: "VALIDATION_ERROR",
+              message: "Não foi possível baixar a conta a receber",
+              description:
+                "A conta a receber não pode ser baixada, pois ocorreram problemas em sua baixa.",
+              fields: [
+                { code: 2, msg: "Esta conta já foi baixada.", element: null },
+              ],
+            },
+          },
+        },
+      ],
+    ]);
+    await expect(
+      bling(cred, v.http, async () => {}, 0).baixar?.({
+        codigo: "K0123456789abcdef012",
+        externoId: "bling:cr:80",
+        natureza: "receber",
+        valor: 1000,
+        data: "2026-12-14",
+      }),
+    ).rejects.toThrow(/Esta conta já foi baixada/);
+    const f = falso([
+      [
+        () => true,
+        { status: 429, json: { error: { type: "TOO_MANY_REQUESTS" } } },
+      ],
+    ]);
+    await expect(
+      bling(cred, f.http, async () => {}, 0).testar(),
+    ).rejects.toThrow(/Limite de requisições do Bling/);
   });
 });
 

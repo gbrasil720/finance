@@ -6,12 +6,17 @@
 // https://developer.bling.com.br/aplicativos, https://developer.bling.com.br/limites
 // and the OpenAPI behind https://developer.bling.com.br/referencia. There:
 // list items of contas a pagar carry only {id, situacao, vencimento, valor}
-// (receber adds dataEmissao), no contact; date filters span at most a year
+// (receber adds dataEmissao). The live API also sends contato {id} on both
+// lists (checked against a trial account), so títulos keep their pessoa
+// when it is there; date filters span at most a year
 // (receber defaults to the last year); /baixar takes valorRecebido for both
-// and answers bordero.id; no endpoint reverses a baixa.
+// and answers bordero.id. Checked live: /baixar works without portador and
+// categoria (the account's Caixa is used), and DELETE /borderos/{id} undoes
+// a baixa but needs the app's "Borderôs" scope.
 import {
   type Adaptador,
   type Baixa,
+  type BaixaEnviada,
   centavos,
   chave,
   dia,
@@ -38,9 +43,17 @@ const AUTORIZAR = "https://www.bling.com.br/Api/v3/oauth/authorize";
 export const blingAutorizacao = (clientId: string, estado: string) =>
   `${AUTORIZAR}?${new URLSearchParams({ response_type: "code", client_id: clientId, state: estado })}`;
 
+// Validation errors carry the real reason in fields[].msg ("Esta conta já
+// foi baixada"); description alone is generic.
 const erroBling = (b: Record<string, unknown>) => {
-  const e = b.error as { message?: string; description?: string } | undefined;
-  return e?.description || e?.message;
+  const e = b.error as
+    | { message?: string; description?: string; fields?: { msg?: string }[] }
+    | undefined;
+  const campos = (e?.fields ?? []).map((f) => f.msg).filter(Boolean);
+  return (
+    [e?.description || e?.message, ...campos].filter(Boolean).join(" ") ||
+    (b.error_description as string | undefined)
+  );
 };
 
 /** Code or refresh token for a new access token; returns updated creds. */
@@ -83,6 +96,8 @@ type Conta = {
   vencimento?: string;
   dataEmissao?: string;
   valor?: number;
+  // Not in the OpenAPI, but sent by the live API on both lists.
+  contato?: { id?: number };
 };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -152,18 +167,39 @@ export function bling(
       return { itens: data, proxima: data.length === 100 };
     });
 
+  const caminhoConta = (b: Baixa) =>
+    `/contas/${b.natureza === "pagar" ? "pagar" : "receber"}/${b.externoId.split(":").at(-1)}`;
+
+  /**
+   * A send without answer: the conta lists its borderôs. ponytail: a paid
+   * conta's last borderô is taken as ours (a baixa made by hand in Bling
+   * meanwhile would be counted); reading the borderô's historico needs the
+   * Borderôs scope.
+   */
+  async function procurar(b: Baixa) {
+    const r = await get<{
+      data?: { situacao?: number; borderos?: number[] };
+    }>(caminhoConta(b));
+    const d = r?.data;
+    const ultimo = d?.borderos?.at(-1);
+    return ultimo && (d?.situacao === 2 || d?.situacao === 3)
+      ? String(ultimo)
+      : null;
+  }
+
   const tituloDe =
     (natureza: "pagar" | "receber") =>
     (x: Conta): TituloErp => ({
       externoId: `bling:${natureza === "pagar" ? "cp" : "cr"}:${chave(x.id)}`,
       natureza,
-      // ponytail: the list has no history, document or contact; reading each
+      // ponytail: the list has no history or document; reading each
       // conta's detail costs one request (3/s). Konto keeps what was typed.
       descricao: `${natureza === "pagar" ? "Conta a pagar" : "Conta a receber"} Bling ${x.id}`,
       descricaoProvisoria: true,
       valor: centavos(x.valor),
       vencimento: dia(x.vencimento),
       competencia: dia(x.dataEmissao) || undefined,
+      pessoa: x.contato?.id ? `bling:${chave(x.contato.id)}` : undefined,
       // situacao: 1 aberto, 2 pago, 3 parcial, 4 devolvido, 5 cancelado,
       // 6 devolvido parcial, 7 confirmado. ponytail: parcial and devolvido
       // parcial stay open for the full amount.
@@ -233,29 +269,41 @@ export function bling(
       };
     },
 
-    baixar: inicial.portadorId
-      ? async (b: Baixa) => {
-          const id = b.externoId.split(":").at(-1);
-          // Same body for pagar and receber: valorRecebido is the gross
-          // amount, per the v3 OpenAPI. Bling cannot dedupe a resend.
-          const r = await get<
-            { data?: { bordero?: { id?: number } } } & {
-              bordero?: { id?: number };
-            }
-          >(
-            `/contas/${b.natureza === "pagar" ? "pagar" : "receber"}/${id}/baixar`,
-            "POST",
-            {
-              data: b.data,
-              usarDataVencimento: false,
-              portador: { id: Number(inicial.portadorId) },
-              historico: `Baixa registrada no Konto (${b.codigo})`,
-              valorRecebido: b.valor / 100,
-            },
-          );
-          const bordero = r?.data?.bordero?.id ?? r?.bordero?.id;
-          return { baixaId: bordero ? String(bordero) : null };
+    async baixar(b: Baixa) {
+      const r = await get<
+        { data?: { bordero?: { id?: number } } } & {
+          bordero?: { id?: number };
         }
-      : undefined,
+      >(`${caminhoConta(b)}/baixar`, "POST", {
+        data: b.data,
+        usarDataVencimento: false,
+        // Without a portador Bling uses the account's Caixa.
+        ...(inicial.portadorId
+          ? { portador: { id: Number(inicial.portadorId) } }
+          : {}),
+        historico: `Baixa registrada no Konto (${b.codigo})`,
+        // Same body for pagar and receber: valorRecebido is the gross amount.
+        valorRecebido: b.valor / 100,
+      });
+      const bordero = r?.data?.bordero?.id ?? r?.bordero?.id;
+      return { baixaId: bordero ? String(bordero) : null };
+    },
+
+    procurar,
+
+    async estornar(b: BaixaEnviada) {
+      const id = b.baixaId ?? (await procurar(b));
+      if (!id) return;
+      try {
+        await get(`/borderos/${id}`, "DELETE");
+      } catch (e) {
+        if (e instanceof ErroErp && /HTTP 403/.test(e.message)) {
+          throw new ErroErp(
+            "O aplicativo do Bling não tem a permissão Borderôs: estorne a baixa no Bling, ou marque a permissão, salve e autorize de novo.",
+          );
+        }
+        throw e;
+      }
+    },
   };
 }
