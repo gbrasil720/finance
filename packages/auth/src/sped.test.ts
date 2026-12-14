@@ -656,4 +656,39 @@ describe("NF-e + CT-e + NFS-e", () => {
       "13,30",
     ]);
   });
+
+  const contrib = (ds: DocSped[], regime: "real" | "presumido" = "real") => {
+    const ap2 = apurar(regime, m, "2026-11");
+    const x = (t: string) => ap2?.find((y) => y.tributo === t) as never;
+    return registros(
+      efdContribuicoes(
+        { ...empresa, regime },
+        "2026-11",
+        ds,
+        m[0] as never,
+        x("pis"),
+        x("cofins"),
+      ),
+    );
+  };
+  const icmsDe = (ds: DocSped[]) =>
+    registros(efdIcmsIpi(empresa, "2026-11", ds, l("icms"), "2026-12-20"));
+  const tomado = (n: number, o: Partial<DocSped> = {}) =>
+    cte(n, {
+      lado: "entrada",
+      emitenteDocumento: TRANSP,
+      emitenteNome: "Transportes",
+      destinatarioDocumento: CNPJ,
+      ...o,
+    });
+
+  test("CT-e SER has 3 positions, as in the key", () => {
+    const r = icmsDe([tomado(40), tomado(41, { serie: "" })]);
+    expect(r.filter(([x]) => x === "D100").map((x) => x[6])).toEqual([
+      "001",
+      "000",
+    ]);
+    expect(contrib([tomado(40)]).find(([x]) => x === "D100")?.[6]).toBe("001");
+    expect(contrib([cte(42, {})]).find(([x]) => x === "D200")?.[3]).toBe("001");
+  });
 });

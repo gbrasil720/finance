@@ -101,6 +101,8 @@ export type DocSped = {
 };
 
 const ehCte = (d: DocSped) => d.modelo === "57";
+/** SER of a CT-e: 3 positions, "000" without series, as in its key. */
+const serieCte = (d: DocSped) => d.serie.padStart(3, "0");
 const ehNfse = (d: DocSped) => d.modelo === "nfse";
 
 export const arquivosSped = ["icms-ipi", "contribuicoes"] as const;
@@ -556,7 +558,7 @@ function registrosD100Icms(f: Arquivo, e: EmpresaSped, d: DocSped) {
       "",
       "57",
       "02",
-      d.serie,
+      serieCte(d),
       "",
       d.numero,
       d.chave,
@@ -573,7 +575,7 @@ function registrosD100Icms(f: Arquivo, e: EmpresaSped, d: DocSped) {
     parteDe(d, e.cnpj).doc,
     "57",
     t?.tipo === "1" ? "06" : "00", // 06: documento complementar
-    d.serie,
+    serieCte(d),
     "",
     d.numero,
     d.chave,
@@ -936,7 +938,7 @@ export function efdContribuicoes(
       parteDe(d, e.cnpj).doc,
       "57",
       t?.tipo === "1" ? "06" : "00",
-      d.serie,
+      serieCte(d),
       "",
       d.numero,
       d.chave,
@@ -985,7 +987,7 @@ export function efdContribuicoes(
         "D200",
         "57",
         d.transporte?.tipo === "1" ? "06" : "00",
-        d.serie,
+        serieCte(d),
         "",
         d.numero,
         d.numero,
