@@ -192,7 +192,10 @@ export function pedir(
             cookies: res.headers["set-cookie"] ?? [],
           });
         });
-        res.on("error", reject);
+        res.on("error", (e) => {
+          clearTimeout(prazo);
+          reject(e);
+        });
       },
     );
     const prazo = setTimeout(
