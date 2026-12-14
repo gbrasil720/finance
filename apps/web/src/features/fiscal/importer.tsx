@@ -54,12 +54,12 @@ export function Importer({ company }: { company: string }) {
   }
   return (
     <Card className="panel">
-      <h2>Importar NF-e</h2>
+      <h2>Importar NF-e e CT-e</h2>
       <FileDrop
         accept=".xml"
         disabled={!!count}
         onFiles={start}
-        hint="NF-e autorizadas e eventos de cancelamento · Até 50 XML de 1 MB cada"
+        hint="NF-e e CT-e autorizados e eventos de cancelamento · Até 50 XML de 1 MB cada"
       />
       <div hidden={!count && !results.length} aria-live="polite">
         <p>
@@ -73,7 +73,7 @@ export function Importer({ company }: { company: string }) {
               key={r.id}
               className="flex flex-wrap items-center gap-2 py-2 text-sm"
             >
-              <span className="mr-auto">{r.nome}</span>
+              <span className="mr-auto min-w-0 wrap-anywhere">{r.nome}</span>
               <span className="rounded-full bg-stone-100 px-2 py-1">
                 {labels[r.situacao]}
               </span>
