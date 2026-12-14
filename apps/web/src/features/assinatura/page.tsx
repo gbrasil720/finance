@@ -38,7 +38,10 @@ export function SubscriptionPage({
   const [target, setTarget] = useState(() => sessionStorage.getItem(key));
   // The webhook can take longer than the polling window: keep waiting quietly.
   const [late, setLate] = useState(false);
-  const confirmed = data?.status === "ativa" && data.plano === target;
+  const confirmed =
+    target === "fiscal"
+      ? data?.fiscal.ativo
+      : data?.status === "ativa" && data.plano === target;
   function dismiss() {
     sessionStorage.removeItem(key);
     setTarget(null);
@@ -61,6 +64,10 @@ export function SubscriptionPage({
     };
   }, [confirmed, key, late, refetch, target]);
   if (!data) return isError ? <Retry /> : <p>Carregando assinatura…</p>;
+  const { fiscal } = data;
+  const until =
+    fiscal.ate && fiscal.ate.getTime() > Date.now() ? fiscal.ate : null;
+  const trial = data.status === "teste";
   const days = daysLeft(data.ate);
   const pending = !!target && !confirmed;
   return (
@@ -131,6 +138,59 @@ export function SubscriptionPage({
           </div>
         )}
         {!admin && <p>Peça a um administrador para gerenciar a assinatura.</p>}
+      </Card>
+      <Card id="fiscal" className="panel scroll-mt-20">
+        <div className="line">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2>Add-on Fiscal e tributário</h2>
+            {(fiscal.ativo || until) && (
+              <span className={pill}>
+                {fiscal.ativo
+                  ? "Ativo"
+                  : `Ativo até ${until?.toLocaleDateString("pt-BR")}`}
+              </span>
+            )}
+          </div>
+          <span>
+            <strong>{currency.format(fiscal.preco / 100)}</strong> / mês
+          </span>
+        </div>
+        <p>
+          Importe NF-e, estime ICMS, IPI, PIS e COFINS por mês e lance guias em
+          contas a pagar.
+        </p>
+        {fiscal.ativo ? (
+          <p>Para cancelar o add-on, acesse Gerenciar pagamento.</p>
+        ) : (
+          !until && (
+            <>
+              {trial && <p>O módulo fiscal já está incluído no teste.</p>}
+              {!fiscal.aVenda && (
+                <p>O add-on ainda não está disponível para contratação.</p>
+              )}
+              {trial || !data.plano || data.bloqueada ? (
+                <p>Escolha um plano antes de contratar o add-on.</p>
+              ) : (
+                fiscal.aVenda &&
+                admin && (
+                  <Button
+                    className="self-start"
+                    disabled={action.busy || pending}
+                    onClick={() =>
+                      action.run(async () => {
+                        const { url } = await client.assinatura.assinarFiscal();
+                        sessionStorage.setItem(key, "fiscal");
+                        location.assign(url);
+                      })
+                    }
+                  >
+                    Contratar add-on
+                  </Button>
+                )
+              )}
+            </>
+          )
+        )}
       </Card>
       {action.feedback}
       {!data.planos.length ? (

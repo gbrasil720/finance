@@ -19,7 +19,7 @@ function Page() {
           Fiscal é um módulo adicional pago para importar NF-e, consultar
           impostos e lançar guias em contas a pagar.
         </p>
-        <Link className="underline" to="/assinatura">
+        <Link className="underline" to="/assinatura" hash="fiscal">
           Ver assinatura
         </Link>
       </Card>
