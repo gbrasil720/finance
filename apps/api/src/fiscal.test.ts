@@ -26,6 +26,24 @@ const nfe = (
   };
 };
 
+const cte = (
+  n: number,
+  emit: string,
+  dest: string,
+  icms: string,
+  dia = "2026-12-05",
+) => {
+  const chave = `35${dia.slice(2, 4)}${dia.slice(5, 7)}${emit}57001${String(n).padStart(9, "0")}1${String(n).padStart(9, "0")}`;
+  return {
+    chave,
+    xml: `<cteProc><CTe><infCte Id="CTe${chave}"><ide><CFOP>5353</CFOP><natOp>Frete</natOp><mod>57</mod><serie>1</serie><nCT>${n}</nCT><dhEmi>${dia}T10:00:00-03:00</dhEmi><tpCTe>0</tpCTe><toma3><toma>3</toma></toma3></ide>
+<emit><CNPJ>${emit}</CNPJ><xNome>Transportadora</xNome></emit><rem><CNPJ>00000000000191</CNPJ><xNome>Rem</xNome></rem><dest><CNPJ>${dest}</CNPJ><xNome>Tomador</xNome></dest>
+<vPrest><vTPrest>1000.00</vTPrest></vPrest><imp><ICMS><ICMS00><CST>00</CST><vBC>1000.00</vBC><vICMS>${icms}</vICMS></ICMS00></ICMS>
+<IBSCBS><CST>000</CST><gIBSCBS><vBC>1000.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF></gIBSUF><vIBS>1.00</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>9.00</vCBS></gCBS></gIBSCBS></IBSCBS></imp></infCte></CTe>
+<protCTe><infProt><cStat>100</cStat></infProt></protCTe></cteProc>`,
+  };
+};
+
 describe.skipIf(!url)("fiscal", () => {
   let mod: Awaited<ReturnType<typeof loadApp>>;
   const run = `fi${Date.now()}`;
@@ -149,18 +167,25 @@ describe.skipIf(!url)("fiscal", () => {
   });
 
   test("CT-e: tomador takes cost and ICMS credit, transportadora revenue and debit; CBS/IBS informative", async () => {
+    // Own company, so December stays clean for the other tests.
+    const h = await mod.signUp(`t${run}@teste.dev`);
+    await mod.auth.api.createOrganization({
+      headers: h,
+      body: {
+        name: `Frete ${run}`,
+        slug: `t${run}`,
+        cnpj: CNPJ,
+        regimeTributario: "presumido",
+      },
+    });
+    const call = async <O = unknown>(
+      fn: Parameters<typeof mod.call>[0],
+      input: unknown,
+    ) =>
+      mod.call(fn, input as never, {
+        context: await mod.ctx(h),
+      }) as Promise<O>;
     const f = mod.appRouter.fiscal;
-    const cte = (n: number, emit: string, dest: string, icms: string) => {
-      const chave = `352612${emit}57001${String(n).padStart(9, "0")}1${String(n).padStart(9, "0")}`;
-      return {
-        chave,
-        xml: `<cteProc><CTe><infCte Id="CTe${chave}"><ide><CFOP>5353</CFOP><natOp>Frete</natOp><mod>57</mod><serie>1</serie><nCT>${n}</nCT><dhEmi>2026-12-05T10:00:00-03:00</dhEmi><tpCTe>0</tpCTe><toma3><toma>3</toma></toma3></ide>
-<emit><CNPJ>${emit}</CNPJ><xNome>Transportadora</xNome></emit><rem><CNPJ>00000000000191</CNPJ><xNome>Rem</xNome></rem><dest><CNPJ>${dest}</CNPJ><xNome>Tomador</xNome></dest>
-<vPrest><vTPrest>1000.00</vTPrest></vPrest><imp><ICMS><ICMS00><CST>00</CST><vBC>1000.00</vBC><vICMS>${icms}</vICMS></ICMS00></ICMS>
-<IBSCBS><CST>000</CST><gIBSCBS><vBC>1000.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF></gIBSUF><vIBS>1.00</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>9.00</vCBS></gCBS></gIBSCBS></IBSCBS></imp></infCte></CTe>
-<protCTe><infProt><cStat>100</cStat></infProt></protCTe></cteProc>`,
-      };
-    };
     const tomado = cte(1, "99888777000166", CNPJ, "120.00");
     const emitido = cte(2, CNPJ, "99888777000166", "70.00");
     const alheio = cte(3, "99888777000166", "55444333000122", "1.00");
@@ -210,6 +235,58 @@ describe.skipIf(!url)("fiscal", () => {
         { tributo: "ibs", debito: 100, credito: 100 },
       ],
     });
+
+    // A CT-e follows the accountant's class like any note item.
+    const tomadoId = (
+      await call<{ id: string; lado: string }[]>(f.listar, {
+        mes: "2026-12",
+        lado: "entrada",
+      })
+    )[0]?.id as string;
+    const [frete] = await call<{ id: string }[]>(f.itens, { id: tomadoId });
+    const reclassificar = (classe: "outro" | null) =>
+      call(f.reclassificar, { id: frete?.id, classe, incluiTotal: null });
+    await reclassificar("outro");
+    expect(
+      (await call<Ap>(f.apuracao, { mes: "2026-12" })).linhas.find(
+        (l) => l.tributo === "icms",
+      )?.credito,
+    ).toBe(0);
+    await reclassificar(null);
+
+    // Notes imported before IBS/CBS were read: importing again fills them.
+    const { documentoFiscal, documentoItem } = await import(
+      "@gestor-financeiro/db/schema/fiscal"
+    );
+    await mod.db
+      .update(documentoFiscal)
+      .set({ ibs: 0, cbs: 0 })
+      .where(mod.eq(documentoFiscal.chave, tomado.chave));
+    await mod.db
+      .update(documentoItem)
+      .set({ ibsCbsBase: 0, pCbs: 0, ibs: 0, cbs: 0 })
+      .where(mod.eq(documentoItem.documentoId, tomadoId));
+    expect(
+      (
+        await call<{ situacao: string }[]>(f.importar, {
+          arquivos: [{ nome: "de-novo.xml", xml: tomado.xml }],
+        })
+      )[0]?.situacao,
+    ).toBe("duplicada");
+    expect(await call(f.itens, { id: tomadoId })).toEqual([
+      expect.objectContaining({
+        ibsCbsBase: 100000,
+        pCbs: 0.9,
+        cbs: 900,
+        ibs: 100,
+        // Everything else stays as it was.
+        icms: 12000,
+        classe: null,
+      }),
+    ]);
+    expect(
+      (await call<Ap>(f.apuracao, { mes: "2026-12" })).reforma.linhas[0],
+    ).toMatchObject({ credito: 900 });
 
     // CT-e cancellation: the freight taken leaves the books.
     const cancel = `<procEventoCTe><eventoCTe><infEvento><tpEvento>110111</tpEvento><chCTe>${tomado.chave}</chCTe></infEvento></eventoCTe><retEventoCTe><infEvento><cStat>135</cStat></infEvento></retEventoCTe></procEventoCTe>`;
@@ -393,6 +470,8 @@ describe.skipIf(!url)("fiscal", () => {
           icms: "900.00",
           vProd: "5000.00",
         }),
+        // CT-e: left out of the SPED files (no C100), without errors.
+        cte(13, "99888777000166", CNPJ, "60.00", "2026-11-12"),
       ].map((n, i) => ({ nome: `${i}.xml`, xml: n.xml })),
     });
     const baixar = async (arquivo: string) =>
