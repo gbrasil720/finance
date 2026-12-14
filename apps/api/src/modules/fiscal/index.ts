@@ -688,7 +688,12 @@ export const fiscalModule = {
     await log(context, "gerar-reinf", "reinf", input.mes, {
       eventos: r.eventos.map((e) => e.arquivo),
       ambiente: input.ambiente,
-      recibos: input.recibos,
+      // Only the receipts used: the input may name files the month lacks.
+      recibos: Object.fromEntries(
+        r.eventos
+          .filter((e) => input.recibos[e.arquivo])
+          .map((e) => [e.arquivo, input.recibos[e.arquivo]]),
+      ),
     });
     return new File(
       [zip(r.eventos.map((e) => ({ nome: e.arquivo, texto: e.xml })))],
