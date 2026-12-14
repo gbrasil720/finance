@@ -405,38 +405,50 @@ export const apiPublica = {
         limite: z.coerce.number().int().min(1).max(500).default(100),
       }),
     )
-    .handler(async ({ context, input }) => {
-      const [data, id] = input.apos?.split("_") ?? [];
-      const desde = data ? new Date(data) : null;
-      if (desde && (Number.isNaN(desde.getTime()) || !id)) {
-        throw new ORPCError("BAD_REQUEST", { message: "Cursor inválido" });
-      }
-      // Changes made in the same instant are ordered by id, so no page skips one.
-      // ponytail: a 10 s settle window so a slow transaction that commits an
-      // older timestamp is not skipped; use a change sequence if that is not enough.
-      const ate = new Date(Date.now() - 10_000);
-      const rows = await context.tx
-        .select()
-        .from(titulo)
-        .where(
-          and(
-            lt(titulo.atualizadoEm, ate),
-            desde && id
-              ? or(
-                  gt(titulo.atualizadoEm, desde),
-                  and(eq(titulo.atualizadoEm, desde), gt(titulo.id, id)),
-                )
-              : undefined,
-          ),
-        )
-        .orderBy(asc(titulo.atualizadoEm), asc(titulo.id))
-        .limit(input.limite);
-      const ultimo = rows.at(-1);
-      return {
-        itens: rows.map(saida),
-        proximo: ultimo
-          ? `${ultimo.atualizadoEm.toISOString()}_${ultimo.id}`
-          : (input.apos ?? null),
-      };
-    }),
+    .handler(({ context, input }) =>
+      titulosDesde(context.tx, input.apos, input.limite),
+    ),
 };
+
+/**
+ * Títulos changed after the cursor, oldest first, and the next cursor. Shared
+ * by GET /titulos and the outbound webhooks.
+ */
+export async function titulosDesde(
+  tx: Tx,
+  apos: string | null | undefined,
+  limite: number,
+) {
+  const [data, id] = apos?.split("_") ?? [];
+  const desde = data ? new Date(data) : null;
+  if (desde && (Number.isNaN(desde.getTime()) || !id)) {
+    throw new ORPCError("BAD_REQUEST", { message: "Cursor inválido" });
+  }
+  // Changes made in the same instant are ordered by id, so no page skips one.
+  // ponytail: a 10 s settle window so a slow transaction that commits an
+  // older timestamp is not skipped; use a change sequence if that is not enough.
+  const ate = new Date(Date.now() - 10_000);
+  const rows = await tx
+    .select()
+    .from(titulo)
+    .where(
+      and(
+        lt(titulo.atualizadoEm, ate),
+        desde && id
+          ? or(
+              gt(titulo.atualizadoEm, desde),
+              and(eq(titulo.atualizadoEm, desde), gt(titulo.id, id)),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(asc(titulo.atualizadoEm), asc(titulo.id))
+    .limit(limite);
+  const ultimo = rows.at(-1);
+  return {
+    itens: rows.map(saida),
+    proximo: ultimo
+      ? `${ultimo.atualizadoEm.toISOString()}_${ultimo.id}`
+      : (apos ?? null),
+  };
+}
