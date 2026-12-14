@@ -19,7 +19,7 @@ const nfe = (
   return {
     chave,
     xml: `<nfeProc><NFe><infNFe Id="NFe${chave}"><ide><mod>55</mod><serie>1</serie><nNF>${n}</nNF><dhEmi>${o.dia ?? "2026-11-10"}T10:00:00-03:00</dhEmi><tpNF>1</tpNF></ide>
-<emit><CNPJ>${o.emit}</CNPJ><xNome>Emitente</xNome></emit><dest><CNPJ>${o.dest}</CNPJ><xNome>Destino</xNome></dest>
+<emit><CNPJ>${o.emit}</CNPJ><xNome>Emitente</xNome><enderEmit><xLgr>Rua A</xLgr><nro>1</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><UF>SP</UF></enderEmit></emit><dest><CNPJ>${o.dest}</CNPJ><xNome>Destino</xNome><enderDest><xLgr>Rua A</xLgr><nro>1</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><UF>SP</UF></enderDest></dest>
 <det nItem="1"><prod><xProd>Item</xProd><NCM>11010010</NCM><CFOP>5102</CFOP><vProd>${o.vProd}</vProd></prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS></ICMS00></ICMS></imposto></det>
 <total><ICMSTot><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS><vProd>${o.vProd}</vProd><vNF>${o.vProd}</vNF></ICMSTot></total></infNFe></NFe>
 <protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>`,
@@ -37,7 +37,7 @@ const cte = (
   return {
     chave,
     xml: `<cteProc><CTe><infCte Id="CTe${chave}"><ide><CFOP>5353</CFOP><natOp>Frete</natOp><mod>57</mod><serie>1</serie><nCT>${n}</nCT><dhEmi>${dia}T10:00:00-03:00</dhEmi><tpCTe>0</tpCTe><cMunIni>3550308</cMunIni><cMunFim>3304557</cMunFim><toma3><toma>3</toma></toma3></ide>
-<emit><CNPJ>${emit}</CNPJ><xNome>Transportadora</xNome></emit><rem><CNPJ>00000000000191</CNPJ><xNome>Rem</xNome></rem><dest><CNPJ>${dest}</CNPJ><xNome>Tomador</xNome></dest>
+<emit><CNPJ>${emit}</CNPJ><xNome>Transportadora</xNome><enderEmit><xLgr>Rua A</xLgr><nro>1</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><UF>SP</UF></enderEmit></emit><rem><CNPJ>00000000000191</CNPJ><xNome>Rem</xNome></rem><dest><CNPJ>${dest}</CNPJ><xNome>Tomador</xNome></dest>
 <vPrest><vTPrest>1000.00</vTPrest></vPrest><imp><ICMS><ICMS00><CST>00</CST><vBC>1000.00</vBC><vICMS>${icms}</vICMS></ICMS00></ICMS>
 <IBSCBS><CST>000</CST><gIBSCBS><vBC>1000.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF></gIBSUF><vIBS>1.00</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>9.00</vCBS></gCBS></gIBSCBS></IBSCBS></imp></infCte></CTe>
 <protCTe><infProt><cStat>100</cStat></infProt></protCTe></cteProc>`,
@@ -733,6 +733,16 @@ describe.skipIf(!url)("fiscal", () => {
     await expect(baixar("icms-ipi")).rejects.toThrow(
       /Complete o cadastro da empresa: UF, Inscrição estadual/,
     );
+    type Pend = { tipo: string; acao: string; mensagem: string }[];
+    const pendencias = (arquivo: string) =>
+      c<Pend>(f.spedPendencias, { mes: "2026-11", arquivo });
+    expect(await pendencias("contribuicoes")).toEqual([
+      {
+        tipo: "bloqueio",
+        acao: "empresa",
+        mensagem: expect.stringContaining("Município do contador (IBGE)"),
+      },
+    ]);
 
     const atualizar = (data: Record<string, string>) =>
       mod.auth.api.updateOrganization({
@@ -752,7 +762,9 @@ describe.skipIf(!url)("fiscal", () => {
       contadorCpf: "529.982.247-25",
       contadorCrc: "SP 123456",
       contadorEmail: "ana@contab.dev",
+      contadorCodigoMunicipio: "3550308",
     });
+    expect(await pendencias("icms-ipi")).toEqual([]);
 
     const linhas = (bytes: Uint8Array) =>
       new TextDecoder("latin1")
