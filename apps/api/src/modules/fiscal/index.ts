@@ -32,6 +32,7 @@ import {
 import {
   arquivosSped,
   camposFaltando,
+  ctesSemTrajeto,
   type DocSped,
   efdContribuicoes,
   efdIcmsIpi,
@@ -57,7 +58,6 @@ import {
   inArray,
   isNull,
   lte,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -272,15 +272,8 @@ async function dasDe(
 }
 
 /**
- * The month's notes for the SPED files, with their items. Cancelled notes stay
- * only when issued by the company (C100 with COD_SIT 02).
- * ponytail: CT-e (modelo 57) is left out: it belongs in D100/D190 (EFD
- * ICMS/IPI) and D101/D105 (Contribuições), not in C100. E110 still takes the
- * CT-e ICMS from the apuração, so the PVA may point at the gap to the C190
- * sums; add the D block when the accountant needs it.
- * ponytail: NFS-e are left out too: services go in block A (A100/A170) of
- * the EFD-Contribuições, while M200/M600 already include their revenue from
- * the apuração; add block A when the accountant needs it.
+ * The month's NF-e, CT-e and NFS-e for the SPED files, with their items.
+ * Cancelled documents stay only when issued by the company (COD_SIT 02).
  */
 async function docsSped(tx: Tx, mes: string, cnpj: string) {
   const docs = await tx
@@ -290,7 +283,6 @@ async function docsSped(tx: Tx, mes: string, cnpj: string) {
       and(
         gte(documentoFiscal.emissao, `${mes}-01`),
         lte(documentoFiscal.emissao, fimDoMes(mes)),
-        notInArray(documentoFiscal.modelo, ["57", "nfse"]),
         or(
           isNull(documentoFiscal.canceladaEm),
           eq(documentoFiscal.emitenteDocumento, cnpj),
@@ -315,6 +307,19 @@ async function docsSped(tx: Tx, mes: string, cnpj: string) {
       ...d,
       lado: d.lado as DocSped["lado"],
       cancelada: d.canceladaEm !== null,
+      servico:
+        d.modelo === "nfse"
+          ? {
+              codigo: d.servicoCodigo ?? "",
+              descricao: d.servicoDescricao ?? "",
+              valor: d.servicos,
+              desconto: d.descontoIncondicionado,
+              iss: d.iss,
+              pisRetido: d.pisRetido,
+              cofinsRetido: d.cofinsRetido,
+              emitida: d.emitidaEm,
+            }
+          : null,
       itens: itens
         .filter((i) => i.documentoId === d.id)
         .map((i) => ({ ...i, classe: i.classe as ClasseItem | null })),
@@ -579,6 +584,13 @@ export const fiscalModule = {
         });
       }
       const docs = await docsSped(context.tx, input.mes, empresa.cnpj);
+      const semTrajeto = ctesSemTrajeto(docs);
+      if (semTrajeto.length) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `Importe de novo o XML destes CT-e para ler o trajeto e o frete: ${semTrajeto.map((d) => d.numero).join(", ")}`,
+          data: { cte: semTrajeto.map((d) => d.chave) },
+        });
+      }
       const { totais, linhas } = await totaisEApuracao(context, input.mes);
       const linha = (t: Tributo) => {
         const l = linhas?.find((x) => x.tributo === t);
@@ -844,6 +856,7 @@ async function importarUm(
       cofins: nfe.cofins,
       ibs: nfe.ibs,
       cbs: nfe.cbs,
+      transporte: nfe.transporte,
       userId: context.session.user.id,
     })
     .onConflictDoNothing()
@@ -890,11 +903,14 @@ async function importarNfse(
       numero: n.numero,
       // ISS is due by competência (LC 116/03 art. 12): the note's month.
       emissao: n.competencia,
+      emitidaEm: n.emissao,
       lado,
       emitenteDocumento: n.prestador.documento,
       emitenteNome: n.prestador.nome.slice(0, 200),
       destinatarioDocumento: n.tomador.documento,
       destinatarioNome: n.tomador.nome.slice(0, 200),
+      participante:
+        lado === "saida" ? n.tomador.cadastro : n.prestador.cadastro,
       total: n.valor,
       servicoCodigo: n.codigo,
       servicoDescricao: n.descricao,
@@ -917,7 +933,19 @@ async function importarNfse(
     })
     .onConflictDoNothing()
     .returning({ id: documentoFiscal.id });
-  if (!doc) return { situacao: "duplicada" as const, modelo: "nfse" };
+  if (!doc) {
+    // NFS-e imported before the parties' address (SPED 0150 COD_MUN) and
+    // the issue date (A100 DT_DOC) were read get them, without other changes.
+    await context.tx
+      .update(documentoFiscal)
+      .set({
+        participante:
+          lado === "saida" ? n.tomador.cadastro : n.prestador.cadastro,
+        emitidaEm: n.emissao,
+      })
+      .where(eq(documentoFiscal.chave, n.chave));
+    return { situacao: "duplicada" as const, modelo: "nfse" };
+  }
   let aviso: string | undefined;
   if (substituta) {
     aviso = `Substituída pela NFS-e ${substituta.numero}: entrou cancelada`;
@@ -954,14 +982,20 @@ async function importarNfse(
 }
 
 /**
- * Importing a note again refreshes only its IBS/CBS: notes imported before
- * those fields were read (migration 0031) get them without other changes,
+ * Importing a note again refreshes only its IBS/CBS (and a CT-e's route):
+ * notes imported before those fields were read (0031, 0036) get them without
+ * other changes,
  * since the XML is not stored. Items match by nItem.
  */
 async function atualizarIbsCbs(tx: Tx, nfe: Nfe) {
   const [doc] = await tx
     .update(documentoFiscal)
-    .set({ ibs: nfe.ibs, cbs: nfe.cbs })
+    .set({
+      ibs: nfe.ibs,
+      cbs: nfe.cbs,
+      // CT-e imported before 0036 get their route for SPED D100.
+      ...(nfe.transporte && { transporte: nfe.transporte }),
+    })
     .where(eq(documentoFiscal.chave, nfe.chave))
     .returning({ id: documentoFiscal.id });
   if (!doc) return;

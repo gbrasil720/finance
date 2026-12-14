@@ -123,7 +123,7 @@ export const xmlCte = (
   o: { emit?: string; toma?: string; tpCTe?: string; cStat?: string } = {},
 ) => `<?xml version="1.0" encoding="UTF-8"?>
 <cteProc xmlns="http://www.portalfiscal.inf.br/cte" versao="4.00"><CTe><infCte Id="CTe${chaveCte}" versao="4.00">
-<ide><cUF>35</cUF><CFOP>5353</CFOP><natOp>Prestação de serviço de transporte</natOp><mod>57</mod><serie>1</serie><nCT>45</nCT><dhEmi>2026-11-12T08:00:00-03:00</dhEmi><tpCTe>${o.tpCTe ?? "0"}</tpCTe>
+<ide><cUF>35</cUF><CFOP>5353</CFOP><natOp>Prestação de serviço de transporte</natOp><mod>57</mod><serie>1</serie><nCT>45</nCT><dhEmi>2026-11-12T08:00:00-03:00</dhEmi><tpCTe>${o.tpCTe ?? "0"}</tpCTe><cMunIni>3550308</cMunIni><cMunFim>3304557</cMunFim>
 ${o.toma === "4" ? "<toma4><toma>4</toma><CNPJ>55444333000122</CNPJ><xNome>Terceiro</xNome></toma4>" : `<toma3><toma>${o.toma ?? "3"}</toma></toma3>`}</ide>
 <emit><CNPJ>${o.emit ?? "99888777000166"}</CNPJ><xNome>Transportes &amp; Cia</xNome></emit>
 <rem><CNPJ>00000000000191</CNPJ><xNome>Moinho</xNome></rem>
@@ -148,6 +148,12 @@ describe("CT-e", () => {
       icms: 6000,
       ibs: 50,
       cbs: 450,
+      transporte: {
+        origem: "3550308",
+        destino: "3304557",
+        tipo: "0",
+        frete: "1",
+      },
     });
     expect(r.nfe.itens).toEqual([
       expect.objectContaining({
@@ -171,6 +177,8 @@ describe("CT-e", () => {
     const outro = lerNfe(xmlCte({ toma: "4" }));
     if (rem.tipo !== "nfe" || outro.tipo !== "nfe") throw new Error("tipo");
     expect(rem.nfe.destinatario.documento).toBe("00000000000191");
+    expect(rem.nfe.transporte?.frete).toBe("0");
+    expect(outro.nfe.transporte?.frete).toBe("2");
     expect(outro.nfe.destinatario).toMatchObject({
       documento: "55444333000122",
       nome: "Terceiro",

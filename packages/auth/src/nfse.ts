@@ -2,15 +2,17 @@
 // (infNFSe wrapping the DPS) and the registered cancellation events.
 // Same linear reader as nfe.ts: no backtracking regex on uploaded text.
 
-import { bloco, documento, primeiro, tag, valor } from "./nfe";
+import { bloco, type Cadastro, documento, primeiro, tag, valor } from "./nfe";
 
 export type Nfse = {
   chave: string; // 50 digits after "NFS" in infNFSe Id
   numero: string; // nNFSe
   serie: string; // DPS serie
   competencia: string; // dCompet, YYYY-MM-DD: the ISS month (LC 116 art. 12)
-  prestador: { documento: string; nome: string };
-  tomador: { documento: string; nome: string };
+  emissao: string; // DPS dhEmi, YYYY-MM-DD: SPED A100 DT_DOC
+  // cadastro: the party's address, for SPED 0150 (no IE on an NFS-e).
+  prestador: { documento: string; nome: string; cadastro: Cadastro };
+  tomador: { documento: string; nome: string; cadastro: Cadastro };
   codigo: string; // cTribNac (LC 116 list item + subitem + desdobro)
   descricao: string;
   municipio: string; // cLocIncid, IBGE code of the incidence (LC 116 art. 3)
@@ -40,6 +42,26 @@ const RETENCAO = { "1": "nao", "2": "tomador", "3": "intermediario" } as const;
 const CANCELA = ["101101", "105102"];
 // 100 gerada; 101 substituta; 102 decisão judicial; 103 avulsa.
 const GERADA = ["100", "101", "102", "103"];
+
+/**
+ * DPS prest/toma (end/endNac) or the NFS-e emit (enderNac). ponytail: a
+ * foreign party (endExt) keeps the default country (Brasil) in 0150; map its
+ * ISO cPais to BACEN if an accountant needs it.
+ */
+const cadastro = (b: string): Cadastro => {
+  const end = bloco(b, "end") || bloco(b, "enderNac");
+  return {
+    ie: "",
+    uf: tag(end, "UF").slice(0, 2),
+    codigoMunicipio: (
+      tag(bloco(end, "endNac"), "cMun") || tag(end, "cMun")
+    ).slice(0, 7),
+    codigoPais: "",
+    endereco: tag(end, "xLgr").slice(0, 60),
+    numero: tag(end, "nro").slice(0, 10),
+    bairro: tag(end, "xBairro").slice(0, 60),
+  };
+};
 
 const aliquotaDe = (t: string) => {
   if (!t) return 0;
@@ -86,6 +108,8 @@ export function lerNfse(xml: string): LeituraNfse | null {
     tag(dps, "dCompet") || tag(dps, "dhEmi").slice(0, 10),
   )?.[0];
   if (!competencia) throw new Error("Data de competência inválida");
+  const emissao =
+    /^\d{4}-\d{2}-\d{2}/.exec(tag(dps, "dhEmi"))?.[0] ?? competencia;
 
   const prest = bloco(dps, "prest");
   if (!documento(prest)) throw new Error("NFS-e sem prestador");
@@ -122,12 +146,19 @@ export function lerNfse(xml: string): LeituraNfse | null {
       numero: tag(fora, "nNFSe"),
       serie: tag(dps, "serie"),
       competencia,
+      emissao,
       prestador: {
         documento: documento(prest),
         // The NFS-e emit is the prestador; the DPS often leaves the name out.
         nome: tag(prest, "xNome") || tag(bloco(fora, "emit"), "xNome"),
+        // The DPS of an own NFS-e may leave the address to the emit group.
+        cadastro: cadastro(bloco(prest, "end") ? prest : bloco(fora, "emit")),
       },
-      tomador: { documento: documento(toma), nome: tag(toma, "xNome") },
+      tomador: {
+        documento: documento(toma),
+        nome: tag(toma, "xNome"),
+        cadastro: cadastro(toma),
+      },
       codigo: tag(bloco(serv, "cServ"), "cTribNac"),
       descricao: tag(bloco(serv, "cServ"), "xDescServ").slice(0, 200),
       municipio,

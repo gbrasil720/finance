@@ -36,7 +36,7 @@ const cte = (
   const chave = `35${dia.slice(2, 4)}${dia.slice(5, 7)}${emit}57001${String(n).padStart(9, "0")}1${String(n).padStart(9, "0")}`;
   return {
     chave,
-    xml: `<cteProc><CTe><infCte Id="CTe${chave}"><ide><CFOP>5353</CFOP><natOp>Frete</natOp><mod>57</mod><serie>1</serie><nCT>${n}</nCT><dhEmi>${dia}T10:00:00-03:00</dhEmi><tpCTe>0</tpCTe><toma3><toma>3</toma></toma3></ide>
+    xml: `<cteProc><CTe><infCte Id="CTe${chave}"><ide><CFOP>5353</CFOP><natOp>Frete</natOp><mod>57</mod><serie>1</serie><nCT>${n}</nCT><dhEmi>${dia}T10:00:00-03:00</dhEmi><tpCTe>0</tpCTe><cMunIni>3550308</cMunIni><cMunFim>3304557</cMunFim><toma3><toma>3</toma></toma3></ide>
 <emit><CNPJ>${emit}</CNPJ><xNome>Transportadora</xNome></emit><rem><CNPJ>00000000000191</CNPJ><xNome>Rem</xNome></rem><dest><CNPJ>${dest}</CNPJ><xNome>Tomador</xNome></dest>
 <vPrest><vTPrest>1000.00</vTPrest></vPrest><imp><ICMS><ICMS00><CST>00</CST><vBC>1000.00</vBC><vICMS>${icms}</vICMS></ICMS00></ICMS>
 <IBSCBS><CST>000</CST><gIBSCBS><vBC>1000.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF></gIBSUF><vIBS>1.00</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>9.00</vCBS></gCBS></gIBSCBS></IBSCBS></imp></infCte></CTe>
@@ -64,7 +64,7 @@ const nfse = (
     chave,
     xml: `<NFSe><infNFSe Id="NFS${chave}"><nNFSe>${n}</nNFSe><cLocIncid>3550308</cLocIncid><xLocIncid>São Paulo</xLocIncid><cStat>100</cStat>
 <emit><CNPJ>${o.prest}</CNPJ><xNome>Prestador</xNome></emit><valores><vBC>${o.vServ}</vBC><pAliqAplic>5.00</pAliqAplic><vISSQN>${o.iss}</vISSQN></valores>
-<DPS><infDPS><serie>900</serie><dCompet>${o.mes ?? "2026-10"}-05</dCompet>${o.subst ? `<subst><chSubstda>${o.subst}</chSubstda></subst>` : ""}<prest><CNPJ>${o.prest}</CNPJ></prest><toma><CNPJ>${o.toma}</CNPJ><xNome>Tomador</xNome></toma>
+<DPS><infDPS><serie>900</serie><dhEmi>${o.mes ?? "2026-10"}-08T10:00:00-03:00</dhEmi><dCompet>${o.mes ?? "2026-10"}-05</dCompet>${o.subst ? `<subst><chSubstda>${o.subst}</chSubstda></subst>` : ""}<prest><CNPJ>${o.prest}</CNPJ></prest><toma><CNPJ>${o.toma}</CNPJ><xNome>Tomador</xNome><end><endNac><cMun>3304557</cMun></endNac><xLgr>Rua C</xLgr></end></toma>
 <serv><cServ><cTribNac>170101</cTribNac><xDescServ>Assessoria</xDescServ></cServ></serv>
 <valores><vServPrest><vServ>${o.vServ}</vServ></vServPrest>${o.desc ? `<vDescCondIncond><vDescIncond>${o.desc}</vDescIncond></vDescCondIncond>` : ""}<trib><tribMun><tpRetISSQN>${o.tpRet}</tpRetISSQN></tribMun>
 <tribFed>${o.pis ? `<piscofins><vPis>${o.pis}</vPis><vCofins>${o.cofins}</vCofins><tpRetPisCofins>1</tpRetPisCofins></piscofins>` : ""}<vRetIRRF>1.50</vRetIRRF></tribFed></trib></valores></infDPS></DPS></infNFSe></NFSe>`,
@@ -703,7 +703,7 @@ describe.skipIf(!url)("fiscal", () => {
           icms: "900.00",
           vProd: "5000.00",
         }),
-        // CT-e: left out of the SPED files (no C100), without errors.
+        // CT-e: D100/D190 (ICMS/IPI) and D100/D101/D105 (Contribuições).
         cte(13, "99888777000166", CNPJ, "60.00", "2026-11-12"),
       ].map((n, i) => ({ nome: `${i}.xml`, xml: n.xml })),
     });
@@ -769,6 +769,18 @@ describe.skipIf(!url)("fiscal", () => {
     expect(ri[0]?.slice(8, 11)).toEqual(["SP", "123456789012", "3550308"]);
     expect(ri.find(([r]) => r === "E110")?.[12]).toBe(brl(aRecolher("icms")));
     expect(ri.filter(([r]) => r === "C100")).toHaveLength(2);
+    const d100 = ri.find(([r]) => r === "D100");
+    expect(d100?.slice(1, 6)).toEqual(["0", "1", "99888777000166", "57", "00"]);
+    expect(d100?.slice(-2)).toEqual(["3550308", "3304557"]);
+    // Credits of C190 + D190 (the CT-e's 60,00) are E110's.
+    const credito = ri
+      .filter(
+        ([r, , cfop]) =>
+          (r === "C190" || r === "D190") && /^[123]/.test(cfop ?? ""),
+      )
+      .reduce((t, r) => t + Number(r[6]?.replace(",", ".")), 0);
+    expect(credito).toBe(960);
+    expect(ri.find(([r]) => r === "E110")?.[5]).toBe("960,00");
 
     const rc = linhas(await baixar("contribuicoes"));
     confere(rc);
@@ -777,8 +789,8 @@ describe.skipIf(!url)("fiscal", () => {
     expect(rc.find(([r]) => r === "M600")?.[12]).toBe(brl(aRecolher("cofins")));
     expect(aRecolher("pis")).toBe(65); // 0,65% of 10.000,00
 
-    // NFS-e: no C100 (services belong in block A, left out), but its revenue
-    // is in M200 through the apuração, and the file still validates.
+    // NFS-e: block A (A100/A170) with the same revenue M200 takes from the
+    // apuração; the CT-e taken goes in D100/D101 without credit (Presumido).
     await c(f.importar, {
       arquivos: [
         {
@@ -797,7 +809,66 @@ describe.skipIf(!url)("fiscal", () => {
     const rs = linhas(await baixar("contribuicoes"));
     confere(rs);
     expect(rs.filter(([r]) => r === "C100")).toHaveLength(2);
+    expect(rs.filter(([r]) => r === "A100")).toHaveLength(1);
+    // DT_DOC: the issue date; DT_EXE_SERV: the competência.
+    expect(rs.find(([r]) => r === "A100")?.slice(9, 11)).toEqual([
+      "08112026",
+      "05112026",
+    ]);
+    expect(rs.find(([r]) => r === "A170")?.slice(8, 12)).toEqual([
+      "01",
+      "1000,00",
+      "0,6500",
+      "6,50",
+    ]);
+    // Presumido takes no freight credit: no D100 in this file.
+    expect(rs.filter(([r]) => r === "D100")).toHaveLength(0);
     expect(rs.find(([r]) => r === "M200")?.[12]).toBe("71,50"); // 0,65% of 11.000
+
+    // Documents imported before 0036: the SPED names the CT-e to import
+    // again, and importing the same XML fills the route and the address.
+    const { documentoFiscal } = await import(
+      "@gestor-financeiro/db/schema/fiscal"
+    );
+    const { and } = await import("drizzle-orm");
+    const daOrg = (chave: string) =>
+      and(
+        mod.eq(documentoFiscal.organizationId, org?.id as string),
+        mod.eq(documentoFiscal.chave, chave),
+      );
+    const frete = cte(13, "99888777000166", CNPJ, "60.00", "2026-11-12");
+    const servico = nfse(90, {
+      prest: CNPJ,
+      toma: "99888777000166",
+      tpRet: "1",
+      vServ: "1000.00",
+      iss: "50.00",
+      mes: "2026-11",
+    });
+    await mod.db
+      .update(documentoFiscal)
+      .set({ transporte: null })
+      .where(daOrg(frete.chave));
+    await mod.db
+      .update(documentoFiscal)
+      .set({ participante: null, emitidaEm: null })
+      .where(daOrg(servico.chave));
+    await expect(baixar("icms-ipi")).rejects.toThrow(
+      /Importe de novo o XML destes CT-e para ler o trajeto e o frete: 13/,
+    );
+    await c(f.importar, {
+      arquivos: [
+        { nome: "c.xml", xml: frete.xml },
+        { nome: "s.xml", xml: servico.xml },
+      ],
+    });
+    const [lido] = await mod.db
+      .select()
+      .from(documentoFiscal)
+      .where(daOrg(servico.chave));
+    expect(lido?.participante?.codigoMunicipio).toBe("3304557");
+    expect(lido?.emitidaEm).toBe("2026-11-08");
+    confere(linhas(await baixar("icms-ipi")));
   });
 
   test("Simples: NFS-e prestadas are service revenue in the DAS and the RBT12", async () => {

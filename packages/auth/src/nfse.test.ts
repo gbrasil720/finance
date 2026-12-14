@@ -19,12 +19,12 @@ export const xmlNfse = (
 <NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00"><infNFSe Id="NFS${o.chave ?? chave}">
 <xLocEmi>São Paulo</xLocEmi><nNFSe>77</nNFSe><cLocIncid>${o.mun ?? "3550308"}</cLocIncid><xLocIncid>São Paulo</xLocIncid>
 <cStat>${o.cStat ?? "100"}</cStat><dhProc>2026-11-10T10:00:00-03:00</dhProc>
-<emit><CNPJ>${o.prest ?? "11222333000181"}</CNPJ><xNome>Padaria &amp; Cia</xNome></emit>
+<emit><CNPJ>${o.prest ?? "11222333000181"}</CNPJ><xNome>Padaria &amp; Cia</xNome><enderNac><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><UF>SP</UF></enderNac></emit>
 <valores><vBC>${o.vServ ?? "1000.00"}</vBC><pAliqAplic>5.00</pAliqAplic><vISSQN>${o.vIss ?? "50.00"}</vISSQN><vLiq>935.00</vLiq></valores>
 <DPS versao="1.00"><infDPS Id="DPS355030821122233300018100900000000000000001">
 <tpAmb>1</tpAmb><dhEmi>2026-11-10T09:00:00-03:00</dhEmi><serie>900</serie><nDPS>1</nDPS><dCompet>${o.dCompet ?? "2026-11-05"}</dCompet>
 ${o.subst ? `<subst><chSubstda>${o.subst}</chSubstda><cMotivo>01</cMotivo></subst>` : ""}<prest><CNPJ>${o.prest ?? "11222333000181"}</CNPJ><regTrib><opSimpNac>1</opSimpNac></regTrib></prest>
-<toma><CNPJ>${o.toma ?? "99888777000166"}</CNPJ><xNome>Cliente SA</xNome></toma>
+<toma><CNPJ>${o.toma ?? "99888777000166"}</CNPJ><xNome>Cliente SA</xNome><end><endNac><cMun>3304557</cMun><CEP>20000000</CEP></endNac><xLgr>Av. B</xLgr><nro>200</nro><xBairro>Lapa</xBairro></end></toma>
 <serv><locPrest><cLocPrestacao>3550308</cLocPrestacao></locPrest><cServ><cTribNac>170101</cTribNac><xDescServ>Assessoria</xDescServ></cServ></serv>
 <valores><vServPrest><vServ>${o.vServ ?? "1000.00"}</vServ></vServPrest><vDescCondIncond><vDescIncond>100.00</vDescIncond><vDescCond>20.00</vDescCond></vDescCondIncond>
 <trib><tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>${o.tpRet ?? "1"}</tpRetISSQN><pAliq>5.00</pAliq></tribMun>
@@ -43,8 +43,26 @@ describe("lerNfse", () => {
       numero: "77",
       serie: "900",
       competencia: "2026-11-05",
-      prestador: { documento: "11222333000181", nome: "Padaria & Cia" },
-      tomador: { documento: "99888777000166", nome: "Cliente SA" },
+      emissao: "2026-11-10",
+      prestador: {
+        documento: "11222333000181",
+        nome: "Padaria & Cia",
+        cadastro: expect.objectContaining({
+          codigoMunicipio: "3550308",
+          endereco: "Rua A",
+          uf: "SP",
+        }),
+      },
+      tomador: {
+        documento: "99888777000166",
+        nome: "Cliente SA",
+        cadastro: expect.objectContaining({
+          codigoMunicipio: "3304557",
+          endereco: "Av. B",
+          numero: "200",
+          bairro: "Lapa",
+        }),
+      },
       codigo: "170101",
       descricao: "Assessoria",
       municipio: "3550308",

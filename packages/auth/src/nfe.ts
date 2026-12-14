@@ -45,6 +45,16 @@ export type Cadastro = {
 };
 type Parte = { documento: string; nome: string; cadastro: Cadastro };
 
+/** CT-e route and contract, read for SPED D100. */
+export type Transporte = {
+  origem: string; // cMunIni, IBGE
+  destino: string; // cMunFim
+  tipo: "0" | "1"; // tpCTe: normal or complemento
+  // IND_FRT by who takes the service: 0 remetente (CIF), 1 destinatário
+  // (FOB), 2 someone else (expedidor, recebedor, toma4).
+  frete: "0" | "1" | "2";
+};
+
 export type Nfe = {
   chave: string;
   modelo: string;
@@ -65,6 +75,7 @@ export type Nfe = {
   ibs: number; // IBSCBSTot
   cbs: number;
   itens: ItemNfe[];
+  transporte?: Transporte; // CT-e only
 };
 
 export type LeituraNfe =
@@ -290,7 +301,8 @@ function lerCte(xml: string, inf: Bloco): LeituraNfe {
   const ide = bloco(corpo, "ide");
   if (tag(ide, "mod") !== "57") throw new Error("Documento não é CT-e (57)");
   // 0 normal, 1 complemento de valores. Anulação/substituto would count twice.
-  if (!["0", "1"].includes(tag(ide, "tpCTe"))) {
+  const tipo = tag(ide, "tpCTe");
+  if (tipo !== "0" && tipo !== "1") {
     throw new Error("CT-e de anulação ou substituição: lance manualmente");
   }
   const emissao = /^\d{4}-\d{2}-\d{2}/.exec(tag(ide, "dhEmi"))?.[0];
@@ -305,12 +317,14 @@ function lerCte(xml: string, inf: Bloco): LeituraNfe {
   }
   const [grupo, endereco] = toma4
     ? [toma4, "enderToma"]
-    : ([
-        ["rem", "enderReme"],
-        ["exped", "enderExped"],
-        ["receb", "enderReceb"],
-        ["dest", "enderDest"],
-      ][Number(papel)] ?? ["", ""]);
+    : ((
+        [
+          ["rem", "enderReme"],
+          ["exped", "enderExped"],
+          ["receb", "enderReceb"],
+          ["dest", "enderDest"],
+        ] as const
+      )[Number(papel)] ?? ["", ""]);
   const tomador = parte(toma4 || bloco(corpo, grupo), endereco);
   if (!tomador.documento) throw new Error("CT-e sem tomador identificado");
   const emit = bloco(corpo, "emit");
@@ -363,6 +377,12 @@ function lerCte(xml: string, inf: Bloco): LeituraNfe {
       ibs: item.ibs,
       cbs: item.cbs,
       itens: [item],
+      transporte: {
+        origem: tag(ide, "cMunIni").slice(0, 7),
+        destino: tag(ide, "cMunFim").slice(0, 7),
+        tipo,
+        frete: toma4 ? "2" : papel === "0" ? "0" : papel === "3" ? "1" : "2",
+      },
     },
   };
 }
