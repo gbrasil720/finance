@@ -1,4 +1,4 @@
-// SPED text files from the month's imported NF-e: EFD ICMS/IPI (Ato COTEPE/ICMS
+// SPED text files from the month's imported NF-e, CT-e and NFS-e: EFD ICMS/IPI (Ato COTEPE/ICMS
 // 44/2018 and Guia Prático) and EFD-Contribuições (IN RFB 1.252/2012 and its
 // Guia Prático). Pipe-separated lines, Latin-1, CRLF.
 // Out of scope: transmission and digital signature (the PVA does both).
@@ -81,7 +81,27 @@ export type DocSped = {
     bairro: string;
   } | null;
   itens: ItemSped[];
+  // CT-e (modelo "57"): route and contract; null if imported before it was read.
+  transporte?: {
+    origem: string;
+    destino: string;
+    tipo: "0" | "1";
+    frete: "0" | "1" | "2";
+  } | null;
+  // NFS-e (modelo "nfse"): the service, with no items.
+  servico?: {
+    codigo: string; // cTribNac
+    descricao: string;
+    valor: number;
+    desconto: number; // unconditional, out of revenue
+    iss: number;
+    pisRetido: number;
+    cofinsRetido: number;
+  } | null;
 };
+
+const ehCte = (d: DocSped) => d.modelo === "57";
+const ehNfse = (d: DocSped) => d.modelo === "nfse";
 
 export const arquivosSped = ["icms-ipi", "contribuicoes"] as const;
 export type ArquivoSped = (typeof arquivosSped)[number];
@@ -277,6 +297,7 @@ function registros0150a0200(
   docs: DocSped[],
   comItens: DocSped[],
   contribuicoes: boolean,
+  servicos: DocSped[] = [],
 ) {
   const partes = new Map<string, DocSped>();
   for (const d of docs.filter(temParte)) {
@@ -311,6 +332,7 @@ function registros0150a0200(
       if (!itens.has(cod)) itens.set(cod, i);
     }
   }
+  if (servicos.length) unidades.add("UN");
   for (const u of unidades) f.add("0190", u, u);
   for (const [cod, i] of itens) {
     // TIPO_ITEM 00: goods for resale. ponytail: raw materials (01) need a
@@ -331,7 +353,78 @@ function registros0150a0200(
     if (!contribuicoes) campos.push(""); // CEST, EFD ICMS/IPI only
     f.add("0200", ...campos);
   }
+  // TIPO_ITEM 09 (serviços) with COD_LST, the LC 116 item ("17.01").
+  const vistos = new Set<string>();
+  for (const d of servicos) {
+    const cod = codServico(d, e.cnpj);
+    if (vistos.has(cod)) continue;
+    vistos.add(cod);
+    const c = d.servico?.codigo ?? "";
+    f.add(
+      "0200",
+      txt(cod),
+      txt(d.servico?.descricao) || "Servico",
+      "",
+      "",
+      "UN",
+      "09",
+      "",
+      "",
+      "",
+      /^\d{4}/.test(c) ? `${c.slice(0, 2)}.${c.slice(2, 4)}` : "",
+      "",
+    );
+  }
 }
+
+/** Own code for a service, like codItem: cTribNac, CNPJ root for a supplier. */
+const codServico = (d: DocSped, cnpj: string) =>
+  `${proprio(d, cnpj) ? "" : `${d.emitenteDocumento.slice(0, 8)}-`}S${d.servico?.codigo || "0"}`;
+
+type Grupo = {
+  cst: string;
+  cfop: string;
+  aliq: number;
+  opr: number;
+  base: number;
+  icms: number;
+  baseSt: number;
+  st: number;
+  ipi: number;
+};
+
+/** C190/D190: the document's items by CST, CFOP and rate. */
+function analitico(e: EmpresaSped, d: DocSped) {
+  const grupos = new Map<string, Grupo>();
+  for (const i of d.itens) {
+    const ic = icmsDoItem(d, i);
+    const g: Grupo = {
+      cst: cstIcms(i),
+      cfop: cfopEscrito(d, i.cfop, e.cnpj),
+      aliq: ic.aliq,
+      opr: 0,
+      base: 0,
+      icms: 0,
+      baseSt: 0,
+      st: 0,
+      ipi: 0,
+    };
+    const k = `${g.cst}|${g.cfop}|${g.aliq}`;
+    const atual = grupos.get(k) ?? g;
+    // ponytail: freight, insurance and discounts are not stored per item, so
+    // VL_OPR may differ from VL_DOC on notes that carry them.
+    atual.opr += i.valor + i.icmsSt + i.ipi;
+    atual.base += ic.base;
+    atual.icms += ic.icms;
+    atual.baseSt += i.baseIcmsSt;
+    atual.st += i.icmsSt;
+    atual.ipi += i.ipi;
+    grupos.set(k, atual);
+  }
+  return grupos;
+}
+const somaDe = (grupos: Map<string, Grupo>) => (k: keyof Grupo) =>
+  [...grupos.values()].reduce((s, g) => s + (g[k] as number), 0);
 
 /** C100 with its C170 (when given) and C190, consistent with each other. */
 function registrosC100(
@@ -358,45 +451,8 @@ function registrosC100(
     );
     return;
   }
-  type G = {
-    cst: string;
-    cfop: string;
-    aliq: number;
-    opr: number;
-    base: number;
-    icms: number;
-    baseSt: number;
-    st: number;
-    ipi: number;
-  };
-  const grupos = new Map<string, G>();
-  for (const i of d.itens) {
-    const ic = icmsDoItem(d, i);
-    const g: G = {
-      cst: cstIcms(i),
-      cfop: cfopEscrito(d, i.cfop, e.cnpj),
-      aliq: ic.aliq,
-      opr: 0,
-      base: 0,
-      icms: 0,
-      baseSt: 0,
-      st: 0,
-      ipi: 0,
-    };
-    const k = `${g.cst}|${g.cfop}|${g.aliq}`;
-    const atual = grupos.get(k) ?? g;
-    // ponytail: freight, insurance and discounts are not stored per item, so
-    // VL_OPR may differ from VL_DOC on notes that carry them.
-    atual.opr += i.valor + i.icmsSt + i.ipi;
-    atual.base += ic.base;
-    atual.icms += ic.icms;
-    atual.baseSt += i.baseIcmsSt;
-    atual.st += i.icmsSt;
-    atual.ipi += i.ipi;
-    grupos.set(k, atual);
-  }
-  const soma = (k: keyof G) =>
-    [...grupos.values()].reduce((s, g) => s + (g[k] as number), 0);
+  const grupos = analitico(e, d);
+  const soma = somaDe(grupos);
   f.add(
     "C100",
     operacao,
@@ -484,6 +540,79 @@ function c170Base(e: EmpresaSped, d: DocSped, i: ItemSped, n: number) {
 // --- EFD ICMS/IPI -----------------------------------------------------------
 
 /**
+ * D100 + D190 of a CT-e (Guia Prático EFD ICMS/IPI, bloco D): own CT-e as
+ * saída, the ones the company takes as entrada, ICMS by the same rules as
+ * C190, so C190 + D190 close with E110.
+ */
+function registrosD100Icms(f: Arquivo, e: EmpresaSped, d: DocSped) {
+  const operacao = d.lado === "saida" ? 1 : 0;
+  const emitente = proprio(d, e.cnpj) ? 0 : 1;
+  const t = d.transporte;
+  if (d.cancelada) {
+    f.add(
+      "D100",
+      operacao,
+      emitente,
+      "",
+      "57",
+      "02",
+      d.serie,
+      "",
+      d.numero,
+      d.chave,
+      ...Array(15).fill(""),
+    );
+    return;
+  }
+  const grupos = analitico(e, d);
+  const soma = somaDe(grupos);
+  f.add(
+    "D100",
+    operacao,
+    emitente,
+    parteDe(d, e.cnpj).doc,
+    "57",
+    t?.tipo === "1" ? "06" : "00", // 06: documento complementar
+    d.serie,
+    "",
+    d.numero,
+    d.chave,
+    data(d.emissao),
+    data(d.emissao), // ponytail: acquisition date unknown, emission used
+    t?.tipo ?? "0",
+    // ponytail: the complemented CT-e key is not read; the PVA asks for it
+    // on a complemento (TP_CT-e 1) and the accountant fills it in.
+    "",
+    vl(d.total),
+    vl(0),
+    t?.frete ?? "2",
+    vl(d.total),
+    vl(soma("base")),
+    vl(soma("icms")),
+    // ponytail: VL_NT is the whole service only when nothing is taxed.
+    vl(soma("base") ? 0 : d.total),
+    "",
+    "",
+    // CT-e imported before 0036 have no route: import the XML again.
+    t?.origem ?? "",
+    t?.destino ?? "",
+  );
+  for (const g of grupos.values()) {
+    f.add(
+      "D190",
+      g.cst,
+      g.cfop,
+      aliq(g.aliq),
+      vl(g.opr),
+      vl(g.base),
+      vl(g.icms),
+      vl(0),
+      "",
+    );
+  }
+}
+
+/**
  * COD_VER by year (Tabela 3.1.1 do Guia Prático): 019 for 2025, 020 for 2026.
  * ponytail: later years repeat the last known version; update yearly.
  */
@@ -505,8 +634,11 @@ export function efdIcmsIpi(
 ) {
   const p = periodo(mes);
   const f = new Arquivo();
+  // NFS-e are ISS, not ICMS: they stay out of this file.
+  const ctes = docs.filter(ehCte);
+  const nfes = docs.filter((d) => !ehCte(d) && !ehNfse(d));
   // C170 only for third-party notes: own NF-e/NFC-e go as C100 + C190.
-  const comItens = docs.filter((d) => !d.cancelada && !proprio(d, e.cnpj));
+  const comItens = nfes.filter((d) => !d.cancelada && !proprio(d, e.cnpj));
   f.add(
     "0000",
     versaoIcms(mes),
@@ -538,11 +670,11 @@ export function efdIcmsIpi(
     txt(e.contadorEmail),
   );
   registro0100(f, e);
-  registros0150a0200(f, e, docs, comItens, false);
+  registros0150a0200(f, e, [...nfes, ...ctes], comItens, false);
   f.fecha("0");
   f.vazio("B");
-  f.abre("C", docs.length > 0);
-  for (const d of docs) {
+  f.abre("C", nfes.length > 0);
+  for (const d of nfes) {
     registrosC100(
       f,
       e,
@@ -554,7 +686,9 @@ export function efdIcmsIpi(
     );
   }
   f.fecha("C");
-  f.vazio("D");
+  f.abre("D", ctes.length > 0);
+  for (const d of ctes) registrosD100Icms(f, e, d);
+  f.fecha("D");
   f.abre("E", true);
   f.add("E100", p.ini, p.fim);
   f.add(
@@ -620,7 +754,16 @@ export function efdContribuicoes(
   const taxa = PIS_COFINS[e.regime];
   const p = periodo(mes);
   const f = new Arquivo();
-  const validos = docs.filter((d) => !d.cancelada);
+  const nfses = docs.filter(ehNfse);
+  const ctes = docs.filter(ehCte);
+  const nfes = docs.filter((d) => !ehCte(d) && !ehNfse(d));
+  const validos = nfes.filter((d) => !d.cancelada);
+  const servicos = nfses.filter((d) => !d.cancelada);
+  /** PIS and COFINS fields of a base under a CST (as in C170). */
+  const tributo = (base: number, t: number) => ({
+    aliq: base ? aliq4(t) : "",
+    valor: base ? Math.round(base * t) : 0,
+  });
 
   f.add(
     "0000",
@@ -653,13 +796,97 @@ export function efdContribuicoes(
     "",
     "",
   );
-  registros0150a0200(f, e, docs, validos, true);
+  registros0150a0200(f, e, docs, validos, true, servicos);
   f.fecha("0");
-  f.vazio("A");
 
-  f.abre("C", docs.length > 0);
-  if (docs.length) f.add("C010", e.cnpj, "2"); // 2: item by item (C100/C170)
-  for (const d of docs) {
+  // Bloco A: NFS-e prestadas (IND_OPER 1) and tomadas (0), one A170 each.
+  // Prestadas: CST 01 on the service net of unconditional discounts, the
+  // same revenue the apuração puts in M210. Tomadas: CST 70, since the
+  // apuração takes no credit on services (Lei 10.833/03 art. 3 II needs
+  // them to be insumos; the accountant decides that).
+  f.abre("A", nfses.length > 0);
+  if (nfses.length) f.add("A010", e.cnpj);
+  for (const d of nfses) {
+    const oper = d.lado === "saida" ? 1 : 0;
+    const emit = proprio(d, e.cnpj) ? 0 : 1;
+    if (d.cancelada) {
+      f.add(
+        "A100",
+        oper,
+        emit,
+        "",
+        "02",
+        d.serie,
+        "",
+        d.numero,
+        d.chave,
+        ...Array(12).fill(""),
+      );
+      continue;
+    }
+    const s = d.servico ?? {
+      codigo: "",
+      descricao: "",
+      valor: d.total,
+      desconto: 0,
+      iss: 0,
+      pisRetido: 0,
+      cofinsRetido: 0,
+    };
+    const prestada = d.lado === "saida";
+    const base = prestada ? s.valor - s.desconto : 0;
+    const pisS = tributo(base, taxa.pis);
+    const cofinsS = tributo(base, taxa.cofins);
+    const cst = prestada ? "01" : "70";
+    f.add(
+      "A100",
+      oper,
+      emit,
+      parteDe(d, e.cnpj).doc,
+      "00",
+      d.serie,
+      "",
+      d.numero,
+      d.chave,
+      data(d.emissao),
+      data(d.emissao), // competência: the month the service was rendered
+      vl(s.valor),
+      "1", // IND_PGTO: a prazo (payment terms are not read)
+      vl(s.desconto),
+      vl(base),
+      vl(pisS.valor),
+      vl(base),
+      vl(cofinsS.valor),
+      vl(s.pisRetido),
+      vl(s.cofinsRetido),
+      vl(s.iss),
+    );
+    f.add(
+      "A170",
+      1,
+      txt(codServico(d, e.cnpj)),
+      txt(s.descricao),
+      vl(s.valor),
+      vl(s.desconto),
+      "",
+      "",
+      cst,
+      vl(base),
+      pisS.aliq,
+      vl(pisS.valor),
+      cst,
+      vl(base),
+      cofinsS.aliq,
+      vl(cofinsS.valor),
+      "",
+      "",
+    );
+  }
+  f.fecha("A");
+
+  f.abre("C", nfes.length > 0);
+  if (nfes.length) f.add("C010", e.cnpj, "2"); // 2: item by item (C100/C170)
+  for (const d of nfes) {
     registrosC100(
       f,
       e,
@@ -689,7 +916,94 @@ export function efdContribuicoes(
     );
   }
   f.fecha("C");
-  f.vazio("D");
+
+  // Bloco D: CT-e taken (D100/D101/D105, the freight credit the apuração
+  // already takes in the Real) and issued (D200/D201/D205, revenue).
+  // ponytail: cancelled own CT-e stay out (no contribution); one D200 per
+  // CT-e instead of daily ranges, which the Guia allows.
+  const tomados = ctes.filter((d) => !d.cancelada && !proprio(d, e.cnpj));
+  const prestados = ctes.filter((d) => !d.cancelada && proprio(d, e.cnpj));
+  f.abre("D", tomados.length + prestados.length > 0);
+  if (tomados.length + prestados.length) f.add("D010", e.cnpj);
+  for (const d of tomados) {
+    const grupos = analitico(e, d);
+    const soma = somaDe(grupos);
+    const t = d.transporte;
+    f.add(
+      "D100",
+      "0",
+      "1",
+      parteDe(d, e.cnpj).doc,
+      "57",
+      t?.tipo === "1" ? "06" : "00",
+      d.serie,
+      "",
+      d.numero,
+      d.chave,
+      data(d.emissao),
+      data(d.emissao),
+      t?.tipo ?? "0",
+      "",
+      vl(d.total),
+      vl(0),
+      t?.frete ?? "2",
+      vl(d.total),
+      vl(soma("base")),
+      vl(soma("icms")),
+      vl(soma("base") ? 0 : d.total),
+      "",
+      "",
+    );
+    for (const i of d.itens) {
+      const { cst, base } = cstPisCofins(d, i, real);
+      // IND_NAT_FRT 2/3: freight on purchases with/without credit.
+      // ponytail: NAT_BC_CRED 01, freight as part of the goods' cost; freight
+      // on sales (07) needs the CT-e's NF-e keys to tell apart.
+      for (const [reg, t] of [
+        ["D101", taxa.pis],
+        ["D105", taxa.cofins],
+      ] as const) {
+        const tr = tributo(base, t);
+        f.add(
+          reg,
+          base ? "2" : "3",
+          vl(i.valor),
+          cst,
+          base ? "01" : "",
+          vl(base),
+          tr.aliq,
+          vl(tr.valor),
+          "",
+        );
+      }
+    }
+  }
+  for (const d of prestados) {
+    for (const i of d.itens) {
+      const { cst, base } = cstPisCofins(d, i, real);
+      f.add(
+        "D200",
+        "57",
+        d.transporte?.tipo === "1" ? "06" : "00",
+        d.serie,
+        "",
+        d.numero,
+        d.numero,
+        i.cfop,
+        data(d.emissao),
+        vl(i.valor),
+        vl(0),
+      );
+      for (const [reg, t] of [
+        ["D201", taxa.pis],
+        ["D205", taxa.cofins],
+      ] as const) {
+        const tr = tributo(base, t);
+        f.add(reg, cst, vl(i.valor), vl(base), tr.aliq, vl(tr.valor), "");
+      }
+    }
+  }
+  f.fecha("D");
   f.vazio("F");
   f.vazio("I");
 
@@ -715,7 +1029,14 @@ export function efdContribuicoes(
     darf: { nc: string; cum: string },
   ) => {
     const desc = Math.min(t.credito, t.debito);
-    const descAnt = Math.min(t.saldoAnterior, t.debito - desc);
+    // Real: the carried balance is credit (VL_TOT_CRED_DESC_ANT). Presumido
+    // has no credit, so it is withholding carried over: a retention.
+    const descAnt = real ? Math.min(t.saldoAnterior, t.debito - desc) : 0;
+    const devido = t.debito - desc - descAnt;
+    // Withheld by tomadores of NFS-e (A100 VL_PIS_RET/VL_COFINS_RET): an
+    // advance of the month's tax (Lei 10.833/03 art. 30 and 36), so
+    // devido - retido = what the apuração launches.
+    const retido = devido - t.aRecolher;
     if (real && t.credito > 0) {
       f.add(
         reg.cred,
@@ -750,17 +1071,19 @@ export function efdContribuicoes(
     }
     // ponytail: credit carried from earlier months goes in VL_TOT_CRED_DESC_ANT
     // without its bloco 1 control (1100/1500); the accountant fills it in.
+    // ponytail: the retention controls (F600 and 1300/1700) are not
+    // written; the accountant fills them in when there is VL_RET.
     f.add(
       reg.cons,
       vl(real ? t.debito : 0),
       vl(real ? desc : 0),
-      vl(real ? descAnt : 0),
-      vl(real ? t.aRecolher : 0),
-      vl(0),
+      vl(descAnt),
+      vl(real ? devido : 0),
+      vl(real ? retido : 0),
       vl(0),
       vl(real ? t.aRecolher : 0),
       vl(real ? 0 : t.debito),
-      vl(0),
+      vl(real ? 0 : retido),
       vl(0),
       vl(real ? 0 : t.aRecolher),
       vl(t.aRecolher),
