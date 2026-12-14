@@ -318,6 +318,21 @@ async function conciliar(
 }
 
 /**
+ * The scan cursors, by ERP account. "*" is where an account seen for the
+ * first time starts (set at connection: older payments are not sent); a
+ * plain cursor (written at connection) is that start.
+ */
+export function cursores(texto: string | null): Record<string, string> {
+  if (!texto) return {};
+  if (!texto.startsWith("{")) return { "*": texto };
+  try {
+    return JSON.parse(texto) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+/**
  * Payments back to the ERP: first the markers still pending (retries and
  * sends without an answer), then the títulos changed since the cursor,
  * saving the cursor after each page.
@@ -328,10 +343,11 @@ export async function devolverBaixas(
     erp: string;
     /** contaDe() of the credentials this run uses. */
     conta: string;
+    /** cursores() text: one cursor per ERP account. */
     cursorBaixas: string | null;
   },
   a: Adaptador,
-  salvarCursor: (cursor: string | null) => Promise<unknown>,
+  salvarCursor: (cursorBaixas: string) => Promise<unknown>,
   log: Ctx["log"],
   /** Checked before each título: false once the connection changed. */
   seguir: () => Promise<boolean> = async () => true,
@@ -397,7 +413,10 @@ export async function devolverBaixas(
     if (!(await seguir())) return { enviadas, avisos };
     enviadas += await um(t);
   }
-  let cursor = conexao.cursorBaixas;
+  // Each ERP account keeps its own place: another account's scan skips
+  // this one's títulos, and must not move this one past them.
+  const todos = cursores(conexao.cursorBaixas);
+  let cursor = todos[conexao.conta] ?? todos["*"] ?? null;
   for (let p = 0; p < 10; p++) {
     const pagina = await withTenant(org, (tx) => titulosDesde(tx, cursor, 100));
     const ids = pagina.itens
@@ -408,7 +427,8 @@ export async function devolverBaixas(
       enviadas += await um(t);
     }
     cursor = pagina.proximo;
-    await salvarCursor(cursor);
+    if (cursor) todos[conexao.conta] = cursor;
+    await salvarCursor(JSON.stringify(todos));
     if (pagina.itens.length < 100) break;
   }
   return { enviadas, avisos };

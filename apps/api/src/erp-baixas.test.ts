@@ -513,6 +513,32 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     ]);
   });
 
+  test("another ERP account's scan does not move this account's cursor", async () => {
+    // Where the connection started: payments from here on go back.
+    const inicio = `${new Date(Date.now() - 1000).toISOString()}_00000000-0000-0000-0000-000000000000`;
+    const id = await titulo("cu1");
+    const erp = falso();
+    let salvo = inicio;
+    const rodarComo = (conta: string) =>
+      baixas.devolverBaixas(
+        { organizationId: org, erp: "cu1", conta, cursorBaixas: salvo },
+        erp.a,
+        async (c) => {
+          salvo = c;
+        },
+        async () => {},
+      );
+    // Account B (credentials replaced) skips A's título and moves on.
+    const b = await rodarComo("B");
+    expect(b.avisos.join()).toMatch(/outra conta do ERP/);
+    expect(erp.recebidas).toEqual([]);
+    expect(baixas.cursores(salvo).B).toBeTruthy();
+    // A, connected again, still finds the payment made meanwhile.
+    expect((await rodarComo("A")).enviadas).toBe(1);
+    expect(erp.recebidas).toHaveLength(1);
+    expect((await marcas(id))[0]).toMatchObject({ status: "enviada" });
+  });
+
   test("no payment starts once the connection changed", async () => {
     await titulo("s1");
     const erp = falso();
