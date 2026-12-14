@@ -277,23 +277,25 @@ export async function sincronizarConexao(
       if (!ainda) throw new ErroErp(MUDOU);
       return gravar({ tx, organizationId: org, plano }, row.erp as Erp, dados);
     });
-    const b = a.baixar
-      ? await devolverBaixas(
-          { ...row, conta: contaDe(decifrarCred(row)) },
-          a,
-          (cursorBaixas) =>
-            db.update(erpConexao).set({ cursorBaixas }).where(mesma(row)),
-          registrar,
-          // No new payment starts once the connection changed.
-          async () =>
-            !!(
-              await db
-                .select({ id: erpConexao.id })
-                .from(erpConexao)
-                .where(mesma(row))
-            ).length,
-        )
-      : { enviadas: 0, avisos: [] as string[] };
+    // Off (a beta connector not yet checked by the admin): import only.
+    const b =
+      a.baixar && row.baixasLigadas
+        ? await devolverBaixas(
+            { ...row, conta: contaDe(decifrarCred(row)) },
+            a,
+            (cursorBaixas) =>
+              db.update(erpConexao).set({ cursorBaixas }).where(mesma(row)),
+            registrar,
+            // No new payment starts once the connection changed.
+            async () =>
+              !!(
+                await db
+                  .select({ id: erpConexao.id })
+                  .from(erpConexao)
+                  .where(mesma(row))
+              ).length,
+          )
+        : { enviadas: 0, avisos: [] as string[] };
     const resumo = [
       `${r.pessoas} cadastros`,
       `${r.titulos} títulos`,

@@ -141,6 +141,9 @@ export const erpConexao = pgTable(
     // Bumped on every (re)connection: a sync started with older credentials
     // writes nothing back over the new ones.
     versao: integer("versao").default(0).notNull(),
+    // Off: the sync only imports. Beta connectors (Protheus, SAP) connect
+    // with it off; an admin turns it on after checking the first import.
+    baixasLigadas: boolean("baixas_ligadas").default(true).notNull(),
     // titulosDesde cursor: payments made in Konto after it go back to the ERP.
     cursorBaixas: text("cursor_baixas"),
     proximaEm: timestamp("proxima_em", { withTimezone: true })

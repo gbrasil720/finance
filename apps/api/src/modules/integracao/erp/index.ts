@@ -8,6 +8,7 @@ import { log } from "../../helpers";
 import {
   type Credenciais,
   credenciaisInput,
+  ehBeta,
   erps,
   finalDe,
   nomesErp,
@@ -61,7 +62,9 @@ const listar = adminLeitura.handler(async ({ context }) => {
         nome: nomesErp[r.erp as (typeof erps)[number]],
         status: r.status as "pendente" | "conectada" | "erro",
         final: r.final,
-        recebeBaixas: baixas,
+        recebeBaixas: baixas && r.baixasLigadas,
+        // Beta connector still in import-only mode: the admin turns payments on.
+        baixasAguardando: baixas && !r.baixasLigadas,
         sincronizando:
           !!r.emExecucao ||
           (r.status !== "pendente" && r.proximaEm <= new Date()),
@@ -106,6 +109,9 @@ const conectar = admin
       oauthExpiraEm: estado ? new Date(Date.now() + VALIDADE_ESTADO) : null,
       ultimoErro: null,
       proximaEm: new Date(),
+      // Beta: every (re)connection starts import-only; the admin checks
+      // what came in before payments go back.
+      baixasLigadas: !ehBeta(input.erp),
     };
     const [row] = await context.tx
       .insert(erpConexao)

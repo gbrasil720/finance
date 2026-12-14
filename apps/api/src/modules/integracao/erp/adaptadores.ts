@@ -9,6 +9,14 @@ import { type CredTotvs, totvs } from "./totvs";
 
 export const erps = ["omie", "bling", "totvs", "sap"] as const;
 export type Erp = (typeof erps)[number];
+/**
+ * Checked against the official docs only, never a live customer system:
+ * they connect with payments back to the ERP off (import only) until an
+ * admin checks the first import and turns them on.
+ */
+export const erpsBeta = ["totvs", "sap"] as const satisfies readonly Erp[];
+export const ehBeta = (erp: string) =>
+  (erpsBeta as readonly string[]).includes(erp);
 
 export const nomesErp: Record<Erp, string> = {
   omie: "Omie",

@@ -302,6 +302,13 @@
       "when": 1797276056494,
       "tag": "0041_erp_baixa_conta",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797278438686,
+      "tag": "0042_erp_baixas_ligadas",
+      "breakpoints": true
     }
   ]
 }
