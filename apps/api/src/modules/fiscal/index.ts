@@ -923,7 +923,18 @@ async function importarNfse(
     })
     .onConflictDoNothing()
     .returning({ id: documentoFiscal.id });
-  if (!doc) return { situacao: "duplicada" as const, modelo: "nfse" };
+  if (!doc) {
+    // NFS-e imported before the parties' address was read get it for the
+    // SPED 0150 (COD_MUN), without other changes.
+    await context.tx
+      .update(documentoFiscal)
+      .set({
+        participante:
+          lado === "saida" ? n.tomador.cadastro : n.prestador.cadastro,
+      })
+      .where(eq(documentoFiscal.chave, n.chave));
+    return { situacao: "duplicada" as const, modelo: "nfse" };
+  }
   let aviso: string | undefined;
   if (substituta) {
     aviso = `Substituída pela NFS-e ${substituta.numero}: entrou cancelada`;
