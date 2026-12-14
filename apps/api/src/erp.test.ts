@@ -615,6 +615,35 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect(await call(erp().testar, { erp: "bling" })).toMatchObject({
       ok: true,
     });
+    // While a sync holds the connection the test waits its turn: both would
+    // spend the same refresh token. It never touches the sync's lease.
+    const linha = (
+      await mod.db
+        .select()
+        .from(schema.erpConexao)
+        .where(mod.eq(schema.erpConexao.organizationId, orgA))
+    ).find((r) => r.erp === "bling") as typeof schema.erpConexao.$inferSelect;
+    expect(linha.emExecucao).toBeNull();
+    const rodando = new Date();
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ emExecucao: rodando })
+      .where(mod.eq(schema.erpConexao.id, linha.id));
+    const antesTeste = pedidos.length;
+    expect(await call(erp().testar, { erp: "bling" })).toMatchObject({
+      ok: false,
+      mensagem: expect.stringMatching(/sincronização está em andamento/),
+    });
+    expect(pedidos.length).toBe(antesTeste);
+    const [depois] = await mod.db
+      .select({ emExecucao: schema.erpConexao.emExecucao })
+      .from(schema.erpConexao)
+      .where(mod.eq(schema.erpConexao.id, linha.id));
+    expect(depois?.emExecucao).toEqual(rodando);
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ emExecucao: null })
+      .where(mod.eq(schema.erpConexao.id, linha.id));
 
     // The authorization link lasts ~10 minutes.
     const nova = async () =>

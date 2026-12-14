@@ -1,3 +1,4 @@
+import { db } from "@gestor-financeiro/db";
 import { erpConexao } from "@gestor-financeiro/db/schema/integracao";
 import { env } from "@gestor-financeiro/env/server";
 import { ORPCError } from "@orpc/server";
@@ -187,10 +188,44 @@ const testar = admin.input(erpInput).handler(async ({ context, input }) => {
   if (row.status === "pendente") {
     return { ok: false, mensagem: "Falta autorizar o Konto no Bling" };
   }
+  // The test may refresh Bling's tokens: never next to a sync, or both
+  // spend the same refresh token and Bling revokes the authorization. It
+  // takes the sync's lease for the call (committed, so the scheduler sees
+  // it) and reads the credentials again under it.
+  const [lease] = await db
+    .update(erpConexao)
+    .set({ emExecucao: sql`date_trunc('milliseconds', now())` })
+    .where(
+      and(
+        eq(erpConexao.id, row.id),
+        or(
+          isNull(erpConexao.emExecucao),
+          lt(erpConexao.emExecucao, sql`now() - interval '2 hours'`),
+        ),
+      ),
+    )
+    .returning();
+  if (!lease?.emExecucao) {
+    return {
+      ok: false,
+      mensagem:
+        "Uma sincronização está em andamento. Teste de novo quando ela terminar.",
+    };
+  }
   try {
-    return { ok: true, mensagem: await adaptadorDe(row).testar() };
+    return { ok: true, mensagem: await adaptadorDe(lease).testar() };
   } catch (e) {
     return { ok: false, mensagem: mensagem(e) };
+  } finally {
+    await db
+      .update(erpConexao)
+      .set({ emExecucao: null })
+      .where(
+        and(
+          eq(erpConexao.id, row.id),
+          eq(erpConexao.emExecucao, lease.emExecucao),
+        ),
+      );
   }
 });
 
