@@ -1,0 +1,1 @@
+ALTER TABLE "documento_fiscal" ADD COLUMN "emitida_em" date;

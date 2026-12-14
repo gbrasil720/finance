@@ -91,6 +91,9 @@ export const documentoFiscal = pgTable(
     servicoDescricao: text("servico_descricao"),
     municipioIncidencia: text("municipio_incidencia"), // IBGE code
     municipioIncidenciaNome: text("municipio_incidencia_nome"),
+    // DPS dhEmi (SPED A100 DT_DOC); emissao holds the competência.
+    // null on NFS-e imported before it was read (import again).
+    emitidaEm: date("emitida_em"),
     servicos: centavos("servicos"),
     baseIss: centavos("base_iss"),
     aliquotaIss: integer("aliquota_iss").default(0).notNull(), // 5.00% = 500
