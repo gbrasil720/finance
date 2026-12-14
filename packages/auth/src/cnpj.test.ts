@@ -3,6 +3,8 @@ import {
   isValidCnpj,
   isValidCpf,
   isValidDocumento,
+  isValidMunicipioIbge,
+  normalizarCadastroFiscal,
   normalizeCnpj,
 } from "./cnpj";
 
@@ -34,5 +36,28 @@ describe("CNPJ alfanumérico (IN RFB 2.229/2024)", () => {
     expect(isValidCpf("5299822472A")).toBe(false);
     expect(isValidDocumento("12.ABC.345/01DE-35")).toBe(true);
     expect(isValidDocumento("529.982.247-25")).toBe(true);
+  });
+});
+
+describe("município IBGE", () => {
+  test("checks the 7th digit (module 10, weights 1,2,1,2,1,2)", () => {
+    for (const c of ["3550308", "3304557", "5300108", "1400100", "4314902"])
+      expect(isValidMunicipioIbge(c)).toBe(true);
+    expect(isValidMunicipioIbge("3550300")).toBe(false);
+    expect(isValidMunicipioIbge("355030")).toBe(false);
+    // Created by the IBGE without a valid DV.
+    expect(isValidMunicipioIbge("4305871")).toBe(true);
+  });
+
+  test("the company form refuses a município with a wrong DV", () => {
+    expect(
+      normalizarCadastroFiscal({ contadorCodigoMunicipio: "3550300" }),
+    ).toEqual({ invalido: "contadorCodigoMunicipio" });
+    expect(normalizarCadastroFiscal({ codigoMunicipio: "1234567" })).toEqual({
+      invalido: "codigoMunicipio",
+    });
+    expect(
+      normalizarCadastroFiscal({ contadorCodigoMunicipio: " 3550308 " }),
+    ).toEqual({ valores: { contadorCodigoMunicipio: "3550308" } });
   });
 });

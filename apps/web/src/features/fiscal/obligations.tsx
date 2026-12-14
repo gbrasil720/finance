@@ -4,7 +4,9 @@ import {
   RECIBO_REINF,
   retificaveisReinf,
 } from "@gestor-financeiro/auth/reinf";
+import type { PendenciaSped } from "@gestor-financeiro/auth/sped";
 import { Alert } from "@gestor-financeiro/ui/components/alert";
+import { Badge } from "@gestor-financeiro/ui/components/badge";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
 import { Input } from "@gestor-financeiro/ui/components/input";
@@ -12,7 +14,12 @@ import { Label } from "@gestor-financeiro/ui/components/label";
 import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
 import { Table } from "@gestor-financeiro/ui/components/table";
 import { ORPCError } from "@orpc/client";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { client } from "@/utils/orpc";
@@ -28,45 +35,129 @@ const files = {
   contribuicoes: "EFD-Contribuições",
 };
 
+type SpedProps = Pick<Period, "company" | "mes"> & { onNotes: () => void };
+
+function SpedIssues({
+  items,
+  tipo,
+  onNotes,
+}: {
+  items: PendenciaSped[];
+  tipo: PendenciaSped["tipo"];
+  onNotes: () => void;
+}) {
+  const issues = items.filter((item) => item.tipo === tipo);
+  if (!issues.length) return null;
+  const blocked = tipo === "bloqueio";
+  return (
+    <Alert
+      variant={blocked ? "destructive" : "default"}
+      // A warning does not block: neutral, like the other notes of the page.
+      role={blocked ? "alert" : "note"}
+      className="min-w-0 gap-2 [overflow-wrap:anywhere]"
+    >
+      <strong>
+        {blocked ? "Corrija antes de baixar" : "Avisos para revisão"}
+      </strong>
+      <ul className="min-w-0 list-disc space-y-2 pl-4">
+        {issues.map(({ mensagem, acao }) => (
+          <li key={mensagem}>
+            {mensagem}{" "}
+            {acao === "empresa" ? (
+              <Link className="underline" to="/configuracoes/empresa">
+                Dados da empresa
+              </Link>
+            ) : acao === "notas" ? (
+              <Link
+                className="underline"
+                to="/fiscal"
+                hash="documentos"
+                onClick={onNotes}
+              >
+                Documentos fiscais
+              </Link>
+            ) : (
+              <Badge variant="secondary">Para o contador</Badge>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
 function SpedFile({
+  company,
   mes,
   arquivo,
-}: {
-  mes: string;
-  arquivo: keyof typeof files;
-}) {
+  onNotes,
+}: SpedProps & { arquivo: keyof typeof files }) {
+  const cache = useQueryClient();
+  const queryKey = ["fiscal", company, "spedPendencias", mes, arquivo];
+  const check = useQuery({
+    queryKey,
+    refetchOnMount: "always",
+    queryFn: () => client.fiscal.spedPendencias({ mes, arquivo }),
+  });
+  const items = check.data ?? [];
+  const blocked = items.some((item) => item.tipo === "bloqueio");
   const { mutate, error, isPending } = useMutation({
     mutationFn: async () => {
       const file = await client.fiscal.sped({ mes, arquivo });
       download(file);
     },
+    onError: (error) => {
+      const issues = error instanceof ORPCError && error.data?.pendencias;
+      if (Array.isArray(issues) && issues.length) {
+        cache.setQueryData(queryKey, [
+          ...issues,
+          ...items.filter((item) => item.tipo === "aviso"),
+        ]);
+      }
+    },
   });
   return (
     <div className="grid min-w-0 gap-2">
+      <SpedIssues items={items} tipo="bloqueio" onNotes={onNotes} />
+      <SpedIssues items={items} tipo="aviso" onNotes={onNotes} />
+      {check.isError && (
+        <Alert>
+          Não foi possível verificar as pendências.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => check.refetch()}
+          >
+            Tentar novamente
+          </button>
+        </Alert>
+      )}
       <Button
         variant="outline"
-        disabled={isPending}
+        disabled={isPending || blocked || check.isPending}
         aria-busy={isPending}
         onClick={() => mutate()}
       >
         <Download />
         {isPending ? "Gerando…" : files[arquivo]}
       </Button>
-      {error && (
-        <Alert variant="destructive">
-          {friendlyError(error) ?? "Não foi possível gerar o arquivo."}
-          {error instanceof ORPCError && Array.isArray(error.data?.faltam) && (
-            <Link className="block underline" to="/configuracoes/empresa">
-              Dados da empresa
-            </Link>
-          )}
-        </Alert>
-      )}
+      {error &&
+        !(error instanceof ORPCError && error.data?.pendencias?.length) && (
+          <Alert variant="destructive">
+            {friendlyError(error) ?? "Não foi possível gerar o arquivo."}
+            {error instanceof ORPCError &&
+              Array.isArray(error.data?.faltam) && (
+                <Link className="block underline" to="/configuracoes/empresa">
+                  Dados da empresa
+                </Link>
+              )}
+          </Alert>
+        )}
     </div>
   );
 }
 
-function Sped({ company, mes }: Pick<Period, "company" | "mes">) {
+function Sped({ company, mes, onNotes }: SpedProps) {
   const { data, isError } = useQuery({
     queryKey: ["fiscal", company, "apuracao", mes],
     queryFn: () => client.fiscal.apuracao({ mes }),
@@ -85,9 +176,19 @@ function Sped({ company, mes }: Pick<Period, "company" | "mes">) {
   return (
     <Card className="panel">
       <h2>Arquivos do SPED</h2>
-      <div className="flex flex-wrap items-start gap-3">
-        <SpedFile mes={mes} arquivo="icms-ipi" />
-        <SpedFile mes={mes} arquivo="contribuicoes" />
+      <div className="grid min-w-0 items-start gap-3 md:grid-cols-2">
+        <SpedFile
+          company={company}
+          onNotes={onNotes}
+          mes={mes}
+          arquivo="icms-ipi"
+        />
+        <SpedFile
+          company={company}
+          onNotes={onNotes}
+          mes={mes}
+          arquivo="contribuicoes"
+        />
       </div>
       <p>
         Valide cada arquivo no PVA da Receita Federal antes de transmitir. O
@@ -319,7 +420,7 @@ function Reinf({ company, mes }: Pick<Period, "company" | "mes">) {
   );
 }
 
-export function Obligations(props: Pick<Period, "company" | "mes">) {
+export function Obligations(props: SpedProps) {
   return (
     <>
       <Sped {...props} />

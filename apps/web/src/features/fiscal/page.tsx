@@ -49,12 +49,17 @@ export function FiscalPage(props: Omit<Period, "mes"> & { edit: boolean }) {
           ))}
         </div>
       </div>
-      <div hidden={view !== "Documentos"}>
+      <div id="documentos" hidden={view !== "Documentos"}>
         <Notes {...props} mes={mes} />
       </div>
       {view === "Apuração" && <Assessment key={mes} {...props} mes={mes} />}
       {view === "Obrigações" && (
-        <Obligations key={mes} company={props.company} mes={mes} />
+        <Obligations
+          onNotes={() => setView("Documentos")}
+          key={mes}
+          company={props.company}
+          mes={mes}
+        />
       )}
     </section>
   );

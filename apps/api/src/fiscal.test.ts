@@ -1,4 +1,5 @@
 // Integration test: needs a migrated Postgres.
+import { dvMod11 } from "@gestor-financeiro/auth/sped";
 import { beforeAll, describe, expect, test } from "vitest";
 import { loadApp } from "./test-helpers";
 
@@ -15,12 +16,13 @@ const nfe = (
     dia?: string;
   },
 ) => {
-  const chave = `352611${o.emit}55001${String(n).padStart(9, "0")}1${String(n).padStart(9, "0")}`;
+  const base = `352611${o.emit}55001${String(n).padStart(9, "0")}1${String(n).padStart(8, "0")}`;
+  const chave = base + dvMod11(base);
   return {
     chave,
     xml: `<nfeProc><NFe><infNFe Id="NFe${chave}"><ide><mod>55</mod><serie>1</serie><nNF>${n}</nNF><dhEmi>${o.dia ?? "2026-11-10"}T10:00:00-03:00</dhEmi><tpNF>1</tpNF></ide>
-<emit><CNPJ>${o.emit}</CNPJ><xNome>Emitente</xNome></emit><dest><CNPJ>${o.dest}</CNPJ><xNome>Destino</xNome></dest>
-<det nItem="1"><prod><xProd>Item</xProd><NCM>11010010</NCM><CFOP>5102</CFOP><vProd>${o.vProd}</vProd></prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS></ICMS00></ICMS></imposto></det>
+<emit><CNPJ>${o.emit}</CNPJ><xNome>Emitente</xNome><enderEmit><xLgr>Rua A</xLgr><nro>1</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><UF>SP</UF></enderEmit></emit><dest><CNPJ>${o.dest}</CNPJ><xNome>Destino</xNome><enderDest><xLgr>Rua A</xLgr><nro>1</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><UF>SP</UF></enderDest></dest>
+<det nItem="1"><prod><xProd>Item</xProd><NCM>11010010</NCM><CFOP>5102</CFOP><qCom>1.0000</qCom><vProd>${o.vProd}</vProd></prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS></ICMS00></ICMS></imposto></det>
 <total><ICMSTot><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS><vProd>${o.vProd}</vProd><vNF>${o.vProd}</vNF></ICMSTot></total></infNFe></NFe>
 <protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>`,
   };
@@ -33,11 +35,12 @@ const cte = (
   icms: string,
   dia = "2026-12-05",
 ) => {
-  const chave = `35${dia.slice(2, 4)}${dia.slice(5, 7)}${emit}57001${String(n).padStart(9, "0")}1${String(n).padStart(9, "0")}`;
+  const base = `35${dia.slice(2, 4)}${dia.slice(5, 7)}${emit}57001${String(n).padStart(9, "0")}1${String(n).padStart(8, "0")}`;
+  const chave = base + dvMod11(base);
   return {
     chave,
     xml: `<cteProc><CTe><infCte Id="CTe${chave}"><ide><CFOP>5353</CFOP><natOp>Frete</natOp><mod>57</mod><serie>1</serie><nCT>${n}</nCT><dhEmi>${dia}T10:00:00-03:00</dhEmi><tpCTe>0</tpCTe><cMunIni>3550308</cMunIni><cMunFim>3304557</cMunFim><toma3><toma>3</toma></toma3></ide>
-<emit><CNPJ>${emit}</CNPJ><xNome>Transportadora</xNome></emit><rem><CNPJ>00000000000191</CNPJ><xNome>Rem</xNome></rem><dest><CNPJ>${dest}</CNPJ><xNome>Tomador</xNome></dest>
+<emit><CNPJ>${emit}</CNPJ><xNome>Transportadora</xNome><enderEmit><xLgr>Rua A</xLgr><nro>1</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><UF>SP</UF></enderEmit></emit><rem><CNPJ>00000000000191</CNPJ><xNome>Rem</xNome></rem><dest><CNPJ>${dest}</CNPJ><xNome>Tomador</xNome></dest>
 <vPrest><vTPrest>1000.00</vTPrest></vPrest><imp><ICMS><ICMS00><CST>00</CST><vBC>1000.00</vBC><vICMS>${icms}</vICMS></ICMS00></ICMS>
 <IBSCBS><CST>000</CST><gIBSCBS><vBC>1000.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF></gIBSUF><vIBS>1.00</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>9.00</vCBS></gCBS></gIBSCBS></IBSCBS></imp></infCte></CTe>
 <protCTe><infProt><cStat>100</cStat></infProt></protCTe></cteProc>`,
@@ -98,18 +101,18 @@ describe.skipIf(!url)("fiscal", () => {
     const f = mod.appRouter.fiscal;
     const venda = nfe(1, {
       emit: CNPJ,
-      dest: "99888777000166",
+      dest: "99888777000100",
       icms: "1800.00",
       vProd: "10000.00",
     });
     const compra = nfe(2, {
-      emit: "99888777000166",
+      emit: "99888777000100",
       dest: CNPJ,
       icms: "900.00",
       vProd: "5000.00",
     });
     const alheia = nfe(3, {
-      emit: "99888777000166",
+      emit: "99888777000100",
       dest: "00000000000191",
       icms: "1.00",
       vProd: "1.00",
@@ -230,9 +233,9 @@ describe.skipIf(!url)("fiscal", () => {
         context: await mod.ctx(h),
       }) as Promise<O>;
     const f = mod.appRouter.fiscal;
-    const tomado = cte(1, "99888777000166", CNPJ, "120.00");
-    const emitido = cte(2, CNPJ, "99888777000166", "70.00");
-    const alheio = cte(3, "99888777000166", "55444333000122", "1.00");
+    const tomado = cte(1, "99888777000100", CNPJ, "120.00");
+    const emitido = cte(2, CNPJ, "99888777000100", "70.00");
+    const alheio = cte(3, "99888777000100", "55444333000122", "1.00");
     const r = await call<{ situacao: string; lado?: string; erro?: string }[]>(
       f.importar,
       {
@@ -348,7 +351,7 @@ describe.skipIf(!url)("fiscal", () => {
 
   test("NFS-e: ISS by município, services in PIS/COFINS, ISS guide", async () => {
     const f = mod.appRouter.fiscal;
-    const OUTRO = "99888777000166";
+    const OUTRO = "99888777000100";
     const prestada = nfse(1, {
       prest: CNPJ,
       toma: OUTRO,
@@ -470,7 +473,7 @@ describe.skipIf(!url)("fiscal", () => {
   test("NFS-e: withheld PIS/COFINS, discount, substitution, stale guide", async () => {
     const f = mod.appRouter.fiscal;
     const mes = "2026-09";
-    const base = { prest: CNPJ, toma: "99888777000166", tpRet: "1", mes };
+    const base = { prest: CNPJ, toma: "99888777000100", tpRet: "1", mes };
     const importar = (...xs: string[]) =>
       call<{ situacao: string; aviso?: string }[]>(f.importar, {
         arquivos: xs.map((xml, i) => ({ nome: `${i}.xml`, xml })),
@@ -579,13 +582,13 @@ describe.skipIf(!url)("fiscal", () => {
     const dia = "2026-12-10";
     const venda = nfe(20, {
       emit: CNPJ,
-      dest: "99888777000166",
+      dest: "99888777000100",
       icms: "180.00",
       vProd: "1000.00",
       dia,
     });
     const compra = nfe(21, {
-      emit: "99888777000166",
+      emit: "99888777000100",
       dest: CNPJ,
       icms: "90.00",
       vProd: "500.00",
@@ -710,18 +713,18 @@ describe.skipIf(!url)("fiscal", () => {
       arquivos: [
         nfe(11, {
           emit: CNPJ,
-          dest: "99888777000166",
+          dest: "99888777000100",
           icms: "1800.00",
           vProd: "10000.00",
         }),
         nfe(12, {
-          emit: "99888777000166",
+          emit: "99888777000100",
           dest: CNPJ,
           icms: "900.00",
           vProd: "5000.00",
         }),
         // CT-e: D100/D190 (ICMS/IPI) and D100/D101/D105 (Contribuições).
-        cte(13, "99888777000166", CNPJ, "60.00", "2026-11-12"),
+        cte(13, "99888777000100", CNPJ, "60.00", "2026-11-12"),
       ].map((n, i) => ({ nome: `${i}.xml`, xml: n.xml })),
     });
     const baixar = async (arquivo: string) =>
@@ -733,6 +736,16 @@ describe.skipIf(!url)("fiscal", () => {
     await expect(baixar("icms-ipi")).rejects.toThrow(
       /Complete o cadastro da empresa: UF, Inscrição estadual/,
     );
+    type Pend = { tipo: string; acao: string; mensagem: string }[];
+    const pendencias = (arquivo: string) =>
+      c<Pend>(f.spedPendencias, { mes: "2026-11", arquivo });
+    expect(await pendencias("contribuicoes")).toEqual([
+      {
+        tipo: "bloqueio",
+        acao: "empresa",
+        mensagem: expect.stringContaining("Município do contador (IBGE)"),
+      },
+    ]);
 
     const atualizar = (data: Record<string, string>) =>
       mod.auth.api.updateOrganization({
@@ -752,7 +765,9 @@ describe.skipIf(!url)("fiscal", () => {
       contadorCpf: "529.982.247-25",
       contadorCrc: "SP 123456",
       contadorEmail: "ana@contab.dev",
+      contadorCodigoMunicipio: "3550308",
     });
+    expect(await pendencias("icms-ipi")).toEqual([]);
 
     const linhas = (bytes: Uint8Array) =>
       new TextDecoder("latin1")
@@ -787,7 +802,7 @@ describe.skipIf(!url)("fiscal", () => {
     expect(ri.find(([r]) => r === "E110")?.[12]).toBe(brl(aRecolher("icms")));
     expect(ri.filter(([r]) => r === "C100")).toHaveLength(2);
     const d100 = ri.find(([r]) => r === "D100");
-    expect(d100?.slice(1, 6)).toEqual(["0", "1", "99888777000166", "57", "00"]);
+    expect(d100?.slice(1, 6)).toEqual(["0", "1", "99888777000100", "57", "00"]);
     expect(d100?.slice(-2)).toEqual(["3550308", "3304557"]);
     // Credits of C190 + D190 (the CT-e's 60,00) are E110's.
     const credito = ri
@@ -814,7 +829,7 @@ describe.skipIf(!url)("fiscal", () => {
           nome: "s.xml",
           xml: nfse(90, {
             prest: CNPJ,
-            toma: "99888777000166",
+            toma: "99888777000100",
             tpRet: "1",
             vServ: "1000.00",
             iss: "50.00",
@@ -853,10 +868,10 @@ describe.skipIf(!url)("fiscal", () => {
         mod.eq(documentoFiscal.organizationId, org?.id as string),
         mod.eq(documentoFiscal.chave, chave),
       );
-    const frete = cte(13, "99888777000166", CNPJ, "60.00", "2026-11-12");
+    const frete = cte(13, "99888777000100", CNPJ, "60.00", "2026-11-12");
     const servico = nfse(90, {
       prest: CNPJ,
-      toma: "99888777000166",
+      toma: "99888777000100",
       tpRet: "1",
       vServ: "1000.00",
       iss: "50.00",
@@ -1036,7 +1051,7 @@ describe.skipIf(!url)("fiscal", () => {
           nome: "v.xml",
           xml: nfe(7, {
             emit: SIMPLES,
-            dest: "99888777000166",
+            dest: "99888777000100",
             icms: "0",
             vProd: "50000.00",
           }).xml,
@@ -1087,7 +1102,7 @@ describe.skipIf(!url)("fiscal", () => {
       arquivos: [
         {
           nome: "frete.xml",
-          xml: cte(8, SIMPLES, "99888777000166", "0", "2026-11-15").xml,
+          xml: cte(8, SIMPLES, "99888777000100", "0", "2026-11-15").xml,
         },
       ],
     });

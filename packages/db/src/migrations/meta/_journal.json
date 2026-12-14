@@ -274,6 +274,13 @@
       "when": 1797271240067,
       "tag": "0038_natureza_rendimento",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797273426816,
+      "tag": "0039_contador_municipio_contas",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,4 @@
-import {
-  nomesCampoFiscal,
-  type RegimeTributario,
-} from "@gestor-financeiro/auth/cnpj";
+import type { RegimeTributario } from "@gestor-financeiro/auth/cnpj";
 import {
   apurar,
   apurarIss,
@@ -14,6 +11,7 @@ import {
   type Tributo,
   type TributoIss,
   totaisPorMes,
+  totaisVazios,
   tributos,
   tributosIss,
   vencimentoPadrao,
@@ -40,13 +38,14 @@ import {
   vencimentoDas,
 } from "@gestor-financeiro/auth/simples";
 import {
+  type ArquivoSped,
   arquivosSped,
   camposFaltando,
-  ctesSemTrajeto,
   type DocSped,
   efdContribuicoes,
   efdIcmsIpi,
   latin1,
+  pendenciasSped,
 } from "@gestor-financeiro/auth/sped";
 import { db } from "@gestor-financeiro/db";
 import { organization } from "@gestor-financeiro/db/schema/auth";
@@ -225,7 +224,7 @@ async function totaisEApuracao(
   const regime = empresa.regime as Parameters<typeof apurar>[0];
   const linhas = apurar(regime, meses, mes);
   return {
-    totais: meses.find((m) => m.mes === mes) ?? totaisPorMes([])[0],
+    totais: meses.find((m) => m.mes === mes) ?? totaisVazios(mes),
     linhas,
     // ponytail: Simples/MEI stay out of the 2026 test year (LC 214/2025);
     // add their lines when they can opt into IBS/CBS outside the DAS (2027).
@@ -369,6 +368,38 @@ const guiasDe = (tx: Tx, mes: string) =>
     .from(guiaFiscal)
     .innerJoin(titulo, eq(titulo.id, guiaFiscal.tituloId))
     .where(eq(guiaFiscal.competencia, mes));
+
+/** The company, documents and apuração behind a SPED file, and its checks. */
+async function spedDo(
+  context: {
+    tx: Tx;
+    organizationId: string;
+    empresa: { regime: Parameters<typeof apurar>[0] };
+  },
+  mes: string,
+  arquivo: ArquivoSped,
+) {
+  const regime = context.empresa.regime;
+  if (regime !== "presumido" && regime !== "real") {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Simples e MEI não entregam estes arquivos (DAS/PGDAS)",
+    });
+  }
+  const [org] = await db
+    .select()
+    .from(organization)
+    .where(eq(organization.id, context.organizationId));
+  const empresa = { ...achou(org), nome: achou(org).name, regime };
+  const docs = await docsSped(context.tx, mes, empresa.cnpj);
+  const { totais, linhas } = await totaisEApuracao(context, mes);
+  const linha = (t: Tributo) => {
+    const l = linhas?.find((x) => x.tributo === t);
+    if (!l) throw new ORPCError("INTERNAL_SERVER_ERROR");
+    return l;
+  };
+  const pendencias = pendenciasSped(empresa, arquivo, docs, linha("icms"));
+  return { empresa, docs, totais, linha, pendencias };
+}
 
 type Resultado = {
   nome: string;
@@ -586,44 +617,40 @@ export const fiscalModule = {
     }),
 
   /**
+   * What would make the PVA reject the month's SPED file (bloqueios) or what
+   * the accountant should confirm (avisos), each with how to fix it. The UI
+   * shows them before the download; `sped` refuses while bloqueios remain.
+   */
+  spedPendencias: ler
+    .input(z.object({ mes: mesInput, arquivo: z.enum(arquivosSped) }))
+    .handler(async ({ context, input }) => {
+      const { pendencias } = await spedDo(context, input.mes, input.arquivo);
+      return pendencias;
+    }),
+
+  /**
    * The month's SPED file (EFD ICMS/IPI or EFD-Contribuições) to validate in
    * the PVA and transmit there; this does not sign or send anything.
    */
   sped: ler
     .input(z.object({ mes: mesInput, arquivo: z.enum(arquivosSped) }))
     .handler(async ({ context, input }) => {
-      const regime = context.empresa.regime;
-      if (regime !== "presumido" && regime !== "real") {
+      const { empresa, docs, totais, linha, pendencias } = await spedDo(
+        context,
+        input.mes,
+        input.arquivo,
+      );
+      const bloqueios = pendencias.filter((p) => p.tipo === "bloqueio");
+      if (bloqueios.length) {
         throw new ORPCError("BAD_REQUEST", {
-          message: "Simples e MEI não entregam estes arquivos (DAS/PGDAS)",
+          message: bloqueios.map((p) => p.mensagem).join("; "),
+          data: {
+            pendencias: bloqueios,
+            // The company form link of the UI.
+            faltam: camposFaltando(empresa, input.arquivo),
+          },
         });
       }
-      const [org] = await db
-        .select()
-        .from(organization)
-        .where(eq(organization.id, context.organizationId));
-      const empresa = { ...achou(org), nome: achou(org).name, regime };
-      const faltam = camposFaltando(empresa, input.arquivo);
-      if (faltam.length) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: `Complete o cadastro da empresa: ${faltam.map((k) => nomesCampoFiscal[k]).join(", ")}`,
-          data: { faltam },
-        });
-      }
-      const docs = await docsSped(context.tx, input.mes, empresa.cnpj);
-      const semTrajeto = ctesSemTrajeto(docs);
-      if (semTrajeto.length) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: `Importe de novo o XML destes CT-e para ler o trajeto e o frete: ${semTrajeto.map((d) => d.numero).join(", ")}`,
-          data: { cte: semTrajeto.map((d) => d.chave) },
-        });
-      }
-      const { totais, linhas } = await totaisEApuracao(context, input.mes);
-      const linha = (t: Tributo) => {
-        const l = linhas?.find((x) => x.tributo === t);
-        if (!l) throw new ORPCError("INTERNAL_SERVER_ERROR");
-        return l;
-      };
       const texto =
         input.arquivo === "icms-ipi"
           ? efdIcmsIpi(
@@ -637,7 +664,7 @@ export const fiscalModule = {
               empresa,
               input.mes,
               docs,
-              achou(totais),
+              totais,
               linha("pis"),
               linha("cofins"),
             );

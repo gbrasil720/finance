@@ -121,6 +121,10 @@ export const organization = pgTable("organization", {
   contadorCpf: text("contador_cpf"),
   contadorCrc: text("contador_crc"),
   contadorEmail: text("contador_email"),
+  contadorCodigoMunicipio: text("contador_codigo_municipio"), // 0100 COD_MUN
+  // Accounting codes for COD_CTA (EFD-Contribuições 0500), Real mostly.
+  contaContabilReceita: text("conta_contabil_receita"),
+  contaContabilCompras: text("conta_contabil_compras"),
   createdAt: timestamp("created_at").notNull(),
 });
 
