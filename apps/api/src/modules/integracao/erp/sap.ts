@@ -256,7 +256,13 @@ export function sap(c: CredSap, http: Http): Adaptador {
 
     async estornar(b: BaixaEnviada) {
       const id = b.baixaId ?? (await procurar(b));
-      if (!id) return;
+      // Sent and accepted, but not found now: undone by hand, or never
+      // stored under our code. Not confirmed: the reversal asks for a check.
+      if (!id) {
+        throw new ErroErp(
+          "Não achei esta baixa no SAP para estornar: confira no SAP e estorne lá se ela existir.",
+        );
+      }
       await pedido(
         `${pagamentos(b.natureza === "pagar")}(${id})/Cancel`,
         "POST",

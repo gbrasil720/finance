@@ -670,6 +670,11 @@ describe("Bling", () => {
     const antes = f.pedidos.length;
     await a.estornar?.({ ...b, baixaId: "999" });
     expect(f.pedidos.slice(antes).map((p) => p.method)).toEqual(["GET"]);
+    // Sent without a borderô id and not found by its code: not taken as
+    // reversed, the reversal asks for a check.
+    await expect(
+      a.estornar?.({ ...b, externoId: "bling:cr:81", baixaId: null }),
+    ).rejects.toThrow(/Não achei esta baixa no Bling/);
   });
 
   test("validation errors show Bling's field messages; 429 is clear", async () => {

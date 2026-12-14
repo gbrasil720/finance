@@ -318,7 +318,13 @@ export function bling(
 
     async estornar(b: BaixaEnviada) {
       const id = b.baixaId ?? (await procurar(b));
-      if (!id) return;
+      // Sent and accepted, but not found now: undone by hand, or never
+      // stored under our code. Not confirmed: the reversal asks for a check.
+      if (!id) {
+        throw new ErroErp(
+          "Não achei esta baixa no Bling para estornar: confira no Bling e estorne lá se ela existir.",
+        );
+      }
       // Already undone by hand in Bling: the conta no longer lists it.
       const conta = await get<{ data?: { borderos?: number[] } }>(
         caminhoConta(b),
