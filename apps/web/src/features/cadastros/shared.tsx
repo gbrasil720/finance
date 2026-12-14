@@ -30,6 +30,10 @@ export function formatDocument(value: string | null | undefined) {
   return (
     value
       ?.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4")
-      .replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") ?? ""
+      // CNPJ may carry letters in its first 12 positions (IN RFB 2.229/2024).
+      .replace(
+        /^([0-9A-Z]{2})([0-9A-Z]{3})([0-9A-Z]{3})([0-9A-Z]{4})(\d{2})$/,
+        "$1.$2.$3/$4-$5",
+      ) ?? ""
   );
 }

@@ -137,7 +137,8 @@ export function Company({ create = false }: { create?: boolean }) {
               CNPJ
               <Input
                 required
-                inputMode="numeric"
+                autoCapitalize="characters"
+                spellCheck={false}
                 aria-invalid={cnpj.length === 14 && !valid}
                 placeholder="00.000.000/0000-00"
                 value={mask(cnpj)}
@@ -153,7 +154,10 @@ export function Company({ create = false }: { create?: boolean }) {
               />
             </Label>
             {cnpj.length === 14 && !valid && (
-              <Alert variant="destructive">CNPJ inválido.</Alert>
+              <Alert variant="destructive">
+                CNPJ inválido: os dígitos verificadores (os 2 últimos) não
+                conferem. Letras só valem nas 12 primeiras posições.
+              </Alert>
             )}
             {status && <p role="status">{status}</p>}
             <Label>
