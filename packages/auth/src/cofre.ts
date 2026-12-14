@@ -24,8 +24,10 @@ export function cifrar(valor: unknown, contexto: string, segredo?: string) {
 
 /** Throws on a wrong key, another context or a tampered blob. */
 export function decifrar<T>(blob: string, contexto: string, segredo?: string) {
-  const [v, iv, tag, ct] = blob.split(".");
-  if (v !== "v1" || !iv || !tag || !ct) throw new Error("Cofre inválido");
+  const partes = blob.split(".");
+  const [v, iv, tag, ct] = partes;
+  if (partes.length !== 4 || v !== "v1" || !iv || !tag || !ct)
+    throw new Error("Cofre inválido");
   const d = crypto.createDecipheriv(
     "aes-256-gcm",
     chaveDe(segredo),

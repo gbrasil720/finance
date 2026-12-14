@@ -19,6 +19,10 @@ describe("cofre", () => {
     const [v, iv, tag, ct] = a.split(".");
     const outro = `${v}.${iv}.${tag}.${ct?.replace(/^./, (c) => (c === "A" ? "B" : "A"))}`;
     expect(() => decifrar(outro, "org1:omie", chave)).toThrow();
+    // A valid blob with a field appended is not the blob that was stored.
+    expect(() => decifrar(`${a}.extra`, "org1:omie", chave)).toThrow(
+      /Cofre inválido/,
+    );
   });
 
   test("missing or short key is refused", () => {
