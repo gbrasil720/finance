@@ -1,3 +1,4 @@
+import { codigosNatureza } from "@gestor-financeiro/auth/natureza-rendimento";
 import type { Situacao } from "@gestor-financeiro/auth/planos";
 import type { TributoRetencao } from "@gestor-financeiro/auth/retencoes";
 import {
@@ -19,6 +20,7 @@ import { ORPCError } from "@orpc/server";
 import {
   and,
   asc,
+  desc,
   eq,
   gte,
   ilike,
@@ -82,6 +84,8 @@ const dados = z.object({
   observacao: opcional(z.string().trim().max(1000)),
   // With withholdings, valor is the gross amount and the título keeps the net.
   retencoes: retencoesInput.optional(),
+  // EFD-Reinf natRend; kept only on a conta a pagar with IRRF withheld.
+  naturezaRendimento: opcional(z.enum(codigosNatureza, "Natureza inválida")),
 });
 const cadastroInvalido =
   "Fornecedor, categoria, centro de custo ou conta não encontrado";
@@ -100,6 +104,16 @@ export async function limiteAprovacao({
 }
 
 type Natureza = "pagar" | "receber";
+
+/** The natureza do rendimento only means something where IRRF is withheld. */
+const naturezaSe = (
+  natureza: Natureza,
+  calc: { retencoes: { tributo: string }[] } | null,
+  codigo: string | undefined,
+) =>
+  natureza === "pagar" && calc?.retencoes.some((r) => r.tributo === "irrf")
+    ? (codigo ?? null)
+    : null;
 
 /** Loads títulos under RLS and row locks, failing if any is missing. */
 async function travar(tx: Tx, natureza: Natureza, lista: string[]) {
@@ -237,6 +251,7 @@ function titulos(natureza: Natureza) {
         ...base,
         organizationId: context.organizationId,
         natureza,
+        naturezaRendimento: naturezaSe(natureza, calc, base.naturezaRendimento),
         valor: calc
           ? calc.liquido
           : parcelado && i === 0
@@ -304,6 +319,11 @@ function titulos(natureza: Natureza) {
             contaFinanceiraId: d.contaFinanceiraId ?? null,
             documento: d.documento ?? null,
             observacao: d.observacao ?? null,
+            naturezaRendimento: naturezaSe(
+              natureza,
+              calc,
+              d.naturezaRendimento,
+            ),
             // Any edit voids the approval: supplier or boleto could be swapped.
             requerAprovacao: limite !== null && d.valor >= limite,
             aprovadoEm: null,
@@ -485,10 +505,44 @@ const config = {
     }),
 };
 
+/**
+ * Natureza do rendimento to start the form with: the last one used for the
+ * supplier, else the last one used in the category. The user may change it.
+ * ponytail: the category has no natureza of its own; its latest use stands
+ * in, until a default per category is asked for.
+ */
+const sugerirNatureza = orgProcedure
+  .input(
+    z.object({ pessoaId: opcional(z.uuid()), contaId: opcional(z.uuid()) }),
+  )
+  .handler(async ({ context, input }) => {
+    for (const [origem, filtro] of [
+      ["fornecedor", input.pessoaId && eq(titulo.pessoaId, input.pessoaId)],
+      ["categoria", input.contaId && eq(titulo.contaId, input.contaId)],
+    ] as const) {
+      if (!filtro) continue;
+      const [t] = await context.tx
+        .select({ codigo: titulo.naturezaRendimento })
+        .from(titulo)
+        .where(
+          and(
+            eq(titulo.natureza, "pagar"),
+            isNotNull(titulo.naturezaRendimento),
+            filtro,
+          ),
+        )
+        .orderBy(desc(titulo.createdAt))
+        .limit(1);
+      if (t?.codigo) return { codigo: t.codigo, origem };
+    }
+    return null;
+  });
+
 const { baixar: pagar, ...pagarBase } = titulos("pagar");
 export const pagarModule = {
   ...pagarBase,
   pagar,
+  sugerirNatureza,
   aprovar: aprovarTitulos,
   config,
 };
