@@ -19,14 +19,22 @@ export const Route = createFileRoute("/_auth/configuracoes/integracoes")({
   validateSearch: z.object({
     erp: z.string().optional().catch(undefined),
     bling: z.enum(["ok", "erro"]).optional().catch(undefined),
-    mensagem: z.string().optional().catch(undefined),
+    motivo: z.string().optional().catch(undefined),
   }),
   component: Integrations,
 });
 
+// Fixed texts by reason: the return URL can be forged, so it carries no text.
+const motivosBling: Record<string, string> = {
+  expirada: "Autorização expirada. Clique em Autorizar de novo.",
+  sessao: "Entre no Konto e clique em Autorizar de novo.",
+  recusada: "A autorização foi recusada no Bling.",
+  falha: "Não foi possível autorizar o Bling. Veja o último erro no card.",
+};
+
 function Integrations() {
   const { active, role } = Route.useRouteContext();
-  const { erp, bling, mensagem } = Route.useSearch();
+  const { erp, bling, motivo } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [openBling] = useState(erp === "bling" && !!bling);
   useEffect(() => {
@@ -34,11 +42,11 @@ function Integrations() {
     if (bling === "ok")
       toast.success("Bling autorizado.", { id: "bling-callback" });
     else
-      toast.error(mensagem || "Não foi possível autorizar o Bling.", {
+      toast.error(motivosBling[motivo ?? ""] ?? motivosBling.falha, {
         id: "bling-callback",
       });
     void navigate({ replace: true, search: {} });
-  }, [erp, bling, mensagem, navigate]);
+  }, [erp, bling, motivo, navigate]);
   if (!active || !hasPermission(role, { organization: ["update"] }))
     return <p>Apenas administradores gerenciam integrações.</p>;
   return (
