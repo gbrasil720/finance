@@ -290,6 +290,15 @@ export function pendenciasSped(
         "contador",
       );
   }
+  if (
+    !icmsIpi &&
+    e.contaContabilReceita &&
+    e.contaContabilReceita === e.contaContabilCompras
+  )
+    aviso(
+      "A mesma conta contábil está em receitas e em compras: o arquivo leva um só registro 0500, de receita. Confirme as contas com o contador",
+      "contador",
+    );
   if (!doArquivo.length)
     aviso(
       arquivo === "contribuicoes"
@@ -1076,8 +1085,12 @@ export function efdContribuicoes(
     [e.contaContabilReceita, "04", "Receitas de vendas e servicos"],
     [e.contaContabilCompras, "01", "Compras de mercadorias e servicos"],
   ] as const;
+  // One 0500 per COD_CTA: the PVA refuses a repeated one. ponytail: the same
+  // account for both keeps the revenue nature; the pendência warns.
+  const feitas = new Set<string>();
   for (const [cod, nat, nome] of contas) {
-    if (!cod) continue;
+    if (!cod || feitas.has(cod)) continue;
+    feitas.add(cod);
     f.add("0500", p.ini, nat, "A", cod.split(".").length, cod, nome, "", "");
   }
   f.fecha("0");

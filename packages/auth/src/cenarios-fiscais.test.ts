@@ -212,6 +212,26 @@ describe("pendenciasSped", () => {
     expect(r0150?.split("|")[8]).toBe(compra.participante.codigoMunicipio);
   });
 
+  test("one account for revenue and purchases: a single 0500, and a warning", () => {
+    const c = cenario("real-completo");
+    c.empresa.contaContabilCompras = c.empresa.contaContabilReceita;
+    const { totais, linha } = apuracaoDe(c);
+    const arquivo = efdContribuicoes(
+      c.empresa,
+      c.mes,
+      c.docs,
+      totais,
+      linha("pis"),
+      linha("cofins"),
+    );
+    expect(
+      arquivo.split("\r\n").filter((l) => l.startsWith("|0500|")),
+    ).toHaveLength(1);
+    expect(tipos(c, "contribuicoes")).toEqual([
+      expect.objectContaining({ tipo: "aviso", acao: "contador" }),
+    ]);
+  });
+
   test("an access key with a wrong check digit blocks (C100 CHV_NFE)", () => {
     const c = presumido();
     const nota = c.docs.find((d) => d.modelo === "55" && !d.cancelada);
