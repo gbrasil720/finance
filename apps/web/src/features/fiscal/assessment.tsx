@@ -135,6 +135,12 @@ function Guide({ line, company, mes, write }: Period & { line: GuideLine }) {
             <Money value={guide.valor} /> ·{" "}
             {guide.vencimento.split("-").reverse().join("/")}
           </span>
+          {guide.divergente && (
+            <span className="max-w-56 text-right text-xs whitespace-normal text-amber-800">
+              A guia difere da apuração (<Money value={line.aRecolher} />
+              ). Revise em Contas a pagar.
+            </span>
+          )}
         </Link>
       ) : line.aRecolher <= 0 ? (
         "Nada a recolher"
