@@ -95,6 +95,7 @@ async function configDe(tx: Tx): Promise<ConfigSimples> {
     fatorR: c.fatorR,
     folha12: c.folha12,
     rbt12Ajuste: c.rbt12Ajuste,
+    referencia: c.referencia,
     atividadeMei: c.atividadeMei as AtividadeMei,
   };
 }
@@ -595,16 +596,30 @@ export const fiscalModule = {
   /** The company's DAS setup (anexo, Fator R, payroll, RBT12 adjustment). */
   config: ler.handler(({ context }) => configDe(context.tx)),
 
-  salvarConfig: lancar
+  // Company tax setup: admins only, like the other company settings.
+  salvarConfig: can({ organization: ["update"] })
+    .use(exige("fiscal"))
     .input(
-      z.object({
-        anexo: z.union(anexos.map((a) => z.literal(a))),
-        anexoServico: z.union(anexos.map((a) => z.literal(a))).nullable(),
-        fatorR: z.boolean(),
-        folha12: centavosInput.nullable(),
-        rbt12Ajuste: centavosInput,
-        atividadeMei: z.enum(atividadesMei),
-      }),
+      z
+        .object({
+          anexo: z.union(anexos.map((a) => z.literal(a))),
+          anexoServico: z.union(anexos.map((a) => z.literal(a))).nullable(),
+          fatorR: z.boolean(),
+          folha12: centavosInput.nullable(),
+          rbt12Ajuste: centavosInput,
+          // Month the payroll and the adjustment refer to.
+          referencia: mesInput.nullable(),
+          atividadeMei: z.enum(atividadesMei),
+        })
+        .refine(
+          (c) =>
+            !c.fatorR ||
+            [c.anexo, c.anexoServico].some((a) => a === 3 || a === 5),
+          {
+            message: "O Fator R só se aplica aos anexos III e V",
+            path: ["fatorR"],
+          },
+        ),
     )
     .handler(async ({ context, input }) => {
       const valores = { ...input, updatedAt: new Date() };
