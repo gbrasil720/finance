@@ -156,7 +156,12 @@ async function totaisEApuracao(
   const servicos = await tx
     .select({
       mes: mesDoc,
-      valor: soma(documentoFiscal.servicos),
+      // Unconditional discounts are not revenue (Lei 9.718/98 art. 3 §2 I;
+      // LC 123/06 art. 3 §1 for the DAS).
+      valor:
+        sql<number>`coalesce(sum(${documentoFiscal.servicos} - ${documentoFiscal.descontoIncondicionado}), 0)::bigint`.mapWith(
+          Number,
+        ),
       pisRetido: soma(documentoFiscal.pisRetido),
       cofinsRetido: soma(documentoFiscal.cofinsRetido),
     })
@@ -891,6 +896,7 @@ async function importarNfse(
       inssRetido: n.inss,
       pisRetido: n.pis,
       cofinsRetido: n.cofins,
+      descontoIncondicionado: n.desconto,
       userId: context.session.user.id,
     })
     .onConflictDoNothing()
