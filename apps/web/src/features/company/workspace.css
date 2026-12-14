@@ -130,6 +130,33 @@
   width: min(90vw, 330px);
   padding: 16px;
   background: var(--sidebar);
+  overscroll-behavior: contain;
+  /* Edge-attached sheet: the iOS sheet curve; the finger owns it mid-swipe. */
+  transform: translateX(var(--drawer-swipe-movement-x, 0px));
+  transition:
+    transform calc(500ms * var(--drawer-swipe-strength, 1)) var(--ease-drawer),
+    opacity 200ms var(--ease-out);
+}
+/* The backdrop shares the sheet's timing and fades with the finger. */
+[data-slot="sheet-backdrop"] {
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+  transition: opacity calc(500ms * var(--drawer-swipe-strength, 1))
+    var(--ease-drawer);
+}
+[data-slot="sheet-backdrop"]:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+}
+.workspace.drawer[data-swiping],
+[data-slot="sheet-backdrop"]:has(~ * [data-swiping]) {
+  transition: none;
+}
+.workspace.drawer:is([data-starting-style], [data-ending-style]) {
+  transform: translateX(var(--enter-shift));
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace.drawer:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+  }
 }
 .workspace.layout main {
   width: min(100%, 1140px);
@@ -368,6 +395,21 @@
   border-radius: 8px;
   background: white;
   padding: clamp(20px, 3vw, 36px);
+  /* Centered, so it scales from its own center rather than a trigger. */
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+.workspace.modal:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(max(var(--enter-scale), 0.96));
+}
+/* Modals mounted already open get no data-starting-style from Base UI. */
+@starting-style {
+  .workspace.modal {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(max(var(--enter-scale), 0.96));
+  }
 }
 .workspace.center {
   display: grid;
