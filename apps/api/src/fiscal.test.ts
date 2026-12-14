@@ -46,17 +46,28 @@ const cte = (
 
 const nfse = (
   n: number,
-  o: { prest: string; toma: string; tpRet: string; vServ: string; iss: string },
+  o: {
+    prest: string;
+    toma: string;
+    tpRet: string;
+    vServ: string;
+    iss: string;
+    mes?: string;
+    desc?: string;
+    pis?: string;
+    cofins?: string;
+    subst?: string;
+  },
 ) => {
   const chave = `3550308${o.prest}${String(n).padStart(29, "0")}`;
   return {
     chave,
     xml: `<NFSe><infNFSe Id="NFS${chave}"><nNFSe>${n}</nNFSe><cLocIncid>3550308</cLocIncid><xLocIncid>São Paulo</xLocIncid><cStat>100</cStat>
 <emit><CNPJ>${o.prest}</CNPJ><xNome>Prestador</xNome></emit><valores><vBC>${o.vServ}</vBC><pAliqAplic>5.00</pAliqAplic><vISSQN>${o.iss}</vISSQN></valores>
-<DPS><infDPS><serie>900</serie><dCompet>2026-10-05</dCompet><prest><CNPJ>${o.prest}</CNPJ></prest><toma><CNPJ>${o.toma}</CNPJ><xNome>Tomador</xNome></toma>
+<DPS><infDPS><serie>900</serie><dCompet>${o.mes ?? "2026-10"}-05</dCompet>${o.subst ? `<subst><chSubstda>${o.subst}</chSubstda></subst>` : ""}<prest><CNPJ>${o.prest}</CNPJ></prest><toma><CNPJ>${o.toma}</CNPJ><xNome>Tomador</xNome></toma>
 <serv><cServ><cTribNac>170101</cTribNac><xDescServ>Assessoria</xDescServ></cServ></serv>
-<valores><vServPrest><vServ>${o.vServ}</vServ></vServPrest><trib><tribMun><tpRetISSQN>${o.tpRet}</tpRetISSQN></tribMun>
-<tribFed><vRetIRRF>1.50</vRetIRRF></tribFed></trib></valores></infDPS></DPS></infNFSe></NFSe>`,
+<valores><vServPrest><vServ>${o.vServ}</vServ></vServPrest>${o.desc ? `<vDescCondIncond><vDescIncond>${o.desc}</vDescIncond></vDescCondIncond>` : ""}<trib><tribMun><tpRetISSQN>${o.tpRet}</tpRetISSQN></tribMun>
+<tribFed>${o.pis ? `<piscofins><vPis>${o.pis}</vPis><vCofins>${o.cofins}</vCofins><tpRetPisCofins>1</tpRetPisCofins></piscofins>` : ""}<vRetIRRF>1.50</vRetIRRF></tribFed></trib></valores></infDPS></DPS></infNFSe></NFSe>`,
   };
 };
 
@@ -437,6 +448,91 @@ describe.skipIf(!url)("fiscal", () => {
     const b = await ap();
     expect(b.iss.map((l) => l.tributo)).toEqual(["iss_retido"]);
     expect(b.linhas.find((l) => l.tributo === "pis")?.debito).toBe(1300);
+  });
+
+  test("NFS-e: withheld PIS/COFINS, discount, substitution, stale guide", async () => {
+    const f = mod.appRouter.fiscal;
+    const mes = "2026-09";
+    const base = { prest: CNPJ, toma: "99888777000166", tpRet: "1", mes };
+    const importar = (...xs: string[]) =>
+      call<{ situacao: string; aviso?: string }[]>(f.importar, {
+        arquivos: xs.map((xml, i) => ({ nome: `${i}.xml`, xml })),
+      });
+    type Linha = {
+      tributo: string;
+      debito: number;
+      retido: number;
+      aRecolher: number;
+      guia: { divergente: boolean } | null;
+    };
+    const linha = async (t: string) =>
+      (await call<{ linhas: Linha[] }>(f.apuracao, { mes })).linhas.find(
+        (l) => l.tributo === t,
+      );
+
+    // 10000.00 less 1000.00 unconditional discount; tomador withheld
+    // PIS 30.00 and COFINS 100.00.
+    await importar(
+      nfse(20, {
+        ...base,
+        vServ: "10000.00",
+        iss: "0.00",
+        desc: "1000.00",
+        pis: "30.00",
+        cofins: "100.00",
+      }).xml,
+    );
+    // PIS 0.65% of 9000.00 = 58.50, less 30.00 withheld.
+    expect(await linha("pis")).toMatchObject({
+      debito: 5850,
+      retido: 3000,
+      aRecolher: 2850,
+    });
+    expect(await linha("cofins")).toMatchObject({
+      debito: 27000,
+      retido: 10000,
+      aRecolher: 17000,
+    });
+    await call(f.lancarGuia, { mes, tributo: "pis" });
+    expect((await linha("pis"))?.guia?.divergente).toBe(false);
+
+    // Substitute first: the original is not here yet, so it is noted, and
+    // the original comes in already cancelled.
+    const original = nfse(21, { ...base, vServ: "2000.00", iss: "0.00" });
+    const subst = nfse(22, {
+      ...base,
+      vServ: "1500.00",
+      iss: "0.00",
+      subst: original.chave,
+    });
+    const [s1] = await importar(subst.xml);
+    expect(s1?.aviso).toMatch(/ainda não foi importada/);
+    const [o1] = await importar(original.xml);
+    expect(o1).toMatchObject({ situacao: "importada" });
+    expect(o1?.aviso).toMatch(/entrou cancelada/);
+
+    // Original first, then the substitute: the original is cancelled.
+    const antes = nfse(23, { ...base, vServ: "100.00", iss: "0.00" });
+    await importar(antes.xml);
+    await importar(
+      nfse(24, { ...base, vServ: "100.00", iss: "0.00", subst: antes.chave })
+        .xml,
+    );
+    const docs = await call<{ chave: string; canceladaEm: unknown }[]>(
+      f.listar,
+      { mes },
+    );
+    const cancelada = (ch: string) =>
+      Boolean(docs.find((d) => d.chave === ch)?.canceladaEm);
+    expect([original.chave, antes.chave].map(cancelada)).toEqual([true, true]);
+    expect(cancelada(subst.chave)).toBe(false);
+
+    // Revenue 9000 + 1500 + 100: PIS 68.90 - 30.00. The guide of 28.50 is
+    // now stale.
+    expect(await linha("pis")).toMatchObject({
+      aRecolher: 3890,
+      guia: expect.objectContaining({ divergente: true }),
+    });
   });
 
   test("add-on only: a paid plan without it cannot use fiscal", async () => {
