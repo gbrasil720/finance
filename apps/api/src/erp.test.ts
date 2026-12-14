@@ -832,6 +832,41 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect((await doErp()).find((x) => x.id === t.id)?.canceladoEm).toBeNull();
   });
 
+  test("a number where the ERP should send text does not stop the sync", async () => {
+    const { planoDaEmpresa } = await import(
+      "@gestor-financeiro/auth/plano-empresa"
+    );
+    const plano = await planoDaEmpresa(orgA);
+    const r = await mod.withTenant(orgA, (tx) =>
+      sync.gravar({ tx, organizationId: orgA, plano }, "sap", {
+        pessoas: [
+          {
+            externoId: "sap:bp:777",
+            nome: 777 as never,
+            telefone: 11999990000 as never,
+            cliente: true,
+            fornecedor: false,
+          },
+        ],
+        titulos: [
+          {
+            externoId: "sap:pch:777",
+            natureza: "pagar",
+            descricao: "Nota de compra 123",
+            valor: 1_000,
+            vencimento: "2026-12-30",
+            documento: 123 as never,
+            situacao: "aberto",
+          },
+        ],
+      }),
+    );
+    expect(r).toMatchObject({ pessoas: 1, titulos: 1, falhas: [] });
+    expect(
+      (await doErp()).find((x) => x.externoId === "sap:pch:777")?.documento,
+    ).toBe("123");
+  });
+
   test("no manual sync is queued on a server without ERP_CRED_KEY", async () => {
     const antes = (await conexao()).proximaEm;
     const chave = process.env.ERP_CRED_KEY;

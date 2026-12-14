@@ -342,8 +342,24 @@ type Escrita = { tx: Tx; organizationId: string; plano: Situacao };
 export async function gravar(
   c: Escrita,
   erp: Erp,
-  { pessoas, titulos }: { pessoas: PessoaErp[]; titulos: TituloErp[] },
+  dados: { pessoas: PessoaErp[]; titulos: TituloErp[] },
 ) {
+  // ERP JSON is not typed: a number where text is expected (Omie's
+  // numero_documento: 123) must not throw on .slice and roll back the run.
+  const texto = (v: unknown) =>
+    v === null || v === undefined || v === "" ? undefined : String(v);
+  const pessoas = dados.pessoas.map((p) => ({
+    ...p,
+    nome: texto(p.nome) ?? "",
+    documento: texto(p.documento),
+    email: texto(p.email),
+    telefone: texto(p.telefone),
+  }));
+  const titulos = dados.titulos.map((t) => ({
+    ...t,
+    descricao: texto(t.descricao) ?? "",
+    documento: texto(t.documento),
+  }));
   const falhas: string[] = [];
   const tentar = async <T>(rotulo: string, fn: (tx: Tx) => Promise<T>) => {
     try {
