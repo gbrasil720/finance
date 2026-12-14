@@ -1,0 +1,1 @@
+ALTER TABLE "titulo" ADD COLUMN "erp_conta" text;

@@ -67,6 +67,10 @@ export const titulo = pgTable(
     // The ERP connector that imported it (omie, bling, …): only that
     // connector sends its payments back. Null from the app or the API.
     erpOrigem: text("erp_origem"),
+    // Which account of that ERP (contaDe: same ERP, another database or
+    // company is another account). A sync of another account neither
+    // overwrites it nor sends its payments.
+    erpConta: text("erp_conta"),
     // Set on a withholding guide: the título the tax was withheld from. It
     // stays when the guide is cancelled, so the ERP still sees where it came
     // from (retencao.guia_id points at the current guide only).

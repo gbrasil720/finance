@@ -335,11 +335,11 @@ export async function gravarTitulo(
   origem: Record<string, unknown>,
   {
     parcial = false,
-    erp,
+    importado,
   }: {
     parcial?: boolean;
-    /** The connector writing it: recorded as the título's erpOrigem. */
-    erp?: string;
+    /** The connector writing it and its ERP account: kept on the título. */
+    importado?: { erp: string; conta: string };
   } = {},
 ) {
   const ref = await resolver(c.tx, input);
@@ -348,6 +348,13 @@ export async function gravarTitulo(
     .from(titulo)
     .where(eq(titulo.externoId, input.externoId))
     .for("update");
+  // Same id in another account of the ERP (reconnected to another company
+  // database): a different document, never written over this one.
+  if (importado && atual?.erpConta && atual.erpConta !== importado.conta) {
+    throw new ORPCError("CONFLICT", {
+      message: "Título de outra conta do ERP conectada antes: mantido",
+    });
+  }
   const limite = input.natureza === "pagar" ? await limiteAprovacao(c) : null;
   const requerAprovacao = limite !== null && input.valor >= limite;
   const dados = {
@@ -391,12 +398,16 @@ export async function gravarTitulo(
     // Like an edit in the app, any real change voids the approval (the
     // supplier or boleto could be swapped); an identical resend does not.
     const reaprovar = campos.some((k) => dados[k] !== atual[k]);
-    if (erp && atual.erpOrigem !== erp) {
+    if (
+      importado &&
+      (atual.erpOrigem !== importado.erp || atual.erpConta !== importado.conta)
+    ) {
       // Imported by this connector from now on (no approval involved).
-      atual.erpOrigem = erp;
+      atual.erpOrigem = importado.erp;
+      atual.erpConta = importado.conta;
       await c.tx
         .update(titulo)
-        .set({ erpOrigem: erp })
+        .set({ erpOrigem: importado.erp, erpConta: importado.conta })
         .where(eq(titulo.id, atual.id));
     }
     if (!reaprovar) return saida(atual);
@@ -418,7 +429,8 @@ export async function gravarTitulo(
       organizationId: c.organizationId,
       natureza: input.natureza,
       externoId: input.externoId,
-      erpOrigem: erp ?? null,
+      erpOrigem: importado?.erp ?? null,
+      erpConta: importado?.conta ?? null,
       requerAprovacao,
     })
     .returning();

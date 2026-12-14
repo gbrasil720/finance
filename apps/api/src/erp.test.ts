@@ -859,7 +859,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
     const doc = "45.723.174/0001-10";
     const gravar = (dados: Parameters<typeof sync.gravar>[2]) =>
       mod.withTenant(orgA, (tx) =>
-        sync.gravar({ tx, organizationId: orgA, plano }, "totvs", dados),
+        sync.gravar({ tx, organizationId: orgA, plano }, "totvs", dados, "T"),
       );
     // First sync: only the supplier exists.
     await gravar({
@@ -992,19 +992,24 @@ describe.skipIf(!url)("conectores de ERP", () => {
     // must then wait on the título's lock and reread.
     await travado;
     const cancelamento = mod.withTenant(orgA, (tx) =>
-      sync.gravar({ tx, organizationId: orgA, plano }, "totvs", {
-        pessoas: [],
-        titulos: [
-          {
-            externoId: "totvs:se1-01-NF1-1",
-            natureza: "receber",
-            descricao: "NF 1",
-            valor: 50_000,
-            vencimento: "2026-12-30",
-            situacao: "cancelado",
-          },
-        ],
-      }),
+      sync.gravar(
+        { tx, organizationId: orgA, plano },
+        "totvs",
+        {
+          pessoas: [],
+          titulos: [
+            {
+              externoId: "totvs:se1-01-NF1-1",
+              natureza: "receber",
+              descricao: "NF 1",
+              valor: 50_000,
+              vencimento: "2026-12-30",
+              situacao: "cancelado",
+            },
+          ],
+        },
+        "T",
+      ),
     );
     await esperarLock('%"titulo"%for update%');
     soltar();
@@ -1013,34 +1018,75 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect((await doErp()).find((x) => x.id === t.id)?.canceladoEm).toBeNull();
   });
 
+  test("another account of the same ERP never writes over a título", async () => {
+    const { planoDaEmpresa } = await import(
+      "@gestor-financeiro/auth/plano-empresa"
+    );
+    const plano = await planoDaEmpresa(orgA);
+    const nota = (valor: number, situacao: "aberto" | "cancelado") => ({
+      pessoas: [],
+      titulos: [
+        {
+          externoId: "sap:inv:500",
+          natureza: "receber" as const,
+          descricao: "Nota 500",
+          valor,
+          vencimento: "2026-12-30",
+          situacao,
+        },
+      ],
+    });
+    const gravar = (dados: ReturnType<typeof nota>, conta: string) =>
+      mod.withTenant(orgA, (tx) =>
+        sync.gravar({ tx, organizationId: orgA, plano }, "sap", dados, conta),
+      );
+    await gravar(nota(10_000, "aberto"), "SBO_A");
+    // Reconnected to another CompanyDB: DocEntry 500 is another invoice.
+    const r = await gravar(nota(99_000, "aberto"), "SBO_B");
+    expect(r.falhas.join()).toMatch(/outra conta do ERP/);
+    await gravar(nota(99_000, "cancelado"), "SBO_B");
+    const t = (await doErp()).find((x) => x.externoId === "sap:inv:500");
+    expect(t).toMatchObject({
+      valor: 10_000,
+      canceladoEm: null,
+      erpOrigem: "sap",
+      erpConta: "SBO_A",
+    });
+  });
+
   test("a number where the ERP should send text does not stop the sync", async () => {
     const { planoDaEmpresa } = await import(
       "@gestor-financeiro/auth/plano-empresa"
     );
     const plano = await planoDaEmpresa(orgA);
     const r = await mod.withTenant(orgA, (tx) =>
-      sync.gravar({ tx, organizationId: orgA, plano }, "sap", {
-        pessoas: [
-          {
-            externoId: "sap:bp:777",
-            nome: 777 as never,
-            telefone: 11999990000 as never,
-            cliente: true,
-            fornecedor: false,
-          },
-        ],
-        titulos: [
-          {
-            externoId: "sap:pch:777",
-            natureza: "pagar",
-            descricao: "Nota de compra 123",
-            valor: 1_000,
-            vencimento: "2026-12-30",
-            documento: 123 as never,
-            situacao: "aberto",
-          },
-        ],
-      }),
+      sync.gravar(
+        { tx, organizationId: orgA, plano },
+        "sap",
+        {
+          pessoas: [
+            {
+              externoId: "sap:bp:777",
+              nome: 777 as never,
+              telefone: 11999990000 as never,
+              cliente: true,
+              fornecedor: false,
+            },
+          ],
+          titulos: [
+            {
+              externoId: "sap:pch:777",
+              natureza: "pagar",
+              descricao: "Nota de compra 123",
+              valor: 1_000,
+              vencimento: "2026-12-30",
+              documento: 123 as never,
+              situacao: "aberto",
+            },
+          ],
+        },
+        "S",
+      ),
     );
     expect(r).toMatchObject({ pessoas: 1, titulos: 1, falhas: [] });
     expect(

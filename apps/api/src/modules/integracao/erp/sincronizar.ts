@@ -293,7 +293,12 @@ export async function sincronizarConexao(
         .where(mesma(row))
         .for("share");
       if (!ainda) throw new ErroErp(MUDOU);
-      return gravar({ tx, organizationId: org, plano }, row.erp as Erp, dados);
+      return gravar(
+        { tx, organizationId: org, plano },
+        row.erp as Erp,
+        dados,
+        contaDe(decifrarCred(row)),
+      );
     });
     // Off (a beta connector not yet checked by the admin): import only.
     const b =
@@ -369,6 +374,8 @@ export async function gravar(
   c: Escrita,
   erp: Erp,
   dados: { pessoas: PessoaErp[]; titulos: TituloErp[] },
+  /** contaDe() of the credentials that listed them. */
+  conta: string,
 ) {
   // ERP JSON is not typed: a number where text is expected (Omie's
   // numero_documento: 123) must not throw on .slice and roll back the run.
@@ -491,6 +498,7 @@ export async function gravar(
           descricao: titulo.descricao,
           pagoEm: titulo.pagoEm,
           canceladoEm: titulo.canceladoEm,
+          erpConta: titulo.erpConta,
         })
         .from(titulo)
         .where(
@@ -518,8 +526,15 @@ export async function gravar(
   );
   let gravados = 0;
   let cancelados = 0;
+  let deOutraConta = 0;
   for (const t of titulos) {
     const local = locais.get(t.externoId);
+    // The same id in the account connected before is another document:
+    // neither updated nor cancelled from this one.
+    if (local?.erpConta && local.erpConta !== conta) {
+      deOutraConta++;
+      continue;
+    }
     // Settled or cancelled in Konto: Konto has the last word.
     if (local && (local.pagoEm || local.canceladoEm)) continue;
     if (local && comRetencao.has(local.id)) continue;
@@ -581,11 +596,15 @@ export async function gravar(
         { ...c, tx },
         { ...input.data, externoId: t.externoId },
         { erp },
-        { parcial: true, erp },
+        { parcial: true, importado: { erp, conta } },
       ),
     );
     if (r) gravados++;
   }
+  if (deOutraConta)
+    falhas.push(
+      `${deOutraConta} títulos com o mesmo id de outra conta do ERP conectada antes: mantidos como estavam`,
+    );
   return { pessoas: gravadas.size, titulos: gravados, cancelados, falhas };
 }
 
