@@ -399,3 +399,261 @@ test("missing company fields", () => {
   ]);
   expect(camposFaltando(vazia, "contribuicoes")).toEqual(["codigoMunicipio"]);
 });
+
+describe("NF-e + CT-e + NFS-e", () => {
+  const TRANSP = "55444333000122";
+  const cte = (n: number, o: Partial<DocSped>): DocSped =>
+    doc(n, {
+      modelo: "57",
+      total: 50000,
+      produtos: 50000,
+      transporte: {
+        origem: "3550308",
+        destino: "3304557",
+        tipo: "0",
+        frete: "1",
+      },
+      itens: [
+        item({
+          descricao: "Frete",
+          ncm: "",
+          cfop: "5353",
+          codigo: "",
+          unidade: "",
+          quantidade: "1",
+          valor: 50000,
+          baseIcms: 50000,
+          aliqIcms: 1200,
+          icms: 6000,
+        }),
+      ],
+      ...o,
+    });
+  const nfse = (n: number, o: Partial<DocSped>): DocSped =>
+    doc(n, {
+      modelo: "nfse",
+      chave: String(n).padStart(50, "3"),
+      serie: "900",
+      total: 100000,
+      produtos: 0,
+      itens: [],
+      servico: {
+        codigo: "170101",
+        descricao: "Assessoria",
+        valor: 100000,
+        desconto: 10000,
+        iss: 4500,
+        pisRetido: 650,
+        cofinsRetido: 3000,
+      },
+      ...o,
+    });
+  const todos: DocSped[] = [
+    ...docs,
+    // Freight the company takes: ICMS and PIS/COFINS credit (Real).
+    cte(20, {
+      lado: "entrada",
+      emitenteDocumento: TRANSP,
+      emitenteNome: "Transportes",
+      destinatarioDocumento: CNPJ,
+    }),
+    // Freight it renders itself: revenue and ICMS debit.
+    cte(21, {
+      total: 20000,
+      itens: [
+        item({
+          cfop: "5353",
+          valor: 20000,
+          baseIcms: 20000,
+          aliqIcms: 1200,
+          icms: 2400,
+        }),
+      ],
+    }),
+    nfse(30, {}),
+    // Service taken: no credit in the apuração, so CST 70.
+    nfse(31, {
+      lado: "entrada",
+      emitenteDocumento: FORN,
+      emitenteNome: "Contabilidade",
+      destinatarioDocumento: CNPJ,
+      servico: {
+        codigo: "170201",
+        descricao: "Contabil",
+        valor: 30000,
+        desconto: 0,
+        iss: 600,
+        pisRetido: 0,
+        cofinsRetido: 0,
+      },
+    }),
+    nfse(32, { cancelada: true }),
+  ];
+  // Same rows as the API: items of NF-e/CT-e, plus one 5933 line per
+  // NFS-e prestada net of discounts, with its withholdings.
+  const m = totaisPorMes([
+    ...todos
+      .filter((d) => !d.cancelada && d.modelo !== "nfse")
+      .flatMap((d) =>
+        d.itens.map((i) => ({
+          mes: "2026-11",
+          lado: d.lado,
+          cfop: i.cfop,
+          valor: i.valor,
+          icms: i.icms,
+          ipi: i.ipi,
+        })),
+      ),
+    {
+      mes: "2026-11",
+      lado: "saida" as const,
+      cfop: "5933",
+      valor: 90000,
+      icms: 0,
+      ipi: 0,
+      pisRetido: 650,
+      cofinsRetido: 3000,
+    },
+  ]);
+  const ap = apurar("real", m, "2026-11");
+  const l = (t: string) => {
+    const x = ap?.find((y) => y.tributo === t);
+    if (!x) throw new Error(t);
+    return x;
+  };
+  const conta = (regs: string[][], r: string) =>
+    regs.filter(([x]) => x === r).length;
+  const num = (v: string | undefined) => Number(v?.replace(",", ""));
+
+  test("EFD ICMS/IPI: D100/D190 for CT-e, C + D close with E110", () => {
+    const regs = confereEstrutura(
+      efdIcmsIpi(empresa, "2026-11", todos, l("icms"), "2026-12-20"),
+    );
+    expect(conta(regs, "C100")).toBe(4);
+    expect(conta(regs, "D100")).toBe(2);
+    expect(conta(regs, "D190")).toBe(2);
+    expect(conta(regs, "A100")).toBe(0); // NFS-e are ISS
+    expect(regs.find(([r]) => r === "D001")?.[1]).toBe("0");
+    expect(regs.find(([r]) => r === "D990")?.[1]).toBe("6");
+    const d100 = regs.find(([r, op]) => r === "D100" && op === "0");
+    expect(d100).toHaveLength(25);
+    expect(d100?.slice(1, 6)).toEqual(["0", "1", TRANSP, "57", "00"]);
+    expect(d100?.slice(16, 20)).toEqual(["1", "500,00", "500,00", "60,00"]);
+    expect(d100?.slice(23)).toEqual(["3550308", "3304557"]);
+    expect(regs.some(([r, doc]) => r === "0150" && doc === TRANSP)).toBe(true);
+    // Debits: sales (C190) and own freight (D190); credits likewise.
+    const icms = (lado: "e" | "s") =>
+      regs
+        .filter(([r]) => r === "C190" || r === "D190")
+        .filter(([, , cfop]) => /^[123]/.test(cfop ?? "") === (lado === "e"))
+        .reduce((s, r) => s + num(r[6]), 0);
+    expect(l("icms")).toMatchObject({ debito: 20400, credito: 10800 });
+    expect(icms("s")).toBe(20400);
+    expect(icms("e")).toBe(10800);
+    const e110 = regs.find(([r]) => r === "E110");
+    expect(num(e110?.[1])).toBe(20400);
+    expect(num(e110?.[5])).toBe(10800);
+  });
+
+  test("EFD-Contribuições: blocks A and D add up to M105/M210/M200", () => {
+    const regs = confereEstrutura(
+      efdContribuicoes(
+        empresa,
+        "2026-11",
+        todos,
+        m[0] as never,
+        l("pis"),
+        l("cofins"),
+      ),
+    );
+    for (const [r, n] of [
+      ["A010", 1],
+      ["A100", 3],
+      ["A170", 2],
+      ["D010", 1],
+      ["D100", 1],
+      ["D101", 1],
+      ["D105", 1],
+      ["D200", 1],
+      ["D201", 1],
+      ["D205", 1],
+    ] as const)
+      expect(conta(regs, r), r).toBe(n);
+    expect(regs.find(([r]) => r === "A990")?.[1]).toBe("8");
+    expect(regs.find(([r]) => r === "D990")?.[1]).toBe("9");
+    const a100 = regs.filter(([r]) => r === "A100");
+    expect(a100.every((r) => r.length === 21)).toBe(true);
+    expect(a100[0]?.slice(1, 5)).toEqual(["1", "0", FORN, "00"]);
+    expect(a100[0]?.slice(11, 21)).toEqual([
+      "1000,00",
+      "1",
+      "100,00",
+      "900,00",
+      "14,85",
+      "900,00",
+      "68,40",
+      "6,50",
+      "30,00",
+      "45,00",
+    ]);
+    expect(a100[2]?.[4]).toBe("02");
+    const a170 = regs.filter(([r]) => r === "A170");
+    expect(a170.map((r) => r[8])).toEqual(["01", "70"]);
+    expect(a170[0]).toHaveLength(18);
+    // Services in 0200 with the LC 116 item.
+    const s0200 = regs.filter(
+      ([r, , , , , , tipo]) => r === "0200" && tipo === "09",
+    );
+    expect(s0200.map((r) => [r[1], r[10]])).toEqual([
+      ["S170101", "17.01"],
+      [`${FORN.slice(0, 8)}-S170201`, "17.02"],
+    ]);
+
+    // Revenue: CST 01 bases of C170, D201 and A170 = M210 VL_REC_BRT.
+    const bases = (cst: string) =>
+      [
+        ...regs.filter(([r]) => r === "C170").map((r) => [r[24], r[25]]),
+        ...regs.filter(([r]) => r === "D201").map((r) => [r[1], r[3]]),
+        ...regs.filter(([r]) => r === "A170").map((r) => [r[8], r[9]]),
+        ...regs.filter(([r]) => r === "D101").map((r) => [r[3], r[5]]),
+      ]
+        .filter(([c]) => c === cst)
+        .reduce((s, [, b]) => s + num(b), 0);
+    // 1.000 sale + 200 own freight + 900 service (net of discount).
+    expect(bases("01")).toBe(210000);
+    expect(num(regs.find(([r]) => r === "M210")?.[2])).toBe(210000);
+    // Credit: 400 purchase + 500 freight taken.
+    expect(bases("50")).toBe(90000);
+    expect(num(regs.find(([r]) => r === "M105")?.[3])).toBe(90000);
+    expect(regs.find(([r]) => r === "D101")?.slice(1, 9)).toEqual([
+      "2",
+      "500,00",
+      "50",
+      "01",
+      "500,00",
+      "1,6500",
+      "8,25",
+      "",
+    ]);
+    // M200: 2.100 x 1,65% = 34,65 - credit 14,85 - withheld 6,50 = 13,30.
+    expect(l("pis")).toMatchObject({
+      debito: 3465,
+      credito: 1485,
+      aRecolher: 1330,
+    });
+    expect(regs.find(([r]) => r === "M200")?.slice(1)).toEqual([
+      "34,65",
+      "14,85",
+      "0,00",
+      "19,80",
+      "6,50",
+      "0,00",
+      "13,30",
+      "0,00",
+      "0,00",
+      "0,00",
+      "0,00",
+      "13,30",
+    ]);
+  });
+});
