@@ -5,7 +5,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "@gestor-financeiro/ui/components/dialog";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 export function Modal({
   title,
   close,
@@ -17,14 +17,28 @@ export function Modal({
   busy: boolean;
   children: ReactNode;
 }) {
+  // Stay mounted until the exit transition ends; the parent unmounts us then.
+  const [open, setOpen] = useState(true);
+  // Opened from state, not a DialogTrigger: hand focus back to the opener.
+  const [opener] = useState(() =>
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null,
+  );
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) close();
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) setOpen(false);
+      }}
+      onOpenChangeComplete={(next) => {
+        if (!next) close();
       }}
     >
-      <DialogContent className="workspace modal">
+      <DialogContent
+        className="workspace modal"
+        finalFocus={() => (opener?.isConnected ? opener : true)}
+      >
         <DialogTitle>{title}</DialogTitle>
         {children}
       </DialogContent>

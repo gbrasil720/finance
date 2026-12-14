@@ -54,21 +54,30 @@ const badges = (receiving: boolean) => {
     ),
   };
 };
-function Summary({ rows, natureza }: { rows: Bill[]; natureza: Natureza }) {
+// Rendered before the data arrives, at its final size, so the filters below
+// don't jump down when the totals land.
+function Summary({
+  rows,
+  natureza,
+}: {
+  rows: Bill[] | undefined;
+  natureza: Natureza;
+}) {
   const date = new Date();
   const today = iso(date);
   date.setDate(date.getDate() + 7);
   const end = iso(date);
+  const all = rows ?? [];
   const groups: [string, Bill[]][] = [
-    ["Vencidas", rows.filter((r) => r.vencimento < today)],
-    ["Vencem hoje", rows.filter((r) => r.vencimento === today)],
+    ["Vencidas", all.filter((r) => r.vencimento < today)],
+    ["Vencem hoje", all.filter((r) => r.vencimento === today)],
     [
       "Próximos 7 dias",
-      rows.filter((r) => r.vencimento > today && r.vencimento <= end),
+      all.filter((r) => r.vencimento > today && r.vencimento <= end),
     ],
     natureza === "receber"
-      ? ["Total a receber", rows]
-      : ["Aguardando aprovação", rows.filter((r) => r.status === "aprovacao")],
+      ? ["Total a receber", all]
+      : ["Aguardando aprovação", all.filter((r) => r.status === "aprovacao")],
   ];
   return (
     <div className="pay-summary">
@@ -76,10 +85,10 @@ function Summary({ rows, natureza }: { rows: Bill[]; natureza: Natureza }) {
         <Card className="panel" key={label}>
           <div className="line">
             {label}
-            <Badge variant="outline">{bills.length}</Badge>
+            <Badge variant="outline">{rows ? bills.length : "–"}</Badge>
           </div>
           <strong className="text-xl">
-            <Money value={total(bills)} />
+            {rows ? <Money value={total(bills)} /> : "–"}
           </strong>
         </Card>
       ))}
@@ -206,7 +215,7 @@ export function Bills(props: Props) {
         <Portfolio {...props} />
       ) : (
         <>
-          {open.data && <Summary natureza={natureza} rows={open.data} />}
+          <Summary natureza={natureza} rows={open.data} />
           {receiving && <Credits company={company} />}
           <Card className="panel pay-filters">
             <div className="flex flex-wrap gap-2">
