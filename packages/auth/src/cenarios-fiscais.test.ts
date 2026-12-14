@@ -112,7 +112,8 @@ describe("pendenciasSped", () => {
     const [p] = tipos(c, "contribuicoes");
     expect(p).toEqual({
       tipo: "bloqueio",
-      mensagem: "Complete o cadastro da empresa: Município do contador (IBGE)",
+      mensagem:
+        'Complete o cadastro da empresa: Município do contador (IBGE). Preencha em Configurações > Empresa, seções "Dados fiscais (SPED)" e "Contador"',
       acao: "empresa",
     });
   });

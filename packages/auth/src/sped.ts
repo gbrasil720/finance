@@ -201,7 +201,7 @@ export function pendenciasSped(
   const faltam = camposFaltando(e, arquivo);
   if (faltam.length)
     bloqueio(
-      `Complete o cadastro da empresa: ${faltam.map((k) => nomesCampoFiscal[k]).join(", ")}`,
+      `Complete o cadastro da empresa: ${faltam.map((k) => nomesCampoFiscal[k]).join(", ")}. Preencha em Configurações > Empresa, seções "Dados fiscais (SPED)" e "Contador"`,
       "empresa",
     );
   const icmsIpi = arquivo === "icms-ipi";
