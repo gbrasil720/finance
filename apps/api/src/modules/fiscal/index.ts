@@ -346,6 +346,7 @@ type Resultado = {
   lado?: "entrada" | "saida";
   numero?: string;
   total?: number;
+  aviso?: string;
 };
 
 export const fiscalModule = {
@@ -866,6 +867,12 @@ async function importarNfse(
 ): Promise<Omit<Resultado, "nome">> {
   const lado = ladoNfse(n, context.empresa.cnpj);
   if (!lado) throw new Error("NFS-e não é desta empresa");
+  // A substitute imported before this note: it comes in already cancelled.
+  const [substituta] = await context.tx
+    .select({ numero: documentoFiscal.numero })
+    .from(documentoFiscal)
+    .where(eq(documentoFiscal.substituida, n.chave))
+    .limit(1);
   const [doc] = await context.tx
     .insert(documentoFiscal)
     .values({
@@ -897,17 +904,45 @@ async function importarNfse(
       pisRetido: n.pis,
       cofinsRetido: n.cofins,
       descontoIncondicionado: n.desconto,
+      substituida: n.substituida,
+      canceladaEm: substituta ? new Date() : null,
       userId: context.session.user.id,
     })
     .onConflictDoNothing()
     .returning({ id: documentoFiscal.id });
   if (!doc) return { situacao: "duplicada" as const, modelo: "nfse" };
+  let aviso: string | undefined;
+  if (substituta) {
+    aviso = `Substituída pela NFS-e ${substituta.numero}: entrou cancelada`;
+  } else if (n.substituida) {
+    // The substitute cancels the note it replaces (cancelamento por
+    // substituição), even when the event file never comes.
+    const [original] = await context.tx
+      .select({ id: documentoFiscal.id })
+      .from(documentoFiscal)
+      .where(eq(documentoFiscal.chave, n.substituida));
+    if (original) {
+      await context.tx
+        .update(documentoFiscal)
+        .set({ canceladaEm: new Date() })
+        .where(
+          and(
+            eq(documentoFiscal.id, original.id),
+            isNull(documentoFiscal.canceladaEm),
+          ),
+        );
+    } else {
+      aviso =
+        "A NFS-e substituída ainda não foi importada: ela entrará cancelada";
+    }
+  }
   return {
     situacao: "importada" as const,
     modelo: "nfse",
     lado,
     numero: n.numero,
     total: n.valor,
+    aviso,
   };
 }
 
