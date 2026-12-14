@@ -1,4 +1,5 @@
 import { Select as Primitive } from "@base-ui/react/select";
+import { cn } from "@gestor-financeiro/ui/lib/utils";
 import { Check, ChevronDown } from "lucide-react";
 import {
   Children,
@@ -15,9 +16,14 @@ export function Select({
   placeholder,
   "aria-label": label,
   onValueChange,
+  icon,
+  popupClassName,
   ...props
 }: Omit<Primitive.Root.Props<string>, "onValueChange" | "items"> & {
   placeholder?: string;
+  /** Leading glyph, kept when the trigger is too narrow for the value. */
+  icon?: ReactNode;
+  popupClassName?: string;
   "aria-label"?: string;
   onValueChange?: (value: string) => void;
 }) {
@@ -36,8 +42,9 @@ export function Select({
         ref={setTrigger}
         aria-label={label}
         data-slot="select-trigger"
-        className="flex items-center justify-between gap-2 text-left [&>span:first-child]:truncate"
+        className="flex items-center justify-between gap-2 text-left [&>span:first-of-type]:flex-1 [&>span:first-of-type]:truncate"
       >
+        {icon}
         <Primitive.Value placeholder={placeholder} />
         <Primitive.Icon render={<ChevronDown className="size-4 shrink-0" />} />
       </Primitive.Trigger>
@@ -54,7 +61,10 @@ export function Select({
         >
           <Primitive.Popup
             data-slot="select-popup"
-            className="bg-popover text-popover-foreground max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded-lg border p-1 shadow-md"
+            className={cn(
+              "bg-popover text-popover-foreground max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded-lg border p-1 shadow-md",
+              popupClassName,
+            )}
           >
             {children}
           </Primitive.Popup>
