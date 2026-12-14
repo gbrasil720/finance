@@ -147,7 +147,11 @@ function ErpCard({
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [authorization, setAuthorization] = useState<string | null>(null);
-  const [label, color] = statuses[c?.status ?? "off"];
+  // Pending after it once synced: Bling revoked the authorization.
+  const [label, color] =
+    c?.status === "pendente" && c.ultimaSincronizacao
+      ? ["Precisa reconectar", statuses.pendente[1]]
+      : statuses[c?.status ?? "off"];
   async function run(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
