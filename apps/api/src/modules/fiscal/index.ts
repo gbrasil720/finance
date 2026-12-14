@@ -419,6 +419,10 @@ async function importarUm(
       emitenteNome: nfe.emitente.nome.slice(0, 200),
       destinatarioDocumento: nfe.destinatario.documento,
       destinatarioNome: nfe.destinatario.nome.slice(0, 200),
+      participante:
+        nfe.emitente.documento === context.empresa.cnpj
+          ? nfe.destinatario.cadastro
+          : nfe.emitente.cadastro,
       total: nfe.total,
       produtos: nfe.produtos,
       baseIcms: nfe.baseIcms,

@@ -9,14 +9,33 @@ export type ItemNfe = {
   ncm: string;
   cfop: string;
   cst: string; // ICMS CST (2 digits) or CSOSN (3 digits, Simples)
+  origem: string; // orig (0-8)
+  codigo: string; // cProd
+  unidade: string; // uCom
+  quantidade: string; // qCom, dot decimal
   valor: number; // vProd, centavos
+  incluiTotal: boolean;
   baseIcms: number;
+  aliqIcms: number; // pICMS, hundredths of %
   icms: number;
+  baseIcmsSt: number;
   icmsSt: number;
   ipi: number;
   pis: number;
   cofins: number;
 };
+
+/** The party's registration, read for SPED 0150. */
+export type Cadastro = {
+  ie: string;
+  uf: string;
+  codigoMunicipio: string;
+  codigoPais: string; // BACEN, 5 digits
+  endereco: string;
+  numero: string;
+  bairro: string;
+};
+type Parte = { documento: string; nome: string; cadastro: Cadastro };
 
 export type Nfe = {
   chave: string;
@@ -25,8 +44,8 @@ export type Nfe = {
   numero: string;
   emissao: string; // YYYY-MM-DD
   saida: boolean; // tpNF = 1, from the issuer's side
-  emitente: { documento: string; nome: string };
-  destinatario: { documento: string; nome: string };
+  emitente: Parte;
+  destinatario: Parte;
   total: number; // vNF
   produtos: number; // vProd
   baseIcms: number;
@@ -102,6 +121,35 @@ const valor = (b: string, nome: string) => {
 
 const documento = (b: string) => tag(b, "CNPJ") || tag(b, "CPF");
 
+/** pICMS "18.0000" as hundredths of a percent (1800). */
+const aliquota = (b: string, nome: string) => {
+  const t = tag(b, nome);
+  if (!t) return 0;
+  if (!/^\d{1,3}(\.\d{1,4})?$/.test(t))
+    throw new Error(`Valor inválido em ${nome}`);
+  return Math.round(Number(t) * 100);
+};
+
+const quantidade = (t: string) => (/^\d{1,11}(\.\d{1,4})?$/.test(t) ? t : "0");
+
+function parte(b: string, endereco: string): Parte {
+  const end = bloco(b, endereco);
+  const pais = tag(end, "cPais").replace(/\D/g, "");
+  return {
+    documento: documento(b),
+    nome: tag(b, "xNome"),
+    cadastro: {
+      ie: tag(b, "IE").slice(0, 14),
+      uf: tag(end, "UF").slice(0, 2),
+      codigoMunicipio: tag(end, "cMun").slice(0, 7),
+      codigoPais: (pais || "1058").padStart(5, "0").slice(-5),
+      endereco: tag(end, "xLgr").slice(0, 60),
+      numero: tag(end, "nro").slice(0, 10),
+      bairro: tag(end, "xBairro").slice(0, 60),
+    },
+  };
+}
+
 /** Reads one XML file. Throws a message in Portuguese when it is not usable. */
 export function lerNfe(xml: string): LeituraNfe {
   const evento = bloco(xml, "infEvento");
@@ -145,10 +193,16 @@ export function lerNfe(xml: string): LeituraNfe {
       ncm: tag(prod, "NCM"),
       cfop: tag(prod, "CFOP"),
       cst: tag(icms, "CST") || tag(icms, "CSOSN"),
+      origem: /^\d$/.test(tag(icms, "orig")) ? tag(icms, "orig") : "0",
+      codigo: tag(prod, "cProd").slice(0, 60),
+      unidade: tag(prod, "uCom").slice(0, 6),
+      quantidade: quantidade(tag(prod, "qCom")),
       valor: valor(prod, "vProd"),
       incluiTotal: tag(prod, "indTot") !== "0",
       baseIcms: valor(icms, "vBC"),
+      aliqIcms: aliquota(icms, "pICMS"),
       icms: valor(icms, "vICMS"),
+      baseIcmsSt: valor(icms, "vBCST"),
       icmsSt: valor(icms, "vICMSST"),
       ipi: valor(bloco(det, "IPI"), "vIPI"),
       pis: valor(bloco(det, "PIS"), "vPIS"),
@@ -166,8 +220,8 @@ export function lerNfe(xml: string): LeituraNfe {
       numero: tag(ide, "nNF"),
       emissao,
       saida: tag(ide, "tpNF") === "1",
-      emitente: { documento: documento(emit), nome: tag(emit, "xNome") },
-      destinatario: { documento: documento(dest), nome: tag(dest, "xNome") },
+      emitente: parte(emit, "enderEmit"),
+      destinatario: parte(dest, "enderDest"),
       total: valor(tot, "vNF"),
       produtos: valor(tot, "vProd"),
       baseIcms: valor(tot, "vBC"),
