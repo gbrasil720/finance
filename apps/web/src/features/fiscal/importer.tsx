@@ -53,7 +53,7 @@ export function Importer({ company }: { company: string }) {
     setCount(0);
   }
   return (
-    <Card className="panel">
+    <Card className="panel min-w-0">
       <h2>Importar notas fiscais</h2>
       <FileDrop
         accept=".xml"
@@ -87,6 +87,11 @@ export function Importer({ company }: { company: string }) {
               <span className="rounded-full bg-stone-100 px-2 py-1">
                 {labels[r.situacao]}
               </span>
+              {r.aviso && (
+                <span className="w-full text-xs wrap-anywhere text-amber-800">
+                  {r.aviso}
+                </span>
+              )}
               {r.erro && (
                 <span className="text-destructive w-full wrap-anywhere">
                   {r.erro}
