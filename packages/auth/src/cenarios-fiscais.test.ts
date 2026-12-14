@@ -130,6 +130,21 @@ describe("pendenciasSped", () => {
     ]);
   });
 
+  test("a party with a wrong CNPJ check digit blocks (0150 CNPJ)", () => {
+    const c = presumido();
+    const compra = c.docs.find(
+      (d) => d.lado === "entrada" && d.modelo === "55",
+    );
+    if (compra) compra.emitenteDocumento = "99888777000166";
+    expect(tipos(c, "icms-ipi")).toEqual([
+      expect.objectContaining({
+        tipo: "bloqueio",
+        acao: "notas",
+        mensagem: expect.stringContaining("CNPJ/CPF inválido"),
+      }),
+    ]);
+  });
+
   test("an item without NCM warns", () => {
     const c = presumido();
     const compra = c.docs.find(

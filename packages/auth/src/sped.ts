@@ -3,7 +3,11 @@
 // Guia Prático). Pipe-separated lines, Latin-1, CRLF.
 // Out of scope: transmission and digital signature (the PVA does both).
 
-import { nomesCampoFiscal, type RegimeTributario } from "./cnpj";
+import {
+  isValidDocumento,
+  nomesCampoFiscal,
+  type RegimeTributario,
+} from "./cnpj";
 import {
   type ClasseItem,
   classeCfop,
@@ -218,6 +222,16 @@ export function pendenciasSped(
   if (semMunicipio.length)
     bloqueio(
       `Participante sem município (código IBGE) em ${semMunicipio.map(nomeDoc).join(", ")}: importe de novo o XML; se o XML não traz o município, peça ao emitente uma nota corrigida`,
+      "notas",
+    );
+  // 0150 CNPJ/CPF: the PVA checks the check digits (MSG_VALIDA_CNPJ).
+  const docInvalido = doArquivo.filter((d) => {
+    const doc = temParte(d) ? parteDe(d, e.cnpj).doc : "";
+    return doc !== "" && !isValidDocumento(doc);
+  });
+  if (docInvalido.length)
+    bloqueio(
+      `Participante com CNPJ/CPF inválido em ${docInvalido.map(nomeDoc).join(", ")}: confira o XML importado; se o documento está errado na nota, peça ao emitente uma nota corrigida`,
       "notas",
     );
   // 0200 COD_NCM: the PVA accepts it empty, but the SEFAZ cross-checks it
