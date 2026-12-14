@@ -114,7 +114,6 @@ export function enviar(url: string, segredo: string, corpo: unknown) {
       {
         method: "POST",
         lookup: lookupSeguro,
-        timeout: 10_000,
         headers: {
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(body),
@@ -124,12 +123,21 @@ export function enviar(url: string, segredo: string, corpo: unknown) {
         },
       },
       (res) => {
-        res.resume();
+        // Only the status matters; do not read what the receiver streams.
+        clearTimeout(prazo);
         resolve(res.statusCode ?? 0);
+        res.destroy();
       },
     );
-    req.on("timeout", () => req.destroy(new Error("Tempo esgotado (10 s)")));
-    req.on("error", reject);
+    // A whole-request deadline: a receiver that drips bytes resets an idle timeout.
+    const prazo = setTimeout(
+      () => req.destroy(new Error("Tempo esgotado (10 s)")),
+      10_000,
+    );
+    req.on("error", (e) => {
+      clearTimeout(prazo);
+      reject(e);
+    });
     req.end(body);
   });
 }
