@@ -1,0 +1,204 @@
+// SAP Business One Service Layer (OData): POST /Login with CompanyDB,
+// UserName and Password opens a session (cookie B1SESSION, ~30 min). Lists
+// page through odata.nextLink; Prefer: odata.maxpagesize sets the page.
+// Payments go back as IncomingPayments (Invoices) and VendorPayments
+// (PurchaseInvoices). Docs: SAP Business One Service Layer API reference
+// (https://help.sap.com/doc/056f69366b5345a386bb8149f1700c19/10.0/en-US/Service%20Layer%20API%20Reference.html)
+// and "Working with SAP Business One Service Layer" (login, paging).
+import {
+  type Adaptador,
+  type Baixa,
+  centavos,
+  chave,
+  dia,
+  ErroErp,
+  type Http,
+  ler,
+  MAX_PAGINAS,
+  type TituloErp,
+} from "./tipos";
+
+export type CredSap = {
+  url: string;
+  companyDb: string;
+  usuario: string;
+  senha: string;
+  // G/L account the bank transfers hit (TransferAccount); empty = no baixas.
+  contaBaixa?: string;
+};
+
+type Doc = {
+  DocEntry: number;
+  DocNum?: number;
+  CardCode?: string;
+  CardName?: string;
+  DocDate?: string;
+  DocDueDate?: string;
+  DocTotal?: number;
+  NumAtCard?: string;
+  Comments?: string;
+};
+
+const erroSap = (b: Record<string, unknown>) =>
+  (b.error as { message?: { value?: string } } | undefined)?.message?.value;
+
+export function sap(c: CredSap, http: Http): Adaptador {
+  const base = c.url.replace(/\/+$/, "");
+  let cookie = "";
+
+  async function login() {
+    const r = await http(`${base}/Login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        CompanyDB: c.companyDb,
+        UserName: c.usuario,
+        Password: c.senha,
+      }),
+    });
+    if (r.status >= 400 && r.status < 500 && r.status !== 429) {
+      let msg: string | undefined;
+      try {
+        msg = erroSap(JSON.parse(r.texto));
+      } catch {}
+      throw new ErroErp(
+        `O SAP Business One recusou o login${msg ? `: ${msg.slice(0, 200)}` : ""}. Confira banco da empresa (CompanyDB), usuário e senha.`,
+      );
+    }
+    const s = ler<{ SessionId: string }>(r, "SAP Business One", erroSap);
+    // ROUTEID pins the session to one node behind the load balancer.
+    const rota = r.cookies.find((k) => k.startsWith("ROUTEID="))?.split(";")[0];
+    cookie = [`B1SESSION=${s.SessionId}`, rota].filter(Boolean).join("; ");
+  }
+
+  async function pedido<T>(caminho: string, metodo = "GET", body?: object) {
+    if (!cookie) await login();
+    for (let tentativa = 0; ; tentativa++) {
+      const r = await http(
+        caminho.startsWith("http") ? caminho : `${base}/${caminho}`,
+        {
+          method: metodo,
+          headers: {
+            Cookie: cookie,
+            Prefer: "odata.maxpagesize=100",
+            ...(body ? { "Content-Type": "application/json" } : {}),
+          },
+          body: body ? JSON.stringify(body) : undefined,
+        },
+      );
+      // Session expired mid-sync: log in again once.
+      if (r.status === 401 && tentativa === 0) {
+        await login();
+        continue;
+      }
+      return ler<T>(r, "SAP Business One", erroSap);
+    }
+  }
+
+  async function listar<T>(caminho: string) {
+    const todos: T[] = [];
+    let proximo: string | undefined = caminho;
+    for (let p = 0; proximo && p < MAX_PAGINAS; p++) {
+      const r: {
+        value?: T[];
+        "odata.nextLink"?: string;
+        "@odata.nextLink"?: string;
+      } = await pedido(proximo);
+      todos.push(...(r.value ?? []));
+      proximo = r["odata.nextLink"] ?? r["@odata.nextLink"];
+    }
+    return todos;
+  }
+
+  const campos =
+    "$select=DocEntry,DocNum,CardCode,CardName,DocDate,DocDueDate,DocTotal,NumAtCard,Comments";
+  // ponytail: only open documents; one cancelled in SAP after import stays
+  // open in Konto until cancelled by hand.
+  const abertos = `$filter=${encodeURIComponent("DocumentStatus eq 'bost_Open' and Cancelled eq 'tNO'")}`;
+
+  const titulo =
+    (natureza: "pagar" | "receber") =>
+    (d: Doc): TituloErp => ({
+      externoId: `sap:${natureza === "pagar" ? "pinv" : "inv"}:${chave(d.DocEntry)}`,
+      natureza,
+      descricao: (
+        d.Comments?.trim() ||
+        `${natureza === "pagar" ? "Nota de entrada" : "Nota de saída"} ${d.DocNum ?? d.DocEntry}${d.CardName ? ` · ${d.CardName}` : ""}`
+      ).slice(0, 200),
+      valor: centavos(d.DocTotal),
+      vencimento: dia(d.DocDueDate),
+      competencia: dia(d.DocDate) || undefined,
+      pessoa: d.CardCode ? `sap:${chave(d.CardCode)}` : undefined,
+      documento: d.NumAtCard || String(d.DocNum ?? "") || undefined,
+      situacao: "aberto",
+    });
+
+  return {
+    async testar() {
+      await login();
+      return "Conectado ao SAP Business One";
+    },
+
+    async importar() {
+      const parceiros = await listar<{
+        CardCode: string;
+        CardName?: string;
+        CardType?: string;
+        FederalTaxID?: string;
+        EmailAddress?: string;
+        Phone1?: string;
+        Valid?: string;
+      }>(
+        `BusinessPartners?$select=CardCode,CardName,CardType,FederalTaxID,EmailAddress,Phone1,Valid&$filter=${encodeURIComponent("CardType ne 'cLid'")}`,
+      );
+      const vendas = await listar<Doc>(`Invoices?${campos}&${abertos}`);
+      const compras = await listar<Doc>(
+        `PurchaseInvoices?${campos}&${abertos}`,
+      );
+      return {
+        pessoas: parceiros
+          .filter((p) => p.Valid !== "tNO")
+          .map((p) => ({
+            externoId: `sap:${chave(p.CardCode)}`,
+            nome: (p.CardName ?? p.CardCode).trim(),
+            // ponytail: Brazilian localisation keeps CNPJ/CPF in the fiscal
+            // ids (BPFiscalTaxIDCollection); FederalTaxID is often empty.
+            documento: p.FederalTaxID || undefined,
+            email: p.EmailAddress || undefined,
+            telefone: p.Phone1 || undefined,
+            cliente: p.CardType === "cCustomer",
+            fornecedor: p.CardType === "cSupplier",
+          })),
+        titulos: [
+          ...compras.map(titulo("pagar")),
+          ...vendas.map(titulo("receber")),
+        ],
+      };
+    },
+
+    baixar: c.contaBaixa
+      ? async (b: Baixa) => {
+          const pagar = b.natureza === "pagar";
+          const docEntry = Number(b.externoId.split(":").at(-1));
+          const doc = await pedido<{ CardCode: string }>(
+            `${pagar ? "PurchaseInvoices" : "Invoices"}(${docEntry})?$select=CardCode`,
+          );
+          await pedido(pagar ? "VendorPayments" : "IncomingPayments", "POST", {
+            CardCode: doc.CardCode,
+            DocDate: b.data,
+            TransferAccount: c.contaBaixa,
+            TransferDate: b.data,
+            TransferSum: b.valor / 100,
+            Remarks: `Konto ${b.id}`,
+            PaymentInvoices: [
+              {
+                DocEntry: docEntry,
+                SumApplied: b.valor / 100,
+                InvoiceType: pagar ? "it_PurchaseInvoice" : "it_Invoice",
+              },
+            ],
+          });
+        }
+      : undefined,
+  };
+}

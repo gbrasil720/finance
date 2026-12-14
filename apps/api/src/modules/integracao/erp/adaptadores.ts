@@ -1,0 +1,104 @@
+import { z } from "zod";
+import { urlValida } from "../webhooks";
+import { bling, type CredBling } from "./bling";
+import { type CredOmie, omie } from "./omie";
+import { type CredSap, sap } from "./sap";
+import type { Adaptador, Http } from "./tipos";
+import { type CredTotvs, totvs } from "./totvs";
+
+export const erps = ["omie", "bling", "totvs", "sap"] as const;
+export type Erp = (typeof erps)[number];
+
+export const nomesErp: Record<Erp, string> = {
+  omie: "Omie",
+  bling: "Bling",
+  totvs: "TOTVS Protheus",
+  sap: "SAP Business One",
+};
+
+const campo = (msg: string, max = 200) =>
+  z.string().trim().min(1, msg).max(max);
+const codigo = z
+  .string()
+  .trim()
+  .regex(/^\d{0,20}$/, "Use só números")
+  .optional()
+  .transform((v) => v || undefined);
+// The customer's own server: https and a public address (same SSRF rules
+// as webhooks; checked again on every connection).
+const urlServidor = z
+  .string()
+  .trim()
+  .max(300)
+  .refine(urlValida, "Use o endereço https público do servidor");
+
+/** What the admin types for each ERP. */
+export const credenciaisInput = z.discriminatedUnion("erp", [
+  z.object({
+    erp: z.literal("omie"),
+    appKey: campo("Informe a App Key", 100),
+    appSecret: campo("Informe o App Secret"),
+    contaCorrente: codigo,
+  }),
+  z.object({
+    erp: z.literal("bling"),
+    clientId: campo("Informe o Client Id"),
+    clientSecret: campo("Informe o Client Secret"),
+    portadorId: codigo,
+  }),
+  z.object({
+    erp: z.literal("totvs"),
+    url: urlServidor,
+    usuario: campo("Informe o usuário", 100),
+    senha: campo("Informe a senha"),
+  }),
+  z.object({
+    erp: z.literal("sap"),
+    url: urlServidor,
+    companyDb: campo("Informe o banco da empresa (CompanyDB)", 100),
+    usuario: campo("Informe o usuário", 100),
+    senha: campo("Informe a senha"),
+    contaBaixa: z
+      .string()
+      .trim()
+      .max(30)
+      .optional()
+      .transform((v) => v || undefined),
+  }),
+]);
+export type Credenciais = z.infer<typeof credenciaisInput>;
+
+/**
+ * Last 4 characters shown on the card: of the identifier (App Key, Client
+ * Id, user), never of a secret or password.
+ */
+export function finalDe(c: Credenciais) {
+  const id =
+    c.erp === "omie" ? c.appKey : c.erp === "bling" ? c.clientId : c.usuario;
+  return id.slice(-4);
+}
+
+export function adaptador(
+  c: Credenciais,
+  http: Http,
+  salvar: (c: Credenciais) => Promise<void>,
+): Adaptador {
+  switch (c.erp) {
+    case "omie":
+      return omie(c as CredOmie, http);
+    case "bling":
+      return bling(c as CredBling, http, (n) =>
+        salvar({ ...n, erp: "bling" } as Credenciais),
+      );
+    case "totvs":
+      return totvs(c as CredTotvs, http);
+    case "sap":
+      return sap(c as CredSap, http);
+  }
+}
+
+/** Whether payments made in Konto go back to this ERP. */
+export const recebeBaixas = (c: Credenciais) =>
+  c.erp === "omie" ||
+  (c.erp === "bling" && !!c.portadorId) ||
+  (c.erp === "sap" && !!c.contaBaixa);
