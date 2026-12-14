@@ -670,6 +670,39 @@ describe.skipIf(!url)("conectores de ERP", () => {
     sync.transporte.http = omie;
   });
 
+  test("a run whose log cannot be written still frees the connection", async () => {
+    const { sql } = await import("drizzle-orm");
+    const omieRow = async () =>
+      (
+        await mod.db
+          .select()
+          .from(schema.erpConexao)
+          .where(mod.eq(schema.erpConexao.organizationId, orgA))
+      ).find((r) => r.erp === "omie") as typeof schema.erpConexao.$inferSelect;
+    // Every log line of this company fails (only this company: other
+    // test files write logs at the same time).
+    await mod.db.execute(
+      sql.raw(`create or replace function erp_teste_log() returns trigger
+        language plpgsql as $$ begin raise exception 'log fora do ar'; end $$;
+        create trigger erp_teste_log before insert on integracao_log
+        for each row when (new.organization_id = '${orgA}')
+        execute function erp_teste_log();`),
+    );
+    try {
+      await mod.db
+        .update(schema.erpConexao)
+        .set({ emExecucao: new Date() })
+        .where(mod.eq(schema.erpConexao.id, (await omieRow()).id));
+      await sync.sincronizarConexao(await omieRow());
+      expect((await omieRow()).emExecucao).toBeNull();
+    } finally {
+      await mod.db.execute(
+        sql.raw(`drop trigger erp_teste_log on integracao_log;
+          drop function erp_teste_log();`),
+      );
+    }
+  });
+
   test("no manual sync is queued on a server without ERP_CRED_KEY", async () => {
     const antes = (await conexao()).proximaEm;
     const chave = process.env.ERP_CRED_KEY;

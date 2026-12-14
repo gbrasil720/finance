@@ -232,7 +232,6 @@ export async function sincronizarConexao(
   http: Http = transporte.http,
 ) {
   const org = row.organizationId;
-  const plano = await planoDaEmpresa(org);
   // The run is over either way; its results only land on the same version
   // (a reconnection meanwhile keeps its own status and schedule).
   const fim = async (extra: Partial<Conexao>, ms: number) => {
@@ -245,7 +244,6 @@ export async function sincronizarConexao(
       .set({ proximaEm: new Date(Date.now() + ms), ...extra })
       .where(mesma(row));
   };
-  if (!plano.recursos.includes("api") || plano.bloqueada) return fim({}, HORA);
   const registrar = (
     operacao: string,
     ok: boolean,
@@ -258,6 +256,10 @@ export async function sincronizarConexao(
         .values({ organizationId: org, operacao, externoId, ok, erro }),
     );
   try {
+    const plano = await planoDaEmpresa(org);
+    if (!plano.recursos.includes("api") || plano.bloqueada) {
+      return await fim({}, HORA);
+    }
     const a = adaptadorDe(row, http);
     const dados = await a.importar();
     const r = await withTenant(org, (tx) =>
@@ -304,7 +306,8 @@ export async function sincronizarConexao(
     );
   } catch (e) {
     const erro = mensagem(e);
-    await registrar(`erp:${row.erp}`, false, null, erro);
+    // The lease is released even when the log cannot be written.
+    await registrar(`erp:${row.erp}`, false, null, erro).catch(() => {});
     await fim({ status: "erro", ultimoErro: erro }, HORA / 2);
   }
 }
