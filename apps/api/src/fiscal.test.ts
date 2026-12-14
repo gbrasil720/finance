@@ -661,6 +661,7 @@ describe.skipIf(!url)("fiscal", () => {
     });
 
     const guia = await c<{
+      id: string;
       valor: number;
       descricao: string;
       vencimento: string;
@@ -677,6 +678,39 @@ describe.skipIf(!url)("fiscal", () => {
       c(f.lancarGuia, { mes: "2026-11", tributo: "icms" }),
     ).rejects.toThrow(/não apurado/);
     expect((await c<Ap>(f.apuracao, { mes: "2026-11" })).das.guia).toBeTruthy();
+
+    // A CT-e issued is freight revenue: anexo III without ISS plus the ICMS
+    // of the anexo I (art. 18 §5º-E). IBS/CBS stay informative-only (none).
+    await c(f.importar, {
+      arquivos: [
+        {
+          nome: "frete.xml",
+          xml: cte(8, SIMPLES, "99888777000166", "0", "2026-11-15").xml,
+        },
+      ],
+    });
+    const comFrete = await c<Ap & { reforma: unknown }>(f.apuracao, {
+      mes: "2026-11",
+    });
+    expect(comFrete.reforma).toBeNull();
+    // 1.000 × (9,972% × 67,5% + 6,728% × 33,5%) = 89,85
+    expect(comFrete.das.parcelas).toEqual([
+      expect.objectContaining({ tipo: "mercadoria", valor: 336_400 }),
+      expect.objectContaining({ tipo: "transporte", anexo: 3, valor: 8_985 }),
+    ]);
+    // The accountant's class wins over the CFOP, once the guide is cancelled.
+    const [doc] = await c<{ id: string; modelo: string }[]>(f.listar, {
+      mes: "2026-11",
+    }).then((d) => d.filter((x) => x.modelo === "57"));
+    const [item] = await c<{ id: string }[]>(f.itens, { id: doc?.id });
+    const sair = () =>
+      c(f.reclassificar, { id: item?.id, classe: "outro", incluiTotal: null });
+    await expect(sair()).rejects.toThrow(/Cancele antes/);
+    await c(mod.appRouter.pagar.cancelar, { id: guia.id });
+    await sair();
+    expect((await c<Ap>(f.apuracao, { mes: "2026-11" })).das.parcelas).toEqual([
+      expect.objectContaining({ tipo: "mercadoria" }),
+    ]);
 
     // The adjustment was informed for 11/2026: two months later it is ignored.
     const jan = await c<Ap>(f.apuracao, { mes: "2027-01" });
