@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import {
   type EmpresaReinf,
@@ -124,6 +126,7 @@ describe("EFD-Reinf", () => {
     );
     expect(r.avisos).toEqual([
       'CSRF de "Autônomo" ficou de fora: só se retém de pessoa jurídica',
+      'Sem natureza do rendimento, foi a padrão (15099 para PJ, 10002 para PF): "Autônomo"',
     ]);
     const xml = r.eventos.find((e) => e.evento === "R-4010")?.xml ?? "";
     expect(tags(xml, "cpfBenef")).toEqual([PF]);
@@ -347,5 +350,162 @@ describe("EFD-Reinf com CNPJ alfanumérico (NT 03/2026)", () => {
     expect(r.pendencias).toEqual([
       'Informe o CPF/CNPJ do favorecido de "Consultoria"',
     ]);
+  });
+});
+
+describe("EFD-Reinf: natureza do rendimento", () => {
+  const xsd = {
+    "R-4010": "R-4010-evt4010PagtoBeneficiarioPF-v2_01_02.xsd",
+    "R-4020": "R-4020-evt4020PagtoBeneficiarioPJ-v2_01_02.xsd",
+  } as const;
+  const temXmllint =
+    spawnSync("xmllint", ["--version"], { stdio: "ignore" }).status === 0;
+  /** Validates against the official XSD, with an empty <Signature/>. */
+  const validar = (evento: keyof typeof xsd, xml: string) => {
+    const assinado = xml.replace(
+      "</Reinf>",
+      '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"/></Reinf>',
+    );
+    const r = spawnSync(
+      "xmllint",
+      [
+        "--noout",
+        "--schema",
+        fileURLToPath(new URL(`./reinf-xsd/${xsd[evento]}`, import.meta.url)),
+        "-",
+      ],
+      { input: assinado, encoding: "utf8" },
+    );
+    return r.status === 0 ? "" : r.stderr;
+  };
+
+  test("R-4020: one idePgto per natureza, the título's own code", () => {
+    const r = gerar(
+      empresa,
+      "2027-03",
+      [
+        pgto({
+          natRend: "15043",
+          irrf: { base: 10_000_00, valor: 100_00, aliquota: 100 },
+        }),
+        pgto({
+          data: "2027-03-09",
+          natRend: "15043",
+          irrf: { base: 2_000_00, valor: 20_00, aliquota: 100 },
+          csrf: null,
+          bruto: 2_000_00,
+        }),
+        pgto({
+          data: "2027-03-02",
+          natRend: "15014",
+          irrf: { base: 1_000_00, valor: 15_00, aliquota: 150 },
+          csrf: null,
+          bruto: 1_000_00,
+        }),
+      ],
+      [],
+      agora,
+    );
+    expect(r.pendencias).toEqual([]);
+    expect(r.avisos).toEqual([]);
+    const xml = r.eventos.find((e) => e.evento === "R-4020")?.xml ?? "";
+    expect(tags(xml, "natRend")).toEqual(["15014", "15043"]);
+    expect(xml.match(/<idePgto>/g)).toHaveLength(2);
+    expect(tags(xml, "dtFG")).toEqual([
+      "2027-03-02",
+      "2027-03-05",
+      "2027-03-09",
+    ]);
+  });
+
+  test("R-4010: rent to a PF goes as 13002", () => {
+    const r = gerar(
+      empresa,
+      "2027-03",
+      [pgto({ documento: PF, csrf: null, natRend: "13002" })],
+      [],
+      agora,
+    );
+    expect(r.avisos).toEqual([]);
+    const xml = r.eventos.find((e) => e.evento === "R-4010")?.xml ?? "";
+    expect(tags(xml, "natRend")).toEqual(["13002"]);
+  });
+
+  test("no natureza: the default, with a warning naming the títulos", () => {
+    const r = gerar(empresa, "2027-03", [pgto({})], [], agora);
+    expect(r.avisos).toEqual([
+      'Sem natureza do rendimento, foi a padrão (15099 para PJ, 10002 para PF): "Consultoria"',
+    ]);
+    const xml = r.eventos.find((e) => e.evento === "R-4020")?.xml ?? "";
+    expect(tags(xml, "natRend")).toEqual(["15099"]);
+  });
+
+  test("IRRF rate off the código de receita: warning, file still goes", () => {
+    const r = gerar(
+      empresa,
+      "2027-03",
+      [
+        pgto({
+          titulo: "Vigilância",
+          natRend: "15045",
+          irrf: { base: 10_000_00, valor: 150_00, aliquota: 150 },
+        }),
+      ],
+      [],
+      agora,
+    );
+    expect(r.pendencias).toEqual([]);
+    expect(r.avisos).toEqual([
+      '"Vigilância": 15045 (DARF 1708) retém IRRF de 1,00%, mas a alíquota aplicada foi 1,50%',
+    ]);
+    expect(r.eventos).toHaveLength(3);
+  });
+
+  test("a PJ natureza paid to a PF blocks: the Reinf would reject it", () => {
+    const r = gerar(
+      empresa,
+      "2027-03",
+      [pgto({ documento: PF, csrf: null, natRend: "15014" })],
+      [],
+      agora,
+    );
+    expect(r.eventos).toEqual([]);
+    expect(r.pendencias).toEqual([
+      'Natureza 15014 de "Consultoria" é para pessoa jurídica: troque a natureza ou o favorecido',
+    ]);
+  });
+
+  test.skipIf(!temXmllint)("R-4010 and R-4020 pass the official XSD", () => {
+    const r = gerar(
+      empresa,
+      "2027-03",
+      [
+        pgto({ natRend: "15004" }),
+        pgto({
+          natRend: "15046",
+          data: "2027-03-10",
+          irrf: { base: 5_000_00, valor: 50_00, aliquota: 100 },
+        }),
+        pgto({ documento: PF, csrf: null, natRend: "10002" }),
+        pgto({
+          documento: PF,
+          csrf: null,
+          natRend: "13002",
+          data: "2027-03-20",
+        }),
+      ],
+      [],
+      agora,
+    );
+    const pj = r.eventos.find((e) => e.evento === "R-4020");
+    const pf = r.eventos.find((e) => e.evento === "R-4010");
+    expect(tags(pj?.xml ?? "", "natRend")).toEqual(["15004", "15046"]);
+    expect(tags(pf?.xml ?? "", "natRend")).toEqual(["10002", "13002"]);
+    expect(validar("R-4020", pj?.xml ?? "")).toBe("");
+    expect(validar("R-4010", pf?.xml ?? "")).toBe("");
+    // The check bites: a natureza with letters fails the XSD.
+    expect(
+      validar("R-4020", (pj?.xml ?? "").replace("15004", "15O04")),
+    ).not.toBe("");
   });
 });
