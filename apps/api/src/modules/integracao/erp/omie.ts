@@ -107,7 +107,7 @@ export function omie(c: CredOmie, http: Http): Adaptador {
   const pessoaDe = (x: ClienteOmie): PessoaErp => {
     const tags = (x.tags ?? []).map((t) => t.tag?.toLowerCase());
     return {
-      externoId: `omie:${x.codigo_cliente_omie}`,
+      externoId: `omie:${chave(x.codigo_cliente_omie)}`,
       nome: (x.razao_social || x.nome_fantasia || "").trim(),
       documento: x.cnpj_cpf || undefined,
       email: x.email || undefined,
@@ -134,7 +134,7 @@ export function omie(c: CredOmie, http: Http): Adaptador {
         vencimento: dia(x.data_vencimento),
         competencia: dia(x.data_emissao) || undefined,
         pessoa: x.codigo_cliente_fornecedor
-          ? `omie:${x.codigo_cliente_fornecedor}`
+          ? `omie:${chave(x.codigo_cliente_fornecedor)}`
           : undefined,
         documento: x.numero_documento || undefined,
         // ponytail: PAGTO PARCIAL stays open for the full amount; the

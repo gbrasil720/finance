@@ -159,7 +159,7 @@ export function bling(
       valor: centavos(x.valor),
       vencimento: dia(x.vencimento),
       competencia: dia(x.dataEmissao) || undefined,
-      pessoa: x.contato?.id ? `bling:${x.contato.id}` : undefined,
+      pessoa: x.contato?.id ? `bling:${chave(x.contato.id)}` : undefined,
       documento: x.numeroDocumento || undefined,
       // situacao: 1 em aberto, 2 recebido/pago, 3 parcial, 4 devolvido,
       // 5 cancelado. ponytail: parcial stays open for the full amount.
@@ -194,7 +194,7 @@ export function bling(
         pessoas: contatos
           .filter((x) => !x.situacao || x.situacao === "A")
           .map((x) => ({
-            externoId: `bling:${x.id}`,
+            externoId: `bling:${chave(x.id)}`,
             nome: (x.nome ?? "").trim(),
             documento: x.numeroDocumento || undefined,
             telefone: x.telefone || x.celular || undefined,

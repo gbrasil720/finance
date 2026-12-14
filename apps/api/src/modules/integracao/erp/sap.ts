@@ -74,8 +74,15 @@ export function sap(c: CredSap, http: Http): Adaptador {
   async function pedido<T>(caminho: string, metodo = "GET", body?: object) {
     if (!cookie) await login();
     for (let tentativa = 0; ; tentativa++) {
+      // nextLink is relative; an absolute one must stay on the same server
+      // (it would carry the session cookie).
+      if (/^https?:/i.test(caminho) && !caminho.startsWith(`${base}/`)) {
+        throw new ErroErp(
+          "O SAP Business One indicou outro servidor na paginação",
+        );
+      }
       const r = await http(
-        caminho.startsWith("http") ? caminho : `${base}/${caminho}`,
+        /^https?:/i.test(caminho) ? caminho : `${base}/${caminho}`,
         {
           method: metodo,
           headers: {
