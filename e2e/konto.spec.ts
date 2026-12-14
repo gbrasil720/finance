@@ -30,7 +30,7 @@ for (const width of [375, 1440]) {
     await page.getByRole("link", { name: /Ver bancos/ }).click();
     await expect(page.locator("#compatibilidade h2")).toBeInViewport();
     await expect(page.locator("#compatibilidade")).toContainText(
-      "Conectores previstos",
+      "Conectores nativos",
     );
     const logos = page.locator(".connectors img");
     await expect(logos).toHaveCount(4);

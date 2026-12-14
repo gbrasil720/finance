@@ -34,7 +34,7 @@ const questions = [
   ],
   [
     "Preciso trocar meu ERP?",
-    "Não. Mantenha vendas, compras e estoque no seu sistema. Para conectar o financeiro hoje, sua equipe técnica precisa configurar a API do Konto. Também é possível começar por arquivos OFX e CSV.",
+    "Não. Mantenha vendas, compras e estoque no seu sistema. O Konto se conecta direto ao Bling e ao Omie, e ao TOTVS Protheus e ao SAP Business One em beta. Outros sistemas podem usar a API do Konto, ou começar por arquivos OFX e CSV.",
   ],
   [
     "Por que o lucro e o saldo são diferentes?",
@@ -276,9 +276,9 @@ function Home() {
               <div>
                 <h3>Continue com seu ERP.</h3>
                 <p>
-                  Envie contas a pagar e a receber pela API do Konto. Sua equipe
-                  técnica pode configurar webhooks para avisar o ERP a cada
-                  baixa.
+                  Conecte seu ERP com um guia passo a passo. Contas a pagar e a
+                  receber chegam sozinhas, e cada baixa feita no Konto volta
+                  para o ERP. Outros sistemas usam a API e os webhooks do Konto.
                 </p>
               </div>
               <div className="erp-flow" aria-hidden="true">
@@ -336,13 +336,13 @@ function Home() {
                 </span>
               </div>
               <div className="connectors">
-                <h4>Conectores previstos</h4>
+                <h4>Conectores nativos</h4>
                 <ul>
                   <li>
-                    <img src="/erp/sap.svg" alt="SAP" /> Business One
+                    <img src="/erp/sap.svg" alt="SAP" /> Business One · beta
                   </li>
                   <li>
-                    <img src="/erp/totvs.png" alt="TOTVS" />
+                    <img src="/erp/totvs.png" alt="TOTVS" /> Protheus · beta
                   </li>
                   <li>
                     <img src="/erp/omie.webp" alt="Omie" />
