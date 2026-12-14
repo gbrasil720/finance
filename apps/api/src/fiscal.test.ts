@@ -22,7 +22,7 @@ const nfe = (
     chave,
     xml: `<nfeProc><NFe><infNFe Id="NFe${chave}"><ide><mod>55</mod><serie>1</serie><nNF>${n}</nNF><dhEmi>${o.dia ?? "2026-11-10"}T10:00:00-03:00</dhEmi><tpNF>1</tpNF></ide>
 <emit><CNPJ>${o.emit}</CNPJ><xNome>Emitente</xNome><enderEmit><xLgr>Rua A</xLgr><nro>1</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><UF>SP</UF></enderEmit></emit><dest><CNPJ>${o.dest}</CNPJ><xNome>Destino</xNome><enderDest><xLgr>Rua A</xLgr><nro>1</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><UF>SP</UF></enderDest></dest>
-<det nItem="1"><prod><xProd>Item</xProd><NCM>11010010</NCM><CFOP>5102</CFOP><vProd>${o.vProd}</vProd></prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS></ICMS00></ICMS></imposto></det>
+<det nItem="1"><prod><xProd>Item</xProd><NCM>11010010</NCM><CFOP>5102</CFOP><qCom>1.0000</qCom><vProd>${o.vProd}</vProd></prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS></ICMS00></ICMS></imposto></det>
 <total><ICMSTot><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS><vProd>${o.vProd}</vProd><vNF>${o.vProd}</vNF></ICMSTot></total></infNFe></NFe>
 <protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>`,
   };

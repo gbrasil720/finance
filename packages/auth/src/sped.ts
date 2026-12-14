@@ -250,13 +250,21 @@ export function pendenciasSped(
     );
   // 0200 COD_NCM: the PVA accepts it empty, but the SEFAZ cross-checks it
   // with the NF-e, so an item without one is worth a look.
-  const semNcm = doArquivo.flatMap((d) =>
-    d.cancelada || d.modelo === "57" || (icmsIpi && proprio(d, e.cnpj))
-      ? []
-      : d.itens
-          .filter((i) => !/^\d{8}$/.test(i.ncm))
-          .map((i) => `${nomeDoc(d)} item ${i.n}`),
-  );
+  // The items that become C170 (own NF-e stay out of the EFD ICMS/IPI).
+  const itensC170 = (teste: (i: DocSped["itens"][number]) => boolean) =>
+    doArquivo.flatMap((d) =>
+      d.cancelada || d.modelo === "57" || (icmsIpi && proprio(d, e.cnpj))
+        ? []
+        : d.itens.filter(teste).map((i) => `${nomeDoc(d)} item ${i.n}`),
+    );
+  // C170 QTD must be above zero (MSG_MAIOR_ZERO).
+  const semQtd = itensC170((i) => !(Number(i.quantidade) > 0));
+  if (semQtd.length)
+    bloqueio(
+      `Item sem quantidade em ${semQtd.join(", ")}: importe de novo o XML autorizado da nota`,
+      "notas",
+    );
+  const semNcm = itensC170((i) => !/^\d{8}$/.test(i.ncm));
   if (semNcm.length)
     aviso(
       `Item sem NCM válido (8 dígitos): ${semNcm.join(", ")}. Confira com o emitente; se a nota foi corrigida, importe-a de novo`,

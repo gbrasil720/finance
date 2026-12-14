@@ -158,6 +158,20 @@ describe("pendenciasSped", () => {
     ]);
   });
 
+  test("an item without quantity blocks (C170 QTD)", () => {
+    const c = presumido();
+    const compra = c.docs.find(
+      (d) => d.lado === "entrada" && d.modelo === "55",
+    );
+    if (compra?.itens[0]) compra.itens[0].quantidade = "0";
+    expect(tipos(c, "contribuicoes")).toEqual([
+      expect.objectContaining({
+        tipo: "bloqueio",
+        mensagem: expect.stringContaining("Item sem quantidade"),
+      }),
+    ]);
+  });
+
   test("an item without NCM warns", () => {
     const c = presumido();
     const compra = c.docs.find(
