@@ -1,6 +1,7 @@
 import {
   codigosNatureza,
   levaNatureza,
+  naturezaDe,
   naturezasRendimento,
 } from "@gestor-financeiro/auth/natureza-rendimento";
 import type { Situacao } from "@gestor-financeiro/auth/planos";
@@ -570,11 +571,72 @@ const sugerirNatureza = orgProcedure
     return null;
   });
 
+/**
+ * Changes only the natureza do rendimento, also of a paid título: the Reinf
+ * is generated after the payment, and that is when a wrong or missing code
+ * shows up. The open IRRF guide follows the new código de receita; a paid
+ * one is left as it was.
+ */
+const corrigirNatureza = editar
+  .input(
+    z.object({
+      id: z.uuid(),
+      naturezaRendimento: z
+        .enum(codigosNatureza, "Natureza inválida")
+        .nullable(),
+    }),
+  )
+  .handler(async ({ context, input }) => {
+    const [atual] = await travar(context.tx, "pagar", [input.id]);
+    const t = achou(atual);
+    exigirNaoGuia(t);
+    if (t.canceladoEm)
+      throw new ORPCError("BAD_REQUEST", {
+        message: `"${t.descricao}" está cancelada`,
+      });
+    const pf = await pagaPf(context.tx, "pagar", t.pessoaId);
+    const tributos = (
+      await context.tx
+        .select({ tributo: retencao.tributo })
+        .from(retencao)
+        .where(eq(retencao.tituloId, t.id))
+    ).map((r) => r.tributo);
+    if (
+      !levaNatureza({
+        pf,
+        irrf: tributos.includes("irrf"),
+        csrf: tributos.includes("csrf"),
+      })
+    )
+      throw new ORPCError("BAD_REQUEST", {
+        message: `"${t.descricao}" não tem IRRF nem CSRF retido: não vai para a Reinf`,
+      });
+    const n = naturezaDe(input.naturezaRendimento);
+    if (n && n.beneficiario !== (pf ? "pf" : "pj"))
+      throw new ORPCError("BAD_REQUEST", {
+        message: `A natureza ${n.codigo} é para pessoa ${n.beneficiario === "pf" ? "física" : "jurídica"}`,
+      });
+    const [row] = await context.tx
+      .update(titulo)
+      .set({ naturezaRendimento: input.naturezaRendimento })
+      .where(eq(titulo.id, t.id))
+      .returning();
+    const novo = achou(row);
+    await sincronizarGuias(context, novo, await limiteAprovacao(context));
+    await log(context, "corrigir-natureza", "titulo", t.id, {
+      descricao: t.descricao,
+      antes: t.naturezaRendimento,
+      depois: input.naturezaRendimento,
+    });
+    return novo;
+  });
+
 const { baixar: pagar, ...pagarBase } = titulos("pagar");
 export const pagarModule = {
   ...pagarBase,
   pagar,
   sugerirNatureza,
+  corrigirNatureza,
   aprovar: aprovarTitulos,
   config,
 };

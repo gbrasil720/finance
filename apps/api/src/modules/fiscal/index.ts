@@ -667,6 +667,8 @@ export const fiscalModule = {
       })),
       pendencias: r.pendencias,
       avisos: r.avisos,
+      // Títulos whose natureza do rendimento to fix (pagar.corrigirNatureza).
+      corrigir: r.corrigir,
     };
   }),
 
@@ -1152,6 +1154,7 @@ async function reinfDo(
   const pagamentos = new Map<string, PagamentoReinf>();
   for (const p of pagos) {
     const atual = pagamentos.get(p.id) ?? {
+      id: p.id,
       titulo: p.descricao,
       documento: p.documento,
       data: p.data ?? ini,
