@@ -521,18 +521,25 @@ export const fiscalModule = {
         input.mes,
       );
       const guias = await guiasDe(context.tx, input.mes);
-      const guia = (tributo: string, municipio = "") =>
-        guias.find((g) => g.tributo === tributo && g.municipio === municipio) ??
-        null;
+      // divergente: a live guide whose value no longer matches the month
+      // (a note cancelled or imported after it was launched).
+      const guia = (tributo: string, aRecolher: number, municipio = "") => {
+        const g = guias.find(
+          (x) => x.tributo === tributo && x.municipio === municipio,
+        );
+        return g
+          ? { ...g, divergente: !g.canceladoEm && g.valor !== aRecolher }
+          : null;
+      };
       return {
         regime: context.empresa.regime,
-        das: das && { ...das, guia: guia("das") },
+        das: das && { ...das, guia: guia("das", das.valor) },
         linhas:
           linhas?.map((l) => ({
             ...l,
             nome: nomesTributo[l.tributo],
             vencimento: vencimentoPadrao(input.mes, l.tributo),
-            guia: guia(l.tributo),
+            guia: guia(l.tributo, l.aRecolher),
           })) ?? null,
         // Informative in 2026: no guide (see apurarReforma).
         reforma,
@@ -541,7 +548,7 @@ export const fiscalModule = {
           ...l,
           nome: nomesIss[l.tributo],
           vencimento: vencimentoPadrao(input.mes, l.tributo),
-          guia: guia(l.tributo, l.municipio),
+          guia: guia(l.tributo, l.aRecolher, l.municipio),
         })),
       };
     }),
