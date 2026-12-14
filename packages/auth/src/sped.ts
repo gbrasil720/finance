@@ -4,7 +4,12 @@
 // Out of scope: transmission and digital signature (the PVA does both).
 
 import type { RegimeTributario } from "./cnpj";
-import { classeCfop, type LinhaApuracao, type TotaisMes } from "./fiscal";
+import {
+  type ClasseItem,
+  classeCfop,
+  type LinhaApuracao,
+  type TotaisMes,
+} from "./fiscal";
 
 export type EmpresaSped = {
   nome: string;
@@ -40,7 +45,16 @@ export type ItemSped = {
   baseIcmsSt: number;
   icmsSt: number;
   ipi: number;
+  // The accountant's overrides (fiscal.reclassificar); null = CFOP / XML.
+  classe?: ClasseItem | null;
+  incluiTotal?: boolean;
+  incluiTotalAjuste?: boolean | null;
 };
+
+/** Same class and products-total rule as the apuração (totaisPorMes). */
+const classeDe = (d: DocSped, i: ItemSped) =>
+  i.classe ?? classeCfop(i.cfop, d.lado);
+const noTotal = (i: ItemSped) => i.incluiTotalAjuste ?? i.incluiTotal ?? true;
 
 export type DocSped = {
   chave: string;
@@ -227,7 +241,7 @@ const aliqDe = (i: ItemSped) =>
 
 /** ICMS of an entry counts only when it gives credit (Guia Prático, C170). */
 const icmsDoItem = (d: DocSped, i: ItemSped) =>
-  d.lado === "saida" || classeCfop(i.cfop, "entrada") !== "outro"
+  d.lado === "saida" || classeDe(d, i) !== "outro"
     ? { base: i.baseIcms, aliq: aliqDe(i), icms: i.icms }
     : { base: 0, aliq: 0, icms: 0 };
 
@@ -832,13 +846,12 @@ export function efdContribuicoes(
  * 98 other entries (sales returns, reducing the base in M215).
  */
 function cstPisCofins(d: DocSped, i: ItemSped, real: boolean) {
-  const classe = classeCfop(i.cfop, d.lado);
+  const classe = classeDe(d, i);
+  const base = noTotal(i) ? i.valor : 0;
   if (d.lado === "saida") {
-    return classe === "receita"
-      ? { cst: "01", base: i.valor }
-      : { cst: "49", base: 0 };
+    return classe === "receita" ? { cst: "01", base } : { cst: "49", base: 0 };
   }
   if (classe === "credito")
-    return real ? { cst: "50", base: i.valor } : { cst: "70", base: 0 };
+    return real ? { cst: "50", base } : { cst: "70", base: 0 };
   return { cst: "98", base: 0 };
 }

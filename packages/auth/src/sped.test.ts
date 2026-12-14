@@ -359,6 +359,34 @@ test("values from the XML cannot add fields or lines", () => {
   expect(r.filter(([x]) => x === "E116")).toHaveLength(1);
 });
 
+test("the accountant's reclassification wins over the CFOP", () => {
+  // 5949 reclassified as a creditable purchase: ICMS and PIS credit kept.
+  const d = doc(7, {
+    lado: "entrada",
+    emitenteDocumento: FORN,
+    destinatarioDocumento: CNPJ,
+    itens: [item({ cfop: "5949", classe: "credito" })],
+  });
+  const icms = registros(
+    efdIcmsIpi(empresa, "2026-11", [d], linha("icms"), "2026-12-20"),
+  );
+  expect(icms.find(([x]) => x === "C170")?.[14]).toBe("180,00");
+  const contrib = registros(
+    efdContribuicoes(
+      empresa,
+      "2026-11",
+      [d],
+      meses[0] as never,
+      linha("pis"),
+      linha("cofins"),
+    ),
+  );
+  expect(contrib.find(([x]) => x === "C170")?.slice(24, 26)).toEqual([
+    "50",
+    "1000,00",
+  ]);
+});
+
 test("missing company fields", () => {
   const vazia = {
     ...empresa,
