@@ -17,7 +17,12 @@ mkdir -p "$W/dl" "$W/arquivos"
 for u in $EFD $CONTRIB; do
   [ -f "$W/dl/$(basename "$u")" ] || curl -sSfL -o "$W/dl/$(basename "$u")" "$u"
 done
-shasum -a 256 "$W"/dl/*.sh
+# The Receita publishes no checksum: these are the installers validated in
+# Dec/2026. A new PVA version changes the URL and these hashes together.
+(cd "$W/dl" && shasum -a 256 -c - <<SUMS)
+3c751d58a1b507c62e6bc3e57d22644e8b9d5a41b751beadfe237af2f0256b9d  $(basename $EFD)
+5d7d6fce92a13ab13c13a03379dab039d4156c4c66a10f8951420f9514eb8d80  $(basename $CONTRIB)
+SUMS
 for t in efd contribuicoes; do
   [ -d "$W/$t" ] && continue
   inst=$([ $t = efd ] && basename $EFD || basename $CONTRIB)

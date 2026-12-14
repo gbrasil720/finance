@@ -6,7 +6,7 @@ chamando o mesmo importador e validador que a tela do PVA usa (`*/Validar.java`)
 
 - O PVA vem do gov.br e roda só dentro de um container linux/amd64 (traz um
   MySQL 32 bits e um JRE Linux), sem rede por padrão.
-- A Receita não publica checksum; o script imprime o SHA-256 baixado.
+- A Receita não publica checksum; o script confere o SHA-256 dos instaladores validados (dez/2026) e para se mudar.
 - `REDE=bridge` deixa o PVA atualizar as tabelas externas antes de validar.
 - Precisa de Docker e de um JDK 21+ (`javac`) na máquina.
 
