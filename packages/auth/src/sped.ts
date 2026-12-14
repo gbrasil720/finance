@@ -584,8 +584,7 @@ function registrosD100Icms(f: Arquivo, e: EmpresaSped, d: DocSped) {
     data(d.emissao),
     data(d.emissao), // ponytail: acquisition date unknown, emission used
     t?.tipo ?? "0",
-    // ponytail: the complemented CT-e key is not read; the PVA asks for it
-    // on a complemento (TP_CT-e 1) and the accountant fills it in.
+    // CHV_CTE_REF: only for a substituto (TP_CT-e 3), which is not imported.
     "",
     vl(d.total),
     vl(0),
@@ -947,7 +946,7 @@ export function efdContribuicoes(
       data(d.emissao),
       data(d.emissao),
       t?.tipo ?? "0",
-      "",
+      "", // CHV_CTE_REF: left blank in the EFD-Contribuições
       vl(d.total),
       vl(0),
       t?.frete ?? "2",
