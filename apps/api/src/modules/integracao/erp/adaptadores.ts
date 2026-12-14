@@ -4,7 +4,7 @@ import { urlValida } from "../webhooks";
 import { bling, type CredBling } from "./bling";
 import { type CredOmie, omie } from "./omie";
 import { type CredSap, sap } from "./sap";
-import type { Adaptador, Http } from "./tipos";
+import { type Adaptador, type Http, semBarra } from "./tipos";
 import { type CredTotvs, totvs } from "./totvs";
 
 export const erps = ["omie", "bling", "totvs", "sap"] as const;
@@ -100,8 +100,8 @@ export function contaDe(c: Credenciais) {
       : c.erp === "bling"
         ? c.clientId
         : c.erp === "sap"
-          ? `${c.url}|${c.companyDb}`.toLowerCase()
-          : c.url.toLowerCase();
+          ? `${semBarra(c.url)}|${c.companyDb}`.toLowerCase()
+          : semBarra(c.url).toLowerCase();
   return createHash("sha256")
     .update(`${c.erp}:${id}`)
     .digest("hex")

@@ -20,6 +20,7 @@ import {
   ler,
   type PessoaErp,
   paginar,
+  semBarra,
   type TituloErp,
 } from "./tipos";
 
@@ -41,7 +42,7 @@ const tipoIgnorado = (tipo: string) =>
   ["RA", "PA", "NCC", "NDF"].includes(tipo) || tipo.endsWith("-");
 
 export function totvs(c: CredTotvs, http: Http): Adaptador {
-  const base = c.url.replace(/\/+$/, "");
+  const base = semBarra(c.url);
   const auth = `Basic ${Buffer.from(`${c.usuario}:${c.senha}`).toString("base64")}`;
 
   async function pagina(

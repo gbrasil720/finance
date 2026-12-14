@@ -17,6 +17,7 @@ import {
   type Importacao,
   ler,
   MAX_PAGINAS,
+  semBarra,
   type TituloErp,
 } from "./tipos";
 
@@ -45,7 +46,7 @@ const erroSap = (b: Record<string, unknown>) =>
   (b.error as { message?: { value?: string } } | undefined)?.message?.value;
 
 export function sap(c: CredSap, http: Http): Adaptador {
-  const base = c.url.replace(/\/+$/, "");
+  const base = semBarra(c.url);
   let cookie = "";
 
   async function login() {

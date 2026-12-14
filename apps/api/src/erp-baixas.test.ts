@@ -395,6 +395,15 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
       });
     expect(sap("SBO_A", "1")).toBe(sap("sbo_a", "2"));
     expect(sap("SBO_A", "1")).not.toBe(sap("SBO_B", "1"));
+    // The same Service Layer typed with a trailing slash: same account.
+    const comBarra = contaDe({
+      erp: "sap",
+      url: "https://sap.empresa.com.br:50000/",
+      companyDb: "SBO_A",
+      usuario: "manager",
+      senha: "1",
+    });
+    expect(comBarra).toBe(sap("SBO_A", "1"));
   });
 
   test("no payment starts once the connection changed", async () => {

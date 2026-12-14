@@ -92,6 +92,9 @@ export class ErroErp extends Error {
   }
 }
 
+/** The ERP's base URL as requests use it (and accounts are told apart by). */
+export const semBarra = (url: string) => url.replace(/\/+$/, "");
+
 // Lists stop here: a sync never pages forever through a huge account.
 export const MAX_PAGINAS = 50;
 
