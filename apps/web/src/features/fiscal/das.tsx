@@ -3,6 +3,8 @@ import { Table } from "@gestor-financeiro/ui/components/table";
 import type { ReactNode } from "react";
 import type { client } from "@/utils/orpc";
 import { Money } from "../tesouraria/shared";
+import { activities, annexes, DasSettings } from "./das-settings";
+import type { Period } from "./page";
 
 type Das = NonNullable<
   Awaited<ReturnType<typeof client.fiscal.apuracao>>["das"]
@@ -12,12 +14,6 @@ const percent = new Intl.NumberFormat("pt-BR", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 4,
 });
-const annexes = ["I", "II", "III", "IV", "V"];
-const activities = {
-  comercio: "Comércio",
-  servico: "Serviços",
-  ambos: "Comércio e serviços",
-};
 
 function Simples({ das }: { das: Extract<Das, { tipo: "simples" }> }) {
   return (
@@ -88,10 +84,18 @@ function Simples({ das }: { das: Extract<Das, { tipo: "simples" }> }) {
   );
 }
 
-export function DasPanel({ das, children }: { das: Das; children: ReactNode }) {
+export function DasPanel({
+  das,
+  children,
+  company,
+  write,
+}: Pick<Period, "company" | "write"> & { das: Das; children: ReactNode }) {
   return (
     <Card className="panel min-w-0">
-      <h2>DAS · {das.tipo === "mei" ? "MEI" : "Simples Nacional"}</h2>
+      <div className="cash-line">
+        <h2>DAS · {das.tipo === "mei" ? "MEI" : "Simples Nacional"}</h2>
+        <DasSettings company={company} write={write} mei={das.tipo === "mei"} />
+      </div>
       {das.tipo === "simples" ? (
         <Simples das={das} />
       ) : (

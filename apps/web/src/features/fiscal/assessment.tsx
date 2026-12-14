@@ -154,7 +154,7 @@ export function Assessment({ company, mes, write }: Period) {
     const das = data.das;
     if (!das) return <Retry />;
     return (
-      <DasPanel das={das}>
+      <DasPanel das={das} company={company} write={write}>
         <Guide
           company={company}
           mes={mes}
