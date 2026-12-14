@@ -428,9 +428,186 @@ describe.skipIf(!url)("EFD-Reinf", () => {
     );
   });
 
+  test("natureza: CSRF-only PJ, DARF of the guide, fixed after payment", async () => {
+    const p = mod.appRouter.pagar;
+    const conta = await call<{ id: string }>(
+      mod.appRouter.tesouraria.conta.criar,
+      {
+        nome: "Banco correção",
+        tipo: "corrente",
+        saldoInicial: 10_000_000,
+        dataSaldoInicial: "2027-01-01",
+      },
+    );
+    const categoria = await call<{ id: string }>(
+      mod.appRouter.cadastros.conta.criar,
+      { codigo: "8.2", nome: "Manutenção" },
+    );
+    const nova = (nome: string, documento: string) =>
+      call<{ id: string }>(mod.appRouter.cadastros.pessoa.criar, {
+        nome,
+        documento,
+        fornecedor: true,
+      });
+    const oficina = await nova("Oficina Ltda", "12345678000195");
+    const locador = await nova("Locador", "39053344705");
+    type Titulo = { id: string; naturezaRendimento: string | null };
+    type Linha = Titulo & {
+      documento: string | null;
+      retencoes: {
+        tributo: string;
+        darf: string | null;
+        guia: { documento: string | null } | null;
+      }[];
+    };
+    const linha = async (id?: string) =>
+      (await call<Linha[]>(p.listar, { situacao: "todas", busca: "" })).find(
+        (t) => t.id === id,
+      );
+
+    // Maintenance of machines: CSRF without IRRF (RIR/2018, art. 716).
+    const [manut] = await call<Titulo[]>(p.criar, {
+      descricao: "Manutenção de máquinas",
+      pessoaId: oficina.id,
+      contaId: categoria.id,
+      valor: 3_000_00,
+      vencimento: "2027-07-10",
+      naturezaRendimento: "15044",
+      retencoes: [{ tributo: "csrf", aliquota: 465 }],
+    });
+    expect(manut?.naturezaRendimento).toBe("15044");
+    // To a PF, CSRF alone does not take a natureza.
+    const [pfCsrf] = await call<Titulo[]>(p.criar, {
+      descricao: "CSRF de PF",
+      pessoaId: locador.id,
+      valor: 1_000_00,
+      vencimento: "2027-07-10",
+      naturezaRendimento: "13002",
+      retencoes: [{ tributo: "csrf", aliquota: 465 }],
+    });
+    expect(pfCsrf?.naturezaRendimento).toBeNull();
+
+    // IRRF guide: rent to a PF is DARF 3208; with no natureza, 0588.
+    const [aluguel] = await call<Titulo[]>(p.criar, {
+      descricao: "Aluguel julho",
+      pessoaId: locador.id,
+      contaId: categoria.id,
+      valor: 8_000_00,
+      vencimento: "2027-07-05",
+      naturezaRendimento: "13002",
+      retencoes: [{ tributo: "irrf", aliquota: 150 }],
+    });
+    const [semNat] = await call<Titulo[]>(p.criar, {
+      descricao: "Autônomo julho",
+      pessoaId: locador.id,
+      valor: 8_000_00,
+      vencimento: "2027-07-05",
+      retencoes: [{ tributo: "irrf", aliquota: 150 }],
+    });
+    expect((await linha(aluguel?.id))?.retencoes[0]?.guia?.documento).toBe(
+      "DARF 3208",
+    );
+    expect((await linha(semNat?.id))?.retencoes[0]?.guia?.documento).toBe(
+      "DARF 0588",
+    );
+    // IRRF under R$ 10 waits for the next DARF of its own code.
+    const [pequeno] = await call<Titulo[]>(p.criar, {
+      descricao: "Factoring pequeno",
+      pessoaId: oficina.id,
+      valor: 500_00,
+      vencimento: "2027-07-05",
+      naturezaRendimento: "15047",
+      retencoes: [{ tributo: "irrf", aliquota: 150 }],
+    });
+    expect((await linha(pequeno?.id))?.retencoes[0]).toMatchObject({
+      darf: "5944",
+      guia: null,
+    });
+
+    // The category's latest is 13002 (rent, PF): a new PJ supplier skips it
+    // and gets the latest PJ code of the category.
+    const novaPj = await nova("Nova PJ", "60701490000185");
+    expect(
+      await call(p.sugerirNatureza, {
+        pessoaId: novaPj.id,
+        contaId: categoria.id,
+      }),
+    ).toEqual({ codigo: "15044", origem: "categoria" });
+    expect(await call(p.sugerirNatureza, { contaId: categoria.id })).toEqual({
+      codigo: "13002",
+      origem: "categoria",
+    });
+
+    // Paid without a natureza: the Reinf lists it, and it is fixed there.
+    await call(p.pagar, {
+      ids: [manut?.id, semNat?.id],
+      contaFinanceiraId: conta.id,
+      data: "2027-07-15",
+    });
+    const jul = await call<{
+      corrigir: { id: string; natRend: string | null; pf: boolean }[];
+    }>(f().reinf, { mes: "2027-07" });
+    expect(jul.corrigir).toEqual([
+      expect.objectContaining({ id: semNat?.id, natRend: null, pf: true }),
+    ]);
+    await expect(
+      call(p.corrigirNatureza, { id: semNat?.id, naturezaRendimento: "15014" }),
+    ).rejects.toThrow(/pessoa jurídica/);
+    await expect(
+      call(p.corrigirNatureza, { id: pfCsrf?.id, naturezaRendimento: "13002" }),
+    ).rejects.toThrow(/nem CSRF/);
+    await expect(
+      call(
+        p.corrigirNatureza,
+        { id: semNat?.id, naturezaRendimento: "13002" },
+        outra,
+      ),
+    ).rejects.toThrow();
+    const corrigido = await call<Titulo>(p.corrigirNatureza, {
+      id: semNat?.id,
+      naturezaRendimento: "13002",
+    });
+    expect(corrigido.naturezaRendimento).toBe("13002");
+    // Its open IRRF guide follows: 0588 becomes 3208.
+    expect((await linha(semNat?.id))?.retencoes[0]?.guia?.documento).toBe(
+      "DARF 3208",
+    );
+    const depois = await call<{ corrigir: unknown[]; avisos: string[] }>(
+      f().reinf,
+      { mes: "2027-07" },
+    );
+    expect(depois.corrigir).toEqual([]);
+    expect(depois.avisos).toEqual([]);
+    const xmls = unzip(
+      new Uint8Array(
+        await (
+          await call<File>(f().reinfArquivo, { mes: "2027-07" })
+        ).arrayBuffer(),
+      ),
+    );
+    expect(xmls["R-4020-12345678000195.xml"]).toContain(
+      "<natRend>15044</natRend>",
+    );
+    expect(xmls["R-4010-39053344705.xml"]).toContain(
+      "<natRend>13002</natRend>",
+    );
+    const logs = await mod.db
+      .select({ action: mod.auditLog.action, data: mod.auditLog.data })
+      .from(mod.auditLog)
+      .where(mod.eq(mod.auditLog.organizationId, orgId));
+    expect(
+      logs.filter((l) => l.action === "corrigir-natureza").map((l) => l.data),
+    ).toEqual([{ descricao: "Autônomo julho", antes: null, depois: "13002" }]);
+  });
+
   test("another company sees none of it", async () => {
     const res = await call<Resumo>(f().reinf, { mes: "2027-03" }, outra);
-    expect(res).toEqual({ eventos: [], pendencias: [], avisos: [] });
+    expect(res).toEqual({
+      eventos: [],
+      pendencias: [],
+      avisos: [],
+      corrigir: [],
+    });
     await expect(
       call(f().reinfArquivo, { mes: "2027-03" }, outra),
     ).rejects.toThrow(/Nenhuma retenção/);
