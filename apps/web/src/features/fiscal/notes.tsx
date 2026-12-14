@@ -16,6 +16,9 @@ import type { Period } from "./page";
 
 type Note = Awaited<ReturnType<typeof client.fiscal.listar>>[number];
 const filters = { todas: "Todas", entrada: "Entradas", saida: "Saídas" };
+function documentType(model: string) {
+  return model === "57" ? "CT-e" : model === "65" ? "NFC-e" : "NF-e";
+}
 const taxes = {
   baseIcms: "Base ICMS",
   icms: "ICMS",
@@ -23,6 +26,9 @@ const taxes = {
   ipi: "IPI",
   pis: "PIS",
   cofins: "Cofins",
+  ibsCbsBase: "Base CBS/IBS",
+  cbs: "CBS",
+  ibs: "IBS",
 };
 const labels = {
   credito: "Crédito",
@@ -67,7 +73,7 @@ function Items({
   });
   return (
     <Modal
-      title={`NF-e nº ${note.numero} · Série ${note.serie}`}
+      title={`${documentType(note.modelo)} nº ${note.numero} · Série ${note.serie}`}
       busy={save.isPending}
       close={close}
     >
@@ -76,7 +82,8 @@ function Items({
           Emitente · {note.emitenteNome} ({note.emitenteDocumento})
         </p>
         <p>
-          Destinatário · {note.destinatarioNome} ({note.destinatarioDocumento})
+          {note.modelo === "57" ? "Tomador" : "Destinatário"} ·{" "}
+          {note.destinatarioNome} ({note.destinatarioDocumento})
         </p>
         <p>Chave · {note.chave}</p>
       </div>
@@ -85,10 +92,10 @@ function Items({
       ) : !data ? (
         <p>Carregando itens…</p>
       ) : !data.length ? (
-        <p>Esta nota não tem itens.</p>
+        <p>Este documento não tem itens.</p>
       ) : (
         <ol
-          aria-label="Itens da nota"
+          aria-label="Itens do documento"
           className="min-w-0 divide-y border-y text-sm wrap-anywhere"
         >
           {data.map((item) => (
@@ -163,7 +170,7 @@ function Items({
         </ol>
       )}
       <strong>
-        Total da nota · <Money value={note.total} />
+        Total do documento · <Money value={note.total} />
       </strong>
     </Modal>
   );
@@ -187,13 +194,13 @@ export function Notes({
       {isError ? (
         <Retry />
       ) : !data ? (
-        <p>Carregando notas…</p>
+        <p>Carregando documentos…</p>
       ) : (
         <>
           {data.length === 1000 && (
             <p className="cash-alert">
-              A lista e os totais consideram apenas as 1.000 notas mais recentes
-              do mês.
+              A lista e os totais consideram apenas os 1.000 documentos mais
+              recentes do mês.
             </p>
           )}
           <div className="cash-kpis">
@@ -214,7 +221,7 @@ export function Notes({
           </div>
           <Card className="panel">
             <div className="cash-line">
-              <h2>Notas fiscais</h2>
+              <h2>Documentos fiscais</h2>
               <div className="cash-options">
                 {Object.entries(filters).map(([value, label]) => (
                   <Button
@@ -236,7 +243,7 @@ export function Notes({
                     key={n.id}
                     type="button"
                     onClick={() => select(n)}
-                    className="flex w-full cursor-pointer flex-wrap items-center gap-3 py-4 text-left hover:bg-stone-50"
+                    className="flex h-auto w-full cursor-pointer flex-wrap items-center gap-3 py-4 text-left whitespace-normal hover:bg-stone-50"
                   >
                     <span className="min-w-0 flex-[1_1_180px]">
                       <strong
@@ -244,10 +251,12 @@ export function Notes({
                           n.canceladaEm ? "text-stone-500 line-through" : ""
                         }
                       >
-                        NF-e {n.numero} ·{" "}
+                        {documentType(n.modelo)} {n.numero} ·{" "}
                         {n.lado === "entrada"
                           ? n.emitenteNome
-                          : n.destinatarioNome}
+                          : n.modelo === "57"
+                            ? `Tomador: ${n.destinatarioNome}`
+                            : n.destinatarioNome}
                       </strong>
                       <span className="block text-sm text-stone-600">
                         {n.emissao.split("-").reverse().join("/")} ·{" "}
@@ -272,8 +281,8 @@ export function Notes({
             ) : (
               <p>
                 {data.length
-                  ? "Nenhuma nota com este filtro."
-                  : "Nenhuma nota emitida neste mês foi importada."}
+                  ? "Nenhum documento com este filtro."
+                  : "Nenhum documento emitido neste mês foi importado."}
               </p>
             )}
           </Card>

@@ -1,6 +1,7 @@
 import { nomesCampoFiscal } from "@gestor-financeiro/auth/cnpj";
 import {
   apurar,
+  apurarReforma,
   type ClasseItem,
   classeCfop,
   classesItem,
@@ -10,7 +11,7 @@ import {
   tributos,
   vencimentoPadrao,
 } from "@gestor-financeiro/auth/fiscal";
-import { ladoDaEmpresa, lerNfe } from "@gestor-financeiro/auth/nfe";
+import { ladoDaEmpresa, lerNfe, type Nfe } from "@gestor-financeiro/auth/nfe";
 import {
   arquivosSped,
   camposFaltando,
@@ -38,6 +39,7 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -68,7 +70,7 @@ const fimDoMes = (mes: string) => {
 
 const incluiTotal = sql<boolean>`coalesce(${documentoItem.incluiTotalAjuste}, ${documentoItem.incluiTotal})`;
 
-/** Monthly totals of valid notes up to `mes`, and the tax lines for it. */
+/** Tax lines of `mes` from valid notes (NF-e and CT-e). null = Simples/MEI. */
 async function apuracaoDe(
   context: { tx: Tx; empresa: { regime: string } },
   mes: string,
@@ -96,6 +98,8 @@ async function totaisEApuracao(
         ),
       icms: soma(documentoItem.icms),
       ipi: soma(documentoItem.ipi),
+      ibs: soma(documentoItem.ibs),
+      cbs: soma(documentoItem.cbs),
     })
     .from(documentoItem)
     .innerJoin(
@@ -121,15 +125,27 @@ async function totaisEApuracao(
       classe: r.classe as ClasseItem | null,
     })),
   );
+  const linhas = apurar(
+    empresa.regime as Parameters<typeof apurar>[0],
+    meses,
+    mes,
+  );
   return {
     totais: meses.find((m) => m.mes === mes) ?? totaisPorMes([])[0],
-    linhas: apurar(empresa.regime as Parameters<typeof apurar>[0], meses, mes),
+    linhas,
+    // ponytail: Simples/MEI stay out of the 2026 test year (LC 214/2025);
+    // add their lines when they can opt into IBS/CBS outside the DAS (2027).
+    reforma: linhas && apurarReforma(meses, mes),
   };
 }
 
 /**
  * The month's notes for the SPED files, with their items. Cancelled notes stay
  * only when issued by the company (C100 with COD_SIT 02).
+ * ponytail: CT-e (modelo 57) is left out: it belongs in D100/D190 (EFD
+ * ICMS/IPI) and D101/D105 (Contribuições), not in C100. E110 still takes the
+ * CT-e ICMS from the apuração, so the PVA may point at the gap to the C190
+ * sums; add the D block when the accountant needs it.
  */
 async function docsSped(tx: Tx, mes: string, cnpj: string) {
   const docs = await tx
@@ -139,6 +155,7 @@ async function docsSped(tx: Tx, mes: string, cnpj: string) {
       and(
         gte(documentoFiscal.emissao, `${mes}-01`),
         lte(documentoFiscal.emissao, fimDoMes(mes)),
+        ne(documentoFiscal.modelo, "57"),
         or(
           isNull(documentoFiscal.canceladaEm),
           eq(documentoFiscal.emitenteDocumento, cnpj),
@@ -196,7 +213,7 @@ type Resultado = {
 
 export const fiscalModule = {
   /**
-   * Imports NF-e XML files (authorized notes and cancellation events). Each
+   * Imports NF-e and CT-e XML files (authorized and cancellation events). Each
    * file gets its own result; a note already imported is skipped.
    */
   importar: lancar
@@ -238,7 +255,7 @@ export const fiscalModule = {
       return resultados;
     }),
 
-  /** Notes issued in the month (livro de entradas e saídas). */
+  /** Notes issued in the month (livro de entradas e saídas). modelo 57 = CT-e. */
   listar: ler
     .input(
       z.object({
@@ -357,7 +374,7 @@ export const fiscalModule = {
   apuracao: ler
     .input(z.object({ mes: mesInput }))
     .handler(async ({ context, input }) => {
-      const linhas = await apuracaoDe(context, input.mes);
+      const { linhas, reforma } = await totaisEApuracao(context, input.mes);
       const guias = await guiasDe(context.tx, input.mes);
       return {
         regime: context.empresa.regime,
@@ -368,6 +385,8 @@ export const fiscalModule = {
             vencimento: vencimentoPadrao(input.mes, l.tributo),
             guia: guias.find((g) => g.tributo === l.tributo) ?? null,
           })) ?? null,
+        // Informative in 2026: no guide (see apurarReforma).
+        reforma,
       };
     }),
 
@@ -531,7 +550,7 @@ async function importarUm(
       })
       .from(documentoFiscal)
       .where(eq(documentoFiscal.chave, lido.chave));
-    if (!doc) throw new Error("Importe a NF-e antes do cancelamento");
+    if (!doc) throw new Error("Importe o documento antes do cancelamento");
     if (doc.canceladaEm) return { situacao: "duplicada" as const };
     await context.tx
       .update(documentoFiscal)
@@ -541,7 +560,11 @@ async function importarUm(
   }
   const { nfe } = lido;
   const lado = ladoDaEmpresa(nfe, context.empresa.cnpj);
-  if (!lado) throw new Error("NF-e não é desta empresa");
+  if (!lado) {
+    throw new Error(
+      `${nfe.modelo === "57" ? "CT-e" : "NF-e"} não é desta empresa`,
+    );
+  }
   const [doc] = await context.tx
     .insert(documentoFiscal)
     .values({
@@ -568,11 +591,16 @@ async function importarUm(
       ipi: nfe.ipi,
       pis: nfe.pis,
       cofins: nfe.cofins,
+      ibs: nfe.ibs,
+      cbs: nfe.cbs,
       userId: context.session.user.id,
     })
     .onConflictDoNothing()
     .returning({ id: documentoFiscal.id });
-  if (!doc) return { situacao: "duplicada" as const };
+  if (!doc) {
+    await atualizarIbsCbs(context.tx, nfe);
+    return { situacao: "duplicada" as const };
+  }
   await context.tx.insert(documentoItem).values(
     nfe.itens.map((i) => ({
       ...i,
@@ -586,4 +614,39 @@ async function importarUm(
     numero: nfe.numero,
     total: nfe.total,
   };
+}
+
+/**
+ * Importing a note again refreshes only its IBS/CBS: notes imported before
+ * those fields were read (migration 0031) get them without other changes,
+ * since the XML is not stored. Items match by nItem.
+ */
+async function atualizarIbsCbs(tx: Tx, nfe: Nfe) {
+  const [doc] = await tx
+    .update(documentoFiscal)
+    .set({ ibs: nfe.ibs, cbs: nfe.cbs })
+    .where(eq(documentoFiscal.chave, nfe.chave))
+    .returning({ id: documentoFiscal.id });
+  if (!doc) return;
+  // One statement for every item (a note may have 990).
+  const itens = JSON.stringify(
+    nfe.itens.map((i) => ({
+      n: i.n,
+      base: i.ibsCbsBase,
+      p_uf: i.pIbsUf,
+      p_mun: i.pIbsMun,
+      p_cbs: i.pCbs,
+      ibs: i.ibs,
+      cbs: i.cbs,
+    })),
+  );
+  await tx.execute(sql`
+    update ${documentoItem} set
+      ibs_cbs_base = x.base, p_ibs_uf = x.p_uf, p_ibs_mun = x.p_mun,
+      p_cbs = x.p_cbs, ibs = x.ibs, cbs = x.cbs
+    from jsonb_to_recordset(${itens}::jsonb) as x(
+      n int, base bigint, p_uf numeric, p_mun numeric, p_cbs numeric,
+      ibs bigint, cbs bigint
+    )
+    where ${documentoItem.documentoId} = ${doc.id} and ${documentoItem.n} = x.n`);
 }

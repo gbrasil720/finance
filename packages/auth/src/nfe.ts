@@ -1,5 +1,6 @@
-// NF-e (modelo 55/65) XML reader: the authorized nfeProc file the issuer
-// sends, and the cancellation event (procEventoNFe 110111).
+// NF-e (modelo 55/65) and CT-e (modelo 57) XML reader: the authorized
+// nfeProc/cteProc file the issuer sends, and the cancellation event
+// (procEventoNFe/procEventoCTe 110111).
 
 import { centavosDe } from "./ofx";
 
@@ -14,7 +15,7 @@ export type ItemNfe = {
   unidade: string; // uCom
   quantidade: string; // qCom, dot decimal
   valor: number; // vProd, centavos
-  incluiTotal: boolean;
+  incluiTotal: boolean; // indTot
   baseIcms: number;
   aliqIcms: number; // pICMS, hundredths of %
   icms: number;
@@ -23,6 +24,13 @@ export type ItemNfe = {
   ipi: number;
   pis: number;
   cofins: number;
+  // IBS/CBS (LC 214/2025, NT 2025.002 group IBSCBS); rates in percent.
+  ibsCbsBase: number;
+  pIbsUf: number;
+  pIbsMun: number;
+  pCbs: number;
+  ibs: number;
+  cbs: number;
 };
 
 /** The party's registration, read for SPED 0150. */
@@ -54,6 +62,8 @@ export type Nfe = {
   ipi: number;
   pis: number;
   cofins: number;
+  ibs: number; // IBSCBSTot
+  cbs: number;
   itens: ItemNfe[];
 };
 
@@ -150,25 +160,49 @@ function parte(b: string, endereco: string): Parte {
   };
 }
 
+/** IBSCBS group of an item (NF-e det/imposto, CT-e imp). */
+function ibsCbs(imposto: string) {
+  const g = bloco(imposto, "IBSCBS");
+  return {
+    ibsCbsBase: valor(g, "vBC"),
+    // Stored in percent (numeric 7,4), not hundredths like pICMS.
+    pIbsUf: aliquota(g, "pIBSUF") / 100,
+    pIbsMun: aliquota(g, "pIBSMun") / 100,
+    pCbs: aliquota(g, "pCBS") / 100,
+    ibs: valor(g, "vIBS"),
+    cbs: valor(g, "vCBS"),
+  };
+}
+
+const ibsCbsTotal = (total: string) => {
+  const t = bloco(total, "IBSCBSTot");
+  return { ibs: valor(bloco(t, "gIBS"), "vIBS"), cbs: valor(t, "vCBS") };
+};
+
+/** Cancellation event of a NF-e or CT-e (procEvento*, tpEvento 110111). */
+function lerCancelamento(xml: string, evento: string): LeituraNfe {
+  if (tag(evento, "tpEvento") !== "110111") {
+    throw new Error("Evento não é cancelamento");
+  }
+  const ret = bloco(xml, "retEvento") || bloco(xml, "retEventoCTe");
+  if (!["135", "155"].includes(tag(ret, "cStat"))) {
+    throw new Error("Cancelamento sem registro da SEFAZ");
+  }
+  const chave = tag(evento, "chNFe") || tag(evento, "chCTe");
+  if (!/^\d{44}$/.test(chave)) throw new Error("Chave de acesso inválida");
+  return { tipo: "cancelamento", chave };
+}
+
 /** Reads one XML file. Throws a message in Portuguese when it is not usable. */
 export function lerNfe(xml: string): LeituraNfe {
   const evento = bloco(xml, "infEvento");
-  if (evento) {
-    if (tag(evento, "tpEvento") !== "110111") {
-      throw new Error("Evento não é cancelamento de NF-e");
-    }
-    const ret = bloco(xml, "retEvento");
-    if (!["135", "155"].includes(tag(ret, "cStat"))) {
-      throw new Error("Cancelamento sem registro da SEFAZ");
-    }
-    const chave = tag(evento, "chNFe");
-    if (!/^\d{44}$/.test(chave)) throw new Error("Chave de acesso inválida");
-    return { tipo: "cancelamento", chave };
-  }
+  if (evento) return lerCancelamento(xml, evento);
+  const cte = primeiro(xml, "infCte");
+  if (cte) return lerCte(xml, cte);
 
   const inf = primeiro(xml, "infNFe");
   const chave = /\sId="NFe(\d{44})"/.exec(inf?.attrs ?? "")?.[1];
-  if (!inf || !chave) throw new Error("Arquivo não é uma NF-e");
+  if (!inf || !chave) throw new Error("Arquivo não é uma NF-e nem CT-e");
   const corpo = inf.corpo;
   const cStat = tag(bloco(xml, "protNFe"), "cStat");
   if (!["100", "150"].includes(cStat)) {
@@ -187,6 +221,7 @@ export function lerNfe(xml: string): LeituraNfe {
     const n = /\snItem="(\d{1,3})"/.exec(attrs)?.[1] ?? "0";
     const prod = bloco(det, "prod");
     const icms = bloco(det, "ICMS");
+    const imposto = bloco(det, "imposto");
     return {
       n: Number(n),
       descricao: tag(prod, "xProd").slice(0, 200),
@@ -207,6 +242,7 @@ export function lerNfe(xml: string): LeituraNfe {
       ipi: valor(bloco(det, "IPI"), "vIPI"),
       pis: valor(bloco(det, "PIS"), "vPIS"),
       cofins: valor(bloco(det, "COFINS"), "vCOFINS"),
+      ...ibsCbs(imposto),
     };
   });
   if (!itens.length) throw new Error("NF-e sem itens");
@@ -230,7 +266,102 @@ export function lerNfe(xml: string): LeituraNfe {
       ipi: valor(tot, "vIPI"),
       pis: valor(tot, "vPIS"),
       cofins: valor(tot, "vCOFINS"),
+      ...ibsCbsTotal(bloco(corpo, "total")),
       itens,
+    },
+  };
+}
+
+/**
+ * CT-e (modelo 57): one service, read as a note with a single item. The
+ * tomador (who pays the freight, toma3/toma4) goes in `destinatario`, so the
+ * company is the emitente (transportadora: saída) or the tomador (entrada).
+ * ponytail: ICMS60 (ST by the tomador) and ICMSOutraUF are left out of the
+ * ICMS (only vICMS of ICMS00/20/90 counts); the accountant handles those.
+ */
+function lerCte(xml: string, inf: Bloco): LeituraNfe {
+  const chave = /\sId="CTe(\d{44})"/.exec(inf.attrs)?.[1];
+  if (!chave) throw new Error("Arquivo não é um CT-e");
+  const corpo = inf.corpo;
+  if (!["100", "150"].includes(tag(bloco(xml, "protCTe"), "cStat"))) {
+    throw new Error("CT-e sem autorização da SEFAZ");
+  }
+  const ide = bloco(corpo, "ide");
+  if (tag(ide, "mod") !== "57") throw new Error("Documento não é CT-e (57)");
+  // 0 normal, 1 complemento de valores. Anulação/substituto would count twice.
+  if (!["0", "1"].includes(tag(ide, "tpCTe"))) {
+    throw new Error("CT-e de anulação ou substituição: lance manualmente");
+  }
+  const emissao = /^\d{4}-\d{2}-\d{2}/.exec(tag(ide, "dhEmi"))?.[0];
+  if (!emissao) throw new Error("Data de emissão inválida");
+
+  // toma3 (toma03 in 3.00): 0 remetente, 1 expedidor, 2 recebedor,
+  // 3 destinatário. toma4: someone else, identified in the group.
+  const toma4 = bloco(ide, "toma4");
+  const papel = tag(bloco(ide, "toma3") || bloco(ide, "toma03"), "toma");
+  if (!toma4 && !/^[0-3]$/.test(papel)) {
+    throw new Error("CT-e sem tomador identificado");
+  }
+  const [grupo, endereco] = toma4
+    ? [toma4, "enderToma"]
+    : ([
+        ["rem", "enderReme"],
+        ["exped", "enderExped"],
+        ["receb", "enderReceb"],
+        ["dest", "enderDest"],
+      ][Number(papel)] ?? ["", ""]);
+  const tomador = parte(toma4 || bloco(corpo, grupo), endereco);
+  if (!tomador.documento) throw new Error("CT-e sem tomador identificado");
+  const emit = bloco(corpo, "emit");
+  const imp = bloco(corpo, "imp");
+  const icms = bloco(imp, "ICMS");
+  const prestacao = valor(bloco(corpo, "vPrest"), "vTPrest");
+  const item: ItemNfe = {
+    n: 1,
+    descricao: (
+      tag(ide, "natOp") || "Prestação de serviço de transporte"
+    ).slice(0, 200),
+    ncm: "",
+    cfop: tag(ide, "CFOP"),
+    cst: tag(icms, "CST"),
+    origem: "0",
+    codigo: "",
+    unidade: "",
+    quantidade: "1",
+    valor: prestacao,
+    incluiTotal: true,
+    baseIcms: valor(icms, "vBC"),
+    aliqIcms: aliquota(icms, "pICMS"),
+    icms: valor(icms, "vICMS"),
+    baseIcmsSt: 0,
+    icmsSt: 0,
+    ipi: 0,
+    pis: 0,
+    cofins: 0,
+    ...ibsCbs(imp),
+  };
+  return {
+    tipo: "nfe",
+    nfe: {
+      chave,
+      modelo: "57",
+      serie: tag(ide, "serie"),
+      numero: tag(ide, "nCT"),
+      emissao,
+      saida: true,
+      emitente: parte(emit, "enderEmit"),
+      destinatario: tomador,
+      total: prestacao,
+      produtos: prestacao,
+      baseIcms: item.baseIcms,
+      icms: item.icms,
+      icmsSt: 0,
+      ipi: 0,
+      pis: 0,
+      cofins: 0,
+      ibs: item.ibs,
+      cbs: item.cbs,
+      itens: [item],
     },
   };
 }

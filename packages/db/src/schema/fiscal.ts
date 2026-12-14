@@ -8,6 +8,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -30,9 +31,15 @@ export type Participante = {
   numero: string;
   bairro: string;
 };
+// Rate in percent, as on the XML (pIBSUF, pCBS: up to 4 decimals).
+const aliquota = (nome: string) =>
+  numeric(nome, { precision: 7, scale: 4, mode: "number" })
+    .default(0)
+    .notNull();
 
 /**
- * An imported NF-e (module 12, fiscal add-on), with the totals of its XML.
+ * An imported NF-e or CT-e (modelo 57; module 12, fiscal add-on), with the
+ * totals of its XML. On a CT-e the destinatario is the tomador.
  * lado: saida (issued by the company) or entrada (bought by it).
  * A cancellation event sets cancelada_em; cancelled notes leave the books.
  */
@@ -64,6 +71,9 @@ export const documentoFiscal = pgTable(
     ipi: centavos("ipi"),
     pis: centavos("pis"),
     cofins: centavos("cofins"),
+    // IBS/CBS destacados (LC 214/2025, group IBSCBSTot).
+    ibs: centavos("ibs"),
+    cbs: centavos("cbs"),
     canceladaEm: timestamp("cancelada_em", { withTimezone: true }),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -110,6 +120,13 @@ export const documentoItem = pgTable(
     ipi: centavos("ipi"),
     pis: centavos("pis"),
     cofins: centavos("cofins"),
+    // IBS/CBS (LC 214/2025, NT 2025.002 group IBSCBS).
+    ibsCbsBase: centavos("ibs_cbs_base"),
+    pIbsUf: aliquota("p_ibs_uf"),
+    pIbsMun: aliquota("p_ibs_mun"),
+    pCbs: aliquota("p_cbs"),
+    ibs: centavos("ibs"),
+    cbs: centavos("cbs"),
   },
   (t) => [
     foreignKey({

@@ -121,8 +121,8 @@ export function Assessment({ company, mes, write }: Period) {
     <Card className="panel">
       <h2>Apuração mensal</h2>
       <p>
-        Esta estimativa usa as NF-e importadas. Revise os valores com seu
-        contador antes de lançar as guias.
+        Esta estimativa usa os documentos fiscais importados. Revise os valores
+        com seu contador antes de lançar as guias.
       </p>
       <div className="budget-scroll">
         <Table aria-label="Apuração mensal por tributo">
@@ -190,6 +190,70 @@ export function Assessment({ company, mes, write }: Period) {
           </tbody>
         </Table>
       </div>
+      {data.reforma && (
+        <section className="grid min-w-0 gap-3 border-t pt-5">
+          <div className="cash-line">
+            <h2>Reforma tributária (informativo)</h2>
+            {data.reforma.informativo && (
+              <span className="rounded-full bg-stone-100 px-2 py-1 text-xs">
+                Informativo
+              </span>
+            )}
+          </div>
+          {data.reforma.informativo && (
+            <p>
+              2026 é ano-teste (LC 214/2025): CBS 0,9% e IBS 0,1%, compensáveis
+              com PIS/COFINS, sem recolhimento.
+            </p>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {data.reforma.linhas.map((line) => (
+              <div
+                key={line.tributo}
+                className="min-w-0 rounded-xl bg-stone-50 p-4"
+              >
+                <h3 className="font-semibold">
+                  {line.nome}
+                  {line.aliquota !== null &&
+                    ` · ${line.aliquota.toLocaleString("pt-BR")}%`}
+                </h3>
+                <dl className="mt-3 grid gap-2 text-sm">
+                  <div className="cash-line">
+                    <dt>Débitos</dt>
+                    <dd>
+                      <Money value={line.debito} />
+                    </dd>
+                  </div>
+                  <div className="cash-line">
+                    <dt>Créditos</dt>
+                    <dd>
+                      <Money value={line.credito} />
+                    </dd>
+                  </div>
+                  <div className="cash-line">
+                    <dt>Saldo anterior</dt>
+                    <dd>
+                      <Money value={line.saldoAnterior} />
+                    </dd>
+                  </div>
+                  <div className="cash-line border-t pt-2 font-semibold">
+                    <dt>
+                      {line.saldoCredor > 0
+                        ? "Saldo credor"
+                        : line.aRecolher > 0
+                          ? "Saldo devedor"
+                          : "Saldo"}
+                    </dt>
+                    <dd>
+                      <Money value={line.saldoCredor || line.aRecolher} />
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {selected && write && (
         <Launch
           line={selected}
