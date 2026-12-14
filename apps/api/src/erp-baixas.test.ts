@@ -327,6 +327,31 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     });
   });
 
+  test("a lookup that fails holds its título only", async () => {
+    // A send without answer, then the ERP fails the lookup for that título.
+    const preso = await titulo("p1");
+    const erp = falso();
+    erp.responder(() => {
+      throw new Error("socket hang up");
+    });
+    await rodar("p1", erp.a);
+    erp.responder(() => {});
+    erp.a.procurar = async () => {
+      throw new tipos.ErroErp("O ERP não encontrou o endereço (HTTP 404)");
+    };
+    const livre = await titulo("p1", "2026-12-10", 2);
+    const r = await rodar("p1", erp.a);
+    expect(r.avisos.join()).toMatch(/HTTP 404/);
+    expect((await marcas(preso))[0]).toMatchObject({ status: "enviando" });
+    expect((await marcas(livre))[0]).toMatchObject({ status: "enviada" });
+
+    // Reconnecting is about the whole connection: it still stops the run.
+    erp.a.procurar = async () => {
+      throw new tipos.ErroErp("Autorize de novo", "reconectar");
+    };
+    await expect(rodar("p1", erp.a)).rejects.toThrow(/Autorize de novo/);
+  });
+
   test("pending payments stay with the ERP account they were sent to", async () => {
     // Sent to account A, no answer came back.
     const pendente = await titulo("k1");

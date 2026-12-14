@@ -324,6 +324,20 @@ export async function devolverBaixas(
       }),
   };
   let enviadas = 0;
+  // One título's ERP error (a lookup that 404s, a missing scope) is reported
+  // and leaves its marker as it was; the others go on. Anything that is not
+  // about that título (reconnect, connection changed, database) stops the run.
+  const um = async (t: Awaited<ReturnType<typeof estado>>[number]) => {
+    try {
+      return await conciliar(c, t);
+    } catch (e) {
+      if (!(e instanceof ErroErp) || e.codigo) throw e;
+      const erro = e.message.slice(0, 300);
+      avisos.push(`baixa de ${t.descricao}: ${erro}`);
+      await c.log(`erp:${c.erp}:baixa`, false, t.externoId, erro);
+      return 0;
+    }
+  };
   const pendentes = await withTenant(org, (tx) =>
     tx
       .selectDistinct({ id: erpBaixa.tituloId })
@@ -352,7 +366,7 @@ export async function devolverBaixas(
     pendentes.map((p) => p.id),
   )) {
     if (!(await seguir())) return { enviadas, avisos };
-    enviadas += await conciliar(c, t);
+    enviadas += await um(t);
   }
   let cursor = conexao.cursorBaixas;
   for (let p = 0; p < 10; p++) {
@@ -362,7 +376,7 @@ export async function devolverBaixas(
       .map((t) => t.id);
     for (const t of await estado(org, conexao.conta, ids)) {
       if (!(await seguir())) return { enviadas, avisos };
-      enviadas += await conciliar(c, t);
+      enviadas += await um(t);
     }
     cursor = pagina.proximo;
     await salvarCursor(cursor);
