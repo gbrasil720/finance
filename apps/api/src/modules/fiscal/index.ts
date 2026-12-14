@@ -46,7 +46,11 @@ async function apuracaoDe(
       mes: mesDoc,
       lado: documentoFiscal.lado,
       cfop: documentoItem.cfop,
-      valor: soma(documentoItem.valor),
+      // Items with indTot=0 are not part of the products total (bases).
+      valor:
+        sql<number>`coalesce(sum(${documentoItem.valor}) filter (where ${documentoItem.incluiTotal}), 0)::bigint`.mapWith(
+          Number,
+        ),
       icms: soma(documentoItem.icms),
       ipi: soma(documentoItem.ipi),
     })

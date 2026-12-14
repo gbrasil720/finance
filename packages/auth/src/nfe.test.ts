@@ -12,7 +12,7 @@ export const xmlNfe = (
 <det nItem="1"><prod><xProd>Farinha</xProd><NCM>11010010</NCM><CFOP>5102</CFOP><vProd>1000.00</vProd></prod>
 <imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><vBC>1000.00</vBC><pICMS>18.0000</pICMS><vICMS>180.00</vICMS></ICMS00></ICMS>
 <IPI><IPITrib><vIPI>50.00</vIPI></IPITrib></IPI><PIS><PISAliq><vPIS>6.50</vPIS></PISAliq></PIS><COFINS><COFINSAliq><vCOFINS>30.00</vCOFINS></COFINSAliq></COFINS></imposto></det>
-<det nItem="2"><prod><xProd>Fermento</xProd><NCM>21021090</NCM><CFOP>5102</CFOP><vProd>200.00</vProd></prod>
+<det nItem="2"><prod><xProd>Fermento</xProd><NCM>21021090</NCM><CFOP>5102</CFOP><vProd>200.00</vProd><indTot>0</indTot></prod>
 <imposto><ICMS><ICMSSN102><CSOSN>102</CSOSN></ICMSSN102></ICMS></imposto></det>
 <total><ICMSTot><vBC>1000.00</vBC><vICMS>180.00</vICMS><vST>0.00</vST><vProd>1200.00</vProd><vIPI>50.00</vIPI><vPIS>6.50</vPIS><vCOFINS>30.00</vCOFINS><vNF>1250.00</vNF></ICMSTot></total>
 </infNFe></NFe><protNFe><infProt><cStat>${o.cStat ?? "100"}</cStat></infProt></protNFe></nfeProc>`;
@@ -42,8 +42,16 @@ describe("lerNfe", () => {
         ipi: 5000,
         pis: 650,
         cofins: 3000,
+        incluiTotal: true,
       }),
-      expect.objectContaining({ n: 2, cst: "102", icms: 0, valor: 20000 }),
+      // indTot=0: kept out of the products total.
+      expect.objectContaining({
+        n: 2,
+        cst: "102",
+        icms: 0,
+        valor: 20000,
+        incluiTotal: false,
+      }),
     ]);
   });
 
