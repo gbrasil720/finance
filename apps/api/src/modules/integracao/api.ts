@@ -316,12 +316,15 @@ export async function gravarPessoa(
 
 /**
  * Creates or updates an open título by the ERP's id (idempotent). `origem`
- * goes to the audit trail: the API key or the connector.
+ * goes to the audit trail: the API key or the connector. `parcial` (the ERP
+ * connectors): an update only sets, and only compares, the fields the ERP
+ * sent; what the company filled in Konto (category, cost centre, notes) stays.
  */
 export async function gravarTitulo(
   c: Escrita,
   input: z.infer<typeof tituloInput> & { externoId: string },
   origem: Record<string, unknown>,
+  { parcial = false } = {},
 ) {
   const ref = await resolver(c.tx, input);
   const [atual] = await c.tx
@@ -341,6 +344,21 @@ export async function gravarTitulo(
     ...ref,
   };
   if (atual) {
+    const enviados = {
+      descricao: true,
+      valor: true,
+      vencimento: true,
+      competencia: input.competencia !== undefined,
+      documento: input.documento !== undefined,
+      observacao: input.observacao !== undefined,
+      contaId: input.conta !== undefined,
+      centroCustoId: input.centroCusto !== undefined,
+      pessoaId: input.pessoa !== undefined,
+    };
+    const campos = (Object.keys(dados) as (keyof typeof dados)[]).filter(
+      (k) => !parcial || enviados[k],
+    );
+    const novos = Object.fromEntries(campos.map((k) => [k, dados[k]]));
     if (atual.natureza !== input.natureza) {
       throw new ORPCError("CONFLICT", {
         message: "Não é possível trocar a natureza de um título",
@@ -356,13 +374,11 @@ export async function gravarTitulo(
       throw new ORPCError("CONFLICT", { message: comRetencoes });
     // Like an edit in the app, any real change voids the approval (the
     // supplier or boleto could be swapped); an identical resend does not.
-    const reaprovar = (Object.keys(dados) as (keyof typeof dados)[]).some(
-      (k) => dados[k] !== atual[k],
-    );
+    const reaprovar = campos.some((k) => dados[k] !== atual[k]);
     if (!reaprovar) return saida(atual);
     const [row] = await c.tx
       .update(titulo)
-      .set({ ...dados, requerAprovacao, aprovadoEm: null, aprovadoPor: null })
+      .set({ ...novos, requerAprovacao, aprovadoEm: null, aprovadoPor: null })
       .where(eq(titulo.id, atual.id))
       .returning();
     await auditar(c, "editar", atual.id, {
