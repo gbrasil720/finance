@@ -245,4 +245,28 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     expect(manual.recebidas).toHaveLength(1);
     expect((await marcas(id2)).map((m) => m.status)).toEqual(["enviada"]);
   });
+
+  test("a reversal that fails is tried again before the new payment", async () => {
+    const id = await titulo("r1");
+    let falha = true;
+    const erp = falso({
+      async estornar(b) {
+        if (falha) throw new Error("connect ETIMEDOUT");
+        erp.estornadas.push(b);
+      },
+    });
+    await rodar("r1", erp.a);
+    await pagarEm(id, null);
+    await pagarEm(id, "2026-12-11");
+    await rodar("r1", erp.a);
+    expect(erp.recebidas).toHaveLength(1);
+    // No change to the título since: the pending scan still retries it.
+    falha = false;
+    await rodar("r1", erp.a, undefined, agora());
+    expect(erp.estornadas).toHaveLength(1);
+    expect((await marcas(id)).map((m) => [m.pagoEm, m.status])).toEqual([
+      ["2026-12-10", "estornada"],
+      ["2026-12-11", "enviada"],
+    ]);
+  });
 });
