@@ -29,6 +29,9 @@ export const env = createEnv({
     ABACATEPAY_PRODUTO_EMPRESARIAL: z.string().min(1).optional(),
     ABACATEPAY_PRODUTO_FISCAL: z.string().min(1).optional(),
     CORS_ORIGIN: z.url(),
+    // Encrypts ERP credentials at rest (32+ random characters). Unset = ERP
+    // connectors are off. Rotating it means every company connects again.
+    ERP_CRED_KEY: z.string().min(32).optional(),
     GOOGLE_CLIENT_ID: z.string().min(1).optional(),
     GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
     NODE_ENV: z
