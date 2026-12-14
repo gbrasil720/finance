@@ -315,4 +315,18 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     expect(sap("SBO_A", "1")).toBe(sap("sbo_a", "2"));
     expect(sap("SBO_A", "1")).not.toBe(sap("SBO_B", "1"));
   });
+
+  test("no payment starts once the connection changed", async () => {
+    await titulo("s1");
+    const erp = falso();
+    const r = await baixas.devolverBaixas(
+      { organizationId: org, erp: "s1", conta: "A", cursorBaixas: null },
+      erp.a,
+      async () => {},
+      async () => {},
+      async () => false,
+    );
+    expect(r.enviadas).toBe(0);
+    expect(erp.recebidas).toEqual([]);
+  });
 });

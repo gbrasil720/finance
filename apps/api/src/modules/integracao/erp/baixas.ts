@@ -285,6 +285,8 @@ export async function devolverBaixas(
   a: Adaptador,
   salvarCursor: (cursor: string | null) => Promise<unknown>,
   log: Ctx["log"],
+  /** Checked before each título: false once the connection changed. */
+  seguir: () => Promise<boolean> = async () => true,
 ) {
   const org = conexao.organizationId;
   const avisos: string[] = [];
@@ -330,6 +332,7 @@ export async function devolverBaixas(
     conexao.conta,
     pendentes.map((p) => p.id),
   )) {
+    if (!(await seguir())) return { enviadas, avisos };
     enviadas += await conciliar(c, t);
   }
   let cursor = conexao.cursorBaixas;
@@ -338,11 +341,13 @@ export async function devolverBaixas(
     const ids = pagina.itens
       .filter((t) => t.externoId?.startsWith(`${conexao.erp}:`))
       .map((t) => t.id);
-    for (const t of await estado(org, conexao.conta, ids))
+    for (const t of await estado(org, conexao.conta, ids)) {
+      if (!(await seguir())) return { enviadas, avisos };
       enviadas += await conciliar(c, t);
+    }
     cursor = pagina.proximo;
     await salvarCursor(cursor);
     if (pagina.itens.length < 100) break;
   }
-  return { enviadas, avisos: c.avisos };
+  return { enviadas, avisos };
 }

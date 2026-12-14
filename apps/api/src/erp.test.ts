@@ -498,7 +498,19 @@ describe.skipIf(!url)("conectores de ERP", () => {
     await call(erp().conectar, { ...credOmie, appKey: "app-key-1111" });
     const nova = await conexao();
     expect(nova.versao).toBe(velha.versao + 1);
+    pedidos.length = 0;
     await sync.sincronizarConexao(velha);
+    // What the stale run read is not written, and it sends no payment.
+    const { desc } = await import("drizzle-orm");
+    const [ultimo] = await mod.withTenant(orgA, (tx) =>
+      tx
+        .select()
+        .from(schema.integracaoLog)
+        .orderBy(desc(schema.integracaoLog.createdAt))
+        .limit(1),
+    );
+    expect(ultimo?.erro).toMatch(/mudou durante a sincronização/);
+    expect(enviados("LancarPagamento")).toEqual([]);
     const depois = await conexao();
     expect(depois.final).toBe("1111");
     expect(depois.credenciais).toBe(nova.credenciais);

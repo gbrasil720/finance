@@ -64,6 +64,9 @@ export const decifrarCred = (
     chaveCofre(),
   );
 
+const MUDOU =
+  "A conexão com o ERP mudou durante a sincronização; a próxima usa a nova.";
+
 /** Only while the connection is the one this run started with. */
 const mesma = (row: Pick<Conexao, "id" | "versao">) =>
   and(eq(erpConexao.id, row.id), eq(erpConexao.versao, row.versao));
@@ -262,9 +265,17 @@ export async function sincronizarConexao(
     }
     const a = adaptadorDe(row, http);
     const dados = await a.importar();
-    const r = await withTenant(org, (tx) =>
-      gravar({ tx, organizationId: org, plano }, row.erp as Erp, dados),
-    );
+    // What the ERP sent lands only if the connection is still this run's:
+    // the share lock holds off a reconnect or disconnect until commit.
+    const r = await withTenant(org, async (tx) => {
+      const [ainda] = await tx
+        .select({ id: erpConexao.id })
+        .from(erpConexao)
+        .where(mesma(row))
+        .for("share");
+      if (!ainda) throw new ErroErp(MUDOU);
+      return gravar({ tx, organizationId: org, plano }, row.erp as Erp, dados);
+    });
     const b = a.baixar
       ? await devolverBaixas(
           { ...row, conta: contaDe(decifrarCred(row)) },
@@ -272,6 +283,14 @@ export async function sincronizarConexao(
           (cursorBaixas) =>
             db.update(erpConexao).set({ cursorBaixas }).where(mesma(row)),
           registrar,
+          // No new payment starts once the connection changed.
+          async () =>
+            !!(
+              await db
+                .select({ id: erpConexao.id })
+                .from(erpConexao)
+                .where(mesma(row))
+            ).length,
         )
       : { enviadas: 0, avisos: [] as string[] };
     const resumo = [
