@@ -755,4 +755,28 @@ describe("NF-e + CT-e + NFS-e", () => {
     expect(r.find(([x]) => x === "M600")?.[5]).toBe(f600[0]?.[9]);
     expect(contrib(docs).find(([x]) => x === "F001")?.[1]).toBe("1");
   });
+
+  test("freight on the company's own sale: IND_NAT_FRT 0, NAT_BC_CRED 07", () => {
+    const venda = tomado(44, {
+      transporte: {
+        origem: "3550308",
+        destino: "3304557",
+        tipo: "0",
+        frete: "0",
+      },
+    });
+    const r = contrib([...docs, venda]);
+    expect(r.find(([x]) => x === "D101")?.slice(1, 6)).toEqual([
+      "0",
+      "500,00",
+      "50",
+      "07",
+      "500,00",
+    ]);
+    // M105 by nature: 400 of goods (01) and 500 of sale freight (07).
+    expect(r.filter(([x]) => x === "M105").map((x) => [x[1], x[3]])).toEqual([
+      ["01", "400,00"],
+      ["07", "500,00"],
+    ]);
+  });
 });

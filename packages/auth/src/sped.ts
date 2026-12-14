@@ -105,6 +105,8 @@ const ehCte = (d: DocSped) => d.modelo === "57";
 const serieCte = (d: DocSped) => d.serie.padStart(3, "0");
 /** VL_NT: what of the service is not ICMS base. */
 const naoTributado = (d: DocSped, base: number) => Math.max(0, d.total - base);
+/** Freight the company pays as remetente (CIF): on its own sale. */
+const freteNaVenda = (d: DocSped) => d.transporte?.frete === "0";
 const ehNfse = (d: DocSped) => d.modelo === "nfse";
 
 export const arquivosSped = ["icms-ipi", "contribuicoes"] as const;
@@ -962,11 +964,12 @@ export function efdContribuicoes(
       "",
       "",
     );
-    for (const i of d.itens) {
+    // The company as remetente (CIF) pays the freight of its own sale:
+    // IND_NAT_FRT 0, NAT_BC_CRED 07 (Tabela 4.3.7). Otherwise freight on a
+    // purchase: IND_NAT_FRT 2, NAT_BC_CRED 01, part of the goods' cost.
+    const venda = freteNaVenda(d);
+    for (const i of creditaveis(d)) {
       const { cst, base } = cstPisCofins(d, i, real);
-      // IND_NAT_FRT 2/3: freight on purchases with/without credit.
-      // ponytail: NAT_BC_CRED 01, freight as part of the goods' cost; freight
-      // on sales (07) needs the CT-e's NF-e keys to tell apart.
       for (const [reg, t] of [
         ["D101", taxa.pis],
         ["D105", taxa.cofins],
@@ -974,10 +977,10 @@ export function efdContribuicoes(
         const tr = tributo(base, t);
         f.add(
           reg,
-          base ? "2" : "3",
+          venda ? "0" : "2",
           vl(i.valor),
           cst,
-          base ? "01" : "",
+          venda ? "07" : "01",
           vl(base),
           tr.aliq,
           vl(tr.valor),
@@ -1060,6 +1063,10 @@ export function efdContribuicoes(
   const creditavel = totais.entrada.base - totais.saida.devolucao;
   const estorno = real ? Math.max(0, -creditavel) : 0;
   const baseCredito = real ? Math.max(0, creditavel) : 0;
+  const baseFreteVenda = tomados
+    .filter(freteNaVenda)
+    .flatMap((d) => d.itens.map((i) => cstPisCofins(d, i, real).base))
+    .reduce((a, b) => a + b, 0);
   const reducao = Math.min(totais.entrada.devolucao, bruta);
   const baseDebito = bruta - reducao + estorno;
   const contribuicao = (
@@ -1102,19 +1109,28 @@ export function efdContribuicoes(
         vl(desc),
         vl(t.credito - desc),
       );
-      // NAT_BC_CRED 01: goods bought for resale.
-      f.add(
-        reg.det,
-        "01",
-        "50",
-        vl(baseCredito),
-        vl(0),
-        vl(baseCredito),
-        vl(baseCredito),
-        "",
-        "",
-        "",
-      );
+      // By NAT_BC_CRED, as the D101/D105 give it: 07 for freight on sales,
+      // 01 for the rest (goods for resale, freight on purchases). Purchase
+      // returns reduce 01 first.
+      const nat07 = Math.min(baseFreteVenda, baseCredito);
+      for (const [nat, base] of [
+        ["01", baseCredito - nat07],
+        ["07", nat07],
+      ] as const) {
+        if (base > 0)
+          f.add(
+            reg.det,
+            nat,
+            "50",
+            vl(base),
+            vl(0),
+            vl(base),
+            vl(base),
+            "",
+            "",
+            "",
+          );
+      }
     }
     // ponytail: credit carried from earlier months goes in VL_TOT_CRED_DESC_ANT
     // without its bloco 1 control (1100/1500); the accountant fills it in.
