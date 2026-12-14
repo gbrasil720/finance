@@ -611,6 +611,65 @@ describe.skipIf(!url)("conectores de ERP", () => {
     sync.transporte.http = omie;
   });
 
+  test("Bling: a callback overtaken by a newer link writes nothing", async () => {
+    const bling = async () =>
+      (
+        await mod.db
+          .select()
+          .from(schema.erpConexao)
+          .where(mod.eq(schema.erpConexao.organizationId, orgA))
+      ).find((r) => r.erp === "bling") as typeof schema.erpConexao.$inferSelect;
+    const novoLink = async () =>
+      new URL(
+        (await call<{ autorizarUrl: string }>(erp().autorizarBling, {}))
+          .autorizarUrl,
+      ).searchParams.get("state") as string;
+    const autorizacoes = async () =>
+      (
+        await mod.db
+          .select()
+          .from(mod.auditLog)
+          .where(mod.eq(mod.auditLog.entityId, (await bling()).id))
+      ).filter((a) => a.action === "autorizar").length;
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ criadoPor: await usuarioAdmin(), ultimoErro: null })
+      .where(mod.eq(schema.erpConexao.erp, "bling"));
+
+    // While A swaps its code the admin asks for a new link (B).
+    const a = await novoLink();
+    let falhar = false;
+    sync.transporte.http = async () => {
+      await novoLink();
+      if (falhar) return { status: 400, texto: "{}", cookies: [] };
+      return {
+        status: 200,
+        texto: JSON.stringify({
+          access_token: "velho",
+          refresh_token: "velho",
+          expires_in: 21600,
+        }),
+        cookies: [],
+      };
+    };
+    const antes = await bling();
+    const audit = await autorizacoes();
+    await expect(
+      sync.concluirBling(a, "c0de", await usuarioAdmin()),
+    ).rejects.toThrow(/substituída/);
+    const depois = await bling();
+    expect(depois.credenciais).toBe(antes.credenciais);
+    expect(await autorizacoes()).toBe(audit);
+
+    // A failed swap of an overtaken link does not stamp its error either.
+    falhar = true;
+    await expect(
+      sync.concluirBling(await novoLink(), "c0de", await usuarioAdmin()),
+    ).rejects.toThrow();
+    expect((await bling()).ultimoErro).toBeNull();
+    sync.transporte.http = omie;
+  });
+
   test("no manual sync is queued on a server without ERP_CRED_KEY", async () => {
     const antes = (await conexao()).proximaEm;
     const chave = process.env.ERP_CRED_KEY;

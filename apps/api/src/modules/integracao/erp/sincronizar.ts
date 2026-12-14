@@ -147,15 +147,16 @@ export async function concluirBling(
       code,
     });
   } catch (e) {
-    // The card shows why; the redirect only says it failed.
+    // The card shows why; the redirect only says it failed. Not over a
+    // newer authorization (versao moves with every new link).
     await db
       .update(erpConexao)
       .set({ ultimoErro: mensagem(e) })
-      .where(eq(erpConexao.id, row.id));
+      .where(mesma(row));
     throw e;
   }
   await withTenant(row.organizationId, async (tx) => {
-    await tx
+    const [instalada] = await tx
       .update(erpConexao)
       .set({
         credenciais: cifrarCred(row.organizationId, {
@@ -167,8 +168,16 @@ export async function concluirBling(
         proximaEm: new Date(),
         versao: sql`${erpConexao.versao} + 1`,
       })
-      // Reconnected while the code was being swapped: the new keys win.
-      .where(mesma(row));
+      // Reconnected, or a new link issued, while the code was being
+      // swapped: the newer attempt wins and this one reports nothing.
+      .where(mesma(row))
+      .returning({ id: erpConexao.id });
+    if (!instalada) {
+      throw new ErroErp(
+        "Esta autorização foi substituída por uma mais nova.",
+        "expirada",
+      );
+    }
     await recordAudit(tx, {
       organizationId: row.organizationId,
       userId: row.criadoPor,
