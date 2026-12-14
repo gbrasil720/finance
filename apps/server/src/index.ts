@@ -1,4 +1,9 @@
 import { createContext } from "@gestor-financeiro/api/context";
+import {
+  concluirBling,
+  sincronizarErps,
+} from "@gestor-financeiro/api/modules/integracao/erp/sincronizar";
+import { ErroErp } from "@gestor-financeiro/api/modules/integracao/erp/tipos";
 import { entregarWebhooks } from "@gestor-financeiro/api/modules/integracao/webhooks";
 import { sincronizarPlanilhas } from "@gestor-financeiro/api/modules/relatorios/planilha";
 import { appRouter, publicRouter } from "@gestor-financeiro/api/routers/index";
@@ -59,6 +64,35 @@ app.post(
     });
   },
 );
+
+// Bling sends the admin's browser back here after they authorize Konto in
+// their own Bling app (the redirect URL registered there).
+app.get("/api/erp/bling/callback", async (c) => {
+  const volta = new URL("/configuracoes/integracoes", env.CORS_ORIGIN);
+  volta.searchParams.set("erp", "bling");
+  const code = c.req.query("code");
+  const estado = c.req.query("state");
+  try {
+    if (!code || !estado) {
+      throw new ErroErp("Autorização recusada no Bling", "recusada");
+    }
+    const sessao = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!sessao) throw new ErroErp("Sem sessão", "sessao");
+    const empresa = await concluirBling(estado, code, sessao.user.id);
+    volta.searchParams.set("bling", "ok");
+    // The company that was connected: the admin may have switched since.
+    volta.searchParams.set("empresa", empresa);
+  } catch (e) {
+    // A fixed reason, never free text: this URL can be forged and opened by
+    // anyone. The real cause, when known, is in the card's último erro.
+    volta.searchParams.set("bling", "erro");
+    volta.searchParams.set(
+      "motivo",
+      (e instanceof ErroErp && e.codigo) || "falha",
+    );
+  }
+  return c.redirect(volta.toString());
+});
 
 export const apiHandler = new OpenAPIHandler(appRouter, {
   plugins: [
@@ -163,3 +197,11 @@ setInterval(
   () => entregarWebhooks().catch((e) => console.error("webhooks", e)),
   30_000,
 );
+
+// ERP connectors: due connections are picked up every 30 seconds.
+if (env.ERP_CRED_KEY) {
+  setInterval(
+    () => sincronizarErps().catch((e) => console.error("erps", e)),
+    30_000,
+  );
+}

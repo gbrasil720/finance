@@ -4,25 +4,59 @@ import { Card } from "@gestor-financeiro/ui/components/card";
 import { Skeleton } from "@gestor-financeiro/ui/components/skeleton";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { z } from "zod";
 import { Feature } from "@/features/assinatura/status";
 import { Retry } from "@/features/company/common";
+import { Erps } from "@/features/integracao/erps";
 import { Guide } from "@/features/integracao/guide";
 import { Keys } from "@/features/integracao/keys";
+import { blingAutorizado, operationLabel } from "@/features/integracao/model";
 import { Webhooks } from "@/features/integracao/webhooks";
 import { client } from "@/utils/orpc";
 
 export const Route = createFileRoute("/_auth/configuracoes/integracoes")({
+  validateSearch: z.object({
+    erp: z.string().optional().catch(undefined),
+    bling: z.enum(["ok", "erro"]).optional().catch(undefined),
+    motivo: z.string().optional().catch(undefined),
+    empresa: z.string().optional().catch(undefined),
+  }),
   component: Integrations,
 });
 
+// Fixed texts by reason: the return URL can be forged, so it carries no text.
+const motivosBling: Record<string, string> = {
+  expirada: "Autorização expirada. Clique em Autorizar de novo.",
+  sessao: "Entre no Konto e clique em Autorizar de novo.",
+  recusada: "A autorização foi recusada no Bling.",
+  falha: "Não foi possível autorizar o Bling. Veja o último erro no card.",
+};
+
 function Integrations() {
-  const { active, role } = Route.useRouteContext();
+  const { active, role, companies } = Route.useRouteContext();
+  const { erp, bling, motivo, empresa } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const [openBling] = useState(erp === "bling" && !!bling);
+  useEffect(() => {
+    if (erp !== "bling" || !bling) return;
+    if (bling === "ok")
+      toast.success(blingAutorizado(empresa, active?.id, companies), {
+        id: "bling-callback",
+      });
+    else
+      toast.error(motivosBling[motivo ?? ""] ?? motivosBling.falha, {
+        id: "bling-callback",
+      });
+    void navigate({ replace: true, search: {} });
+  }, [erp, bling, motivo, empresa, active?.id, companies, navigate]);
   if (!active || !hasPermission(role, { organization: ["update"] }))
     return <p>Apenas administradores gerenciam integrações.</p>;
   return (
     <>
       <h1>Integrações</h1>
+      <Erps key={active.id} company={active.id} openBling={openBling} />
       <Feature resource="api">
         <Keys key={active.id} company={active.id} />
         <Webhooks key={`webhooks-${active.id}`} company={active.id} />
@@ -33,12 +67,6 @@ function Integrations() {
   );
 }
 
-const operations: Record<string, string> = {
-  webhook: "Webhook",
-  pessoa: "Pessoa",
-  titulo: "Título",
-  cancelar: "Cancelamento",
-};
 function SyncLog({ company }: { company: string }) {
   const [errors, setErrors] = useState(false);
   const query = useInfiniteQuery({
@@ -76,13 +104,15 @@ function SyncLog({ company }: { company: string }) {
         rows.map((row) => (
           <div className="line [overflow-wrap:anywhere]" key={row.id}>
             <div className="min-w-0">
-              <b>{operations[row.operacao] ?? "Outra operação"}</b> ·{" "}
+              <b>{operationLabel(row.operacao)}</b> ·{" "}
               <code className="text-sm">{row.externoId}</code>
               <p>
                 <time>{row.createdAt.toLocaleString("pt-BR")}</time> ·{" "}
                 {row.operacao === "webhook"
                   ? (row.chave ?? "Entrega automática")
-                  : (row.chave ?? "Chave desconhecida")}
+                  : row.operacao.startsWith("erp:")
+                    ? "Conector de ERP"
+                    : (row.chave ?? "Chave desconhecida")}
               </p>
             </div>
             {row.ok ? (

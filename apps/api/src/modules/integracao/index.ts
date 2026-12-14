@@ -10,6 +10,7 @@ import { z } from "zod";
 import { can, exige } from "../../index";
 import { log } from "../helpers";
 import { hashChave } from "./api";
+import { erpModule } from "./erp";
 import { enviar, novoSegredo, urlValida } from "./webhooks";
 
 // Keys and the sync log: admins only (they let systems write company data).
@@ -202,4 +203,5 @@ export const integracaoModule = {
   chaves: { listar, criar, revogar },
   webhooks,
   log: historico,
+  erp: erpModule,
 };

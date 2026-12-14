@@ -281,6 +281,20 @@
       "when": 1797273426816,
       "tag": "0039_contador_municipio_contas",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797288822722,
+      "tag": "0040_erp_conectores",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797288823419,
+      "tag": "0041_erp_grants",
+      "breakpoints": true
     }
   ]
 }

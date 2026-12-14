@@ -142,6 +142,74 @@ export function enviar(url: string, segredo: string, corpo: unknown) {
   });
 }
 
+export type Resposta = { status: number; texto: string; cookies: string[] };
+
+/**
+ * A request to a URL the company typed (its ERP server), under the same
+ * SSRF rules as webhooks: https, public addresses only (checked on the
+ * address connected to), no redirects, a 30 s deadline and a 10 MB answer.
+ */
+export function pedir(
+  url: string,
+  {
+    method = "GET",
+    headers = {},
+    body,
+  }: { method?: string; headers?: Record<string, string>; body?: string } = {},
+) {
+  if (!urlValida(url)) return Promise.reject(new Error("URL não permitida"));
+  const u = new URL(url);
+  const mod = u.protocol === "https:" ? https : http;
+  return new Promise<Resposta>((resolve, reject) => {
+    const req = mod.request(
+      u,
+      {
+        method,
+        lookup: lookupSeguro,
+        headers: {
+          "User-Agent": "Konto-ERP/1",
+          Accept: "application/json",
+          ...(body
+            ? { "Content-Length": String(Buffer.byteLength(body)) }
+            : {}),
+          ...headers,
+        },
+      },
+      (res) => {
+        const partes: Buffer[] = [];
+        let n = 0;
+        res.on("data", (b: Buffer) => {
+          n += b.length;
+          if (n > 10 * 1024 * 1024) {
+            req.destroy(new Error("Resposta grande demais (10 MB)"));
+          } else partes.push(b);
+        });
+        res.on("end", () => {
+          clearTimeout(prazo);
+          resolve({
+            status: res.statusCode ?? 0,
+            texto: Buffer.concat(partes).toString("utf8"),
+            cookies: res.headers["set-cookie"] ?? [],
+          });
+        });
+        res.on("error", (e) => {
+          clearTimeout(prazo);
+          reject(e);
+        });
+      },
+    );
+    const prazo = setTimeout(
+      () => req.destroy(new Error("Tempo esgotado (30 s)")),
+      30_000,
+    );
+    req.on("error", (e) => {
+      clearTimeout(prazo);
+      reject(e);
+    });
+    req.end(body);
+  });
+}
+
 export const novoSegredo = () =>
   `whsec_${crypto.randomBytes(24).toString("base64url")}`;
 
