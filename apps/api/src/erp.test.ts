@@ -1,4 +1,5 @@
 // Integration test: needs a migrated Postgres. ERP answers are fixtures.
+import { and } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Http } from "./modules/integracao/erp/tipos";
 import { loadApp } from "./test-helpers";
@@ -605,7 +606,12 @@ describe.skipIf(!url)("conectores de ERP", () => {
     await mod.db
       .update(schema.erpConexao)
       .set({ oauthExpiraEm: new Date(Date.now() - 1000) })
-      .where(mod.eq(schema.erpConexao.erp, "bling"));
+      .where(
+        and(
+          mod.eq(schema.erpConexao.organizationId, orgA),
+          mod.eq(schema.erpConexao.erp, "bling"),
+        ),
+      );
     await expect(
       sync.concluirBling(vencida, "c0de", await usuarioAdmin()),
     ).rejects.toThrow(/expirada/);
@@ -616,7 +622,12 @@ describe.skipIf(!url)("conectores de ERP", () => {
     await mod.db
       .update(schema.erpConexao)
       .set({ criadoPor: idLeitor })
-      .where(mod.eq(schema.erpConexao.erp, "bling"));
+      .where(
+        and(
+          mod.eq(schema.erpConexao.organizationId, orgA),
+          mod.eq(schema.erpConexao.erp, "bling"),
+        ),
+      );
     await expect(
       sync.concluirBling(estadoLeitor, "c0de", idLeitor),
     ).rejects.toThrow(/administradores/);
@@ -646,7 +657,12 @@ describe.skipIf(!url)("conectores de ERP", () => {
     await mod.db
       .update(schema.erpConexao)
       .set({ criadoPor: await usuarioAdmin(), ultimoErro: null })
-      .where(mod.eq(schema.erpConexao.erp, "bling"));
+      .where(
+        and(
+          mod.eq(schema.erpConexao.organizationId, orgA),
+          mod.eq(schema.erpConexao.erp, "bling"),
+        ),
+      );
 
     // While A swaps its code the admin asks for a new link (B).
     const a = await novoLink();
