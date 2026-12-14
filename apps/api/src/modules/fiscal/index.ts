@@ -1,6 +1,7 @@
 import { nomesCampoFiscal } from "@gestor-financeiro/auth/cnpj";
 import {
   apurar,
+  apurarReforma,
   type ClasseItem,
   classeCfop,
   classesItem,
@@ -68,7 +69,7 @@ const fimDoMes = (mes: string) => {
 
 const incluiTotal = sql<boolean>`coalesce(${documentoItem.incluiTotalAjuste}, ${documentoItem.incluiTotal})`;
 
-/** Monthly totals of valid notes up to `mes`, and the tax lines for it. */
+/** Tax lines of `mes` from valid notes (NF-e and CT-e). null = Simples/MEI. */
 async function apuracaoDe(
   context: { tx: Tx; empresa: { regime: string } },
   mes: string,
@@ -96,6 +97,8 @@ async function totaisEApuracao(
         ),
       icms: soma(documentoItem.icms),
       ipi: soma(documentoItem.ipi),
+      ibs: soma(documentoItem.ibs),
+      cbs: soma(documentoItem.cbs),
     })
     .from(documentoItem)
     .innerJoin(
@@ -121,9 +124,17 @@ async function totaisEApuracao(
       classe: r.classe as ClasseItem | null,
     })),
   );
+  const linhas = apurar(
+    empresa.regime as Parameters<typeof apurar>[0],
+    meses,
+    mes,
+  );
   return {
     totais: meses.find((m) => m.mes === mes) ?? totaisPorMes([])[0],
-    linhas: apurar(empresa.regime as Parameters<typeof apurar>[0], meses, mes),
+    linhas,
+    // ponytail: Simples/MEI stay out of the 2026 test year (LC 214/2025);
+    // add their lines when they can opt into IBS/CBS outside the DAS (2027).
+    reforma: linhas && apurarReforma(meses, mes),
   };
 }
 
@@ -196,7 +207,7 @@ type Resultado = {
 
 export const fiscalModule = {
   /**
-   * Imports NF-e XML files (authorized notes and cancellation events). Each
+   * Imports NF-e and CT-e XML files (authorized and cancellation events). Each
    * file gets its own result; a note already imported is skipped.
    */
   importar: lancar
@@ -238,7 +249,7 @@ export const fiscalModule = {
       return resultados;
     }),
 
-  /** Notes issued in the month (livro de entradas e saídas). */
+  /** Notes issued in the month (livro de entradas e saídas). modelo 57 = CT-e. */
   listar: ler
     .input(
       z.object({
@@ -357,7 +368,7 @@ export const fiscalModule = {
   apuracao: ler
     .input(z.object({ mes: mesInput }))
     .handler(async ({ context, input }) => {
-      const linhas = await apuracaoDe(context, input.mes);
+      const { linhas, reforma } = await totaisEApuracao(context, input.mes);
       const guias = await guiasDe(context.tx, input.mes);
       return {
         regime: context.empresa.regime,
@@ -368,6 +379,8 @@ export const fiscalModule = {
             vencimento: vencimentoPadrao(input.mes, l.tributo),
             guia: guias.find((g) => g.tributo === l.tributo) ?? null,
           })) ?? null,
+        // Informative in 2026: no guide (see apurarReforma).
+        reforma,
       };
     }),
 
@@ -531,7 +544,7 @@ async function importarUm(
       })
       .from(documentoFiscal)
       .where(eq(documentoFiscal.chave, lido.chave));
-    if (!doc) throw new Error("Importe a NF-e antes do cancelamento");
+    if (!doc) throw new Error("Importe o documento antes do cancelamento");
     if (doc.canceladaEm) return { situacao: "duplicada" as const };
     await context.tx
       .update(documentoFiscal)
@@ -541,7 +554,11 @@ async function importarUm(
   }
   const { nfe } = lido;
   const lado = ladoDaEmpresa(nfe, context.empresa.cnpj);
-  if (!lado) throw new Error("NF-e não é desta empresa");
+  if (!lado) {
+    throw new Error(
+      `${nfe.modelo === "57" ? "CT-e" : "NF-e"} não é desta empresa`,
+    );
+  }
   const [doc] = await context.tx
     .insert(documentoFiscal)
     .values({
@@ -568,6 +585,8 @@ async function importarUm(
       ipi: nfe.ipi,
       pis: nfe.pis,
       cofins: nfe.cofins,
+      ibs: nfe.ibs,
+      cbs: nfe.cbs,
       userId: context.session.user.id,
     })
     .onConflictDoNothing()
