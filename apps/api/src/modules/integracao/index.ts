@@ -5,7 +5,7 @@ import {
   webhookEndpoint,
 } from "@gestor-financeiro/db/schema/integracao";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { can, exige } from "../../index";
 import { log } from "../helpers";
@@ -117,11 +117,13 @@ const webhookUrl = z
   .refine(urlValida, "Use uma URL https pública");
 
 const webhooks = {
-  listar: admin.handler(({ context }) =>
-    context.tx
-      .select(webhookColunas)
-      .from(webhookEndpoint)
-      .orderBy(desc(webhookEndpoint.createdAt)),
+  // Listed while blocked too, so endpoints can still be removed.
+  listar: can({ organization: ["update"] }, { mesmoBloqueada: true }).handler(
+    ({ context }) =>
+      context.tx
+        .select(webhookColunas)
+        .from(webhookEndpoint)
+        .orderBy(desc(webhookEndpoint.createdAt)),
   ),
 
   /**
@@ -132,6 +134,10 @@ const webhooks = {
     .use(exige("api"))
     .input(z.object({ url: webhookUrl }))
     .handler(async ({ context, input }) => {
+      // Serializes creations of one company so the limit holds.
+      await context.tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`webhooks:${context.organizationId}`}))`,
+      );
       const n = await context.tx.$count(webhookEndpoint);
       if (n >= 5) {
         throw new ORPCError("BAD_REQUEST", {
