@@ -20,8 +20,11 @@ export const assinatura = pgTable(
     abacatepayAssinaturaId: text("abacatepay_assinatura_id").notNull(),
     abacatepayClienteId: text("abacatepay_cliente_id"),
     abacatepayCheckoutId: text("abacatepay_checkout_id"),
-    // Fiscal add-on (module 12), contracted separately from the plan.
+    // Fiscal add-on (module 12), a separate AbacatePay subscription. Works
+    // while `fiscal`, or until `fiscal_ate` after a cancellation at period end.
     fiscal: boolean("fiscal").default(false).notNull(),
+    fiscalAte: timestamp("fiscal_ate", { withTimezone: true }),
+    fiscalAssinaturaId: text("fiscal_assinatura_id"),
     atualizadaEm: timestamp("atualizada_em", { withTimezone: true })
       .defaultNow()
       .notNull(),
