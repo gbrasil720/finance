@@ -86,14 +86,28 @@ const mesma = (row: Pick<Conexao, "id" | "versao">) =>
   and(eq(erpConexao.id, row.id), eq(erpConexao.versao, row.versao));
 
 /**
+ * Only while this run still holds its lease too: a run that outlived it
+ * (another claimed the connection) has the same versao, and must not land
+ * an older import, payments or tokens over the newer run's.
+ */
+const nossa = (row: Pick<Conexao, "id" | "versao" | "emExecucao">) =>
+  and(
+    mesma(row),
+    row.emExecucao
+      ? eq(erpConexao.emExecucao, row.emExecucao)
+      : isNull(erpConexao.emExecucao),
+  );
+
+/**
  * Persists refreshed tokens right away (owner pool: runs outside a request),
- * unless the admin reconnected meanwhile: never over newer credentials.
+ * unless the admin reconnected meanwhile or another run took over: never
+ * over newer credentials.
  */
 const salvarCred = (row: Conexao) => async (c: Credenciais) => {
   await db
     .update(erpConexao)
     .set({ credenciais: cifrarCred(row.organizationId, c) })
-    .where(mesma(row));
+    .where(nossa(row));
 };
 
 /** ~10 minutes for the admin to authorize in Bling. */
@@ -259,8 +273,16 @@ export async function sincronizarConexao(
   // The run is over either way; its results only land on the same version
   // (a reconnection meanwhile keeps its own status and schedule).
   const fim = async (extra: Partial<Conexao>, ms: number) => {
-    // Only this run's lease: one that expired and was claimed again by a
-    // newer run stays with that run.
+    // Schedule and lease in one write: a "Sincronizar agora" accepted once
+    // the lease is free is never overwritten by this run's schedule.
+    const [feito] = await db
+      .update(erpConexao)
+      .set({ proximaEm: new Date(Date.now() + ms), ...extra, emExecucao: null })
+      .where(nossa(row))
+      .returning({ id: erpConexao.id });
+    if (feito) return;
+    // Reconnected meanwhile: only this run's lease is freed (one that
+    // expired and was claimed by a newer run stays with that run).
     await db
       .update(erpConexao)
       .set({ emExecucao: null })
@@ -272,10 +294,6 @@ export async function sincronizarConexao(
             : isNull(erpConexao.emExecucao),
         ),
       );
-    await db
-      .update(erpConexao)
-      .set({ proximaEm: new Date(Date.now() + ms), ...extra })
-      .where(mesma(row));
   };
   const registrar = (
     operacao: string,
@@ -301,7 +319,7 @@ export async function sincronizarConexao(
       const [ainda] = await tx
         .select({ id: erpConexao.id })
         .from(erpConexao)
-        .where(mesma(row))
+        .where(nossa(row))
         .for("share");
       if (!ainda) throw new ErroErp(MUDOU);
       return gravar(
@@ -318,7 +336,7 @@ export async function sincronizarConexao(
             { ...row, conta: contaDe(decifrarCred(row)) },
             a,
             (cursorBaixas) =>
-              db.update(erpConexao).set({ cursorBaixas }).where(mesma(row)),
+              db.update(erpConexao).set({ cursorBaixas }).where(nossa(row)),
             registrar,
             // No new payment starts once the connection changed.
             async () =>
@@ -326,7 +344,7 @@ export async function sincronizarConexao(
                 await db
                   .select({ id: erpConexao.id })
                   .from(erpConexao)
-                  .where(mesma(row))
+                  .where(nossa(row))
               ).length,
           )
         : { enviadas: 0, avisos: [] as string[] };

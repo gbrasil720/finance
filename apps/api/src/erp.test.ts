@@ -918,8 +918,18 @@ describe.skipIf(!url)("conectores de ERP", () => {
       .update(schema.erpConexao)
       .set({ emExecucao: novo })
       .where(mod.eq(schema.erpConexao.id, id));
-    await sync.sincronizarConexao({ ...(await omieRow()), emExecucao: velho });
-    expect((await omieRow()).emExecucao).toEqual(novo);
+    const antes = await omieRow();
+    const http = sync.transporte.http;
+    let chamadas = 0;
+    sync.transporte.http = async (u, init) => {
+      chamadas++;
+      return http(u, init);
+    };
+    await sync.sincronizarConexao({ ...antes, emExecucao: velho });
+    sync.transporte.http = http;
+    expect(chamadas).toBeGreaterThan(0);
+    // Same versao, but not its lease: nothing of the old run lands.
+    expect(await omieRow()).toEqual(antes);
     // Its own lease, it frees.
     await sync.sincronizarConexao(await omieRow());
     expect((await omieRow()).emExecucao).toBeNull();
