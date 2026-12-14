@@ -5,6 +5,7 @@
 
 import {
   isValidDocumento,
+  isValidMunicipioIbge,
   nomesCampoFiscal,
   type RegimeTributario,
 } from "./cnpj";
@@ -212,16 +213,14 @@ export function pendenciasSped(
       `Importe de novo o XML destes CT-e para ler o trajeto e o frete: ${semTrajeto.map((d) => d.numero).join(", ")}`,
       "notas",
     );
-  // 0150 COD_MUN is required for a Brazilian party (Guia Prático, 0150).
-  const semMunicipio = doArquivo.filter(
-    (d) =>
-      temParte(d) &&
-      (d.participante?.codigoPais ?? "01058") === "01058" &&
-      !/^\d{7}$/.test(d.participante?.codigoMunicipio ?? ""),
+  // 0150 COD_MUN is required for a Brazilian party (Guia Prático, 0150);
+  // checked on the document the 0150 takes for each party.
+  const semMunicipio = [...partesSped(doArquivo, e.cnpj).values()].filter(
+    (d) => brasileira(d) && !municipioValido(d),
   );
   if (semMunicipio.length)
     bloqueio(
-      `Participante sem município (código IBGE) em ${semMunicipio.map(nomeDoc).join(", ")}: importe de novo o XML; se o XML não traz o município, peça ao emitente uma nota corrigida`,
+      `Participante sem município válido (código IBGE) em ${semMunicipio.map(nomeDoc).join(", ")}: importe de novo o XML; se o XML não traz o município, peça ao emitente uma nota corrigida`,
       "notas",
     );
   // 0150 CNPJ/CPF: the PVA checks the check digits (MSG_VALIDA_CNPJ).
@@ -398,6 +397,25 @@ const parteDe = (d: DocSped, cnpj: string) =>
     : { doc: d.emitenteDocumento, nome: d.emitenteNome };
 /** NFC-e (65) has no participant; cancelled notes keep only their key. */
 const temParte = (d: DocSped) => d.modelo !== "65" && !d.cancelada;
+/** NFS-e leave the country empty: no country is Brazil, as in the 0150. */
+const brasileira = (d: DocSped) =>
+  (d.participante?.codigoPais || "01058") === "01058";
+const municipioValido = (d: DocSped) =>
+  isValidMunicipioIbge(d.participante?.codigoMunicipio ?? "");
+/**
+ * The document each party's 0150 is written from: one per CNPJ/CPF,
+ * preferring one whose município is valid.
+ */
+function partesSped(docs: DocSped[], cnpj: string) {
+  const partes = new Map<string, DocSped>();
+  for (const d of docs.filter(temParte)) {
+    const { doc } = parteDe(d, cnpj);
+    const atual = partes.get(doc);
+    if (doc && (!atual || (!municipioValido(atual) && municipioValido(d))))
+      partes.set(doc, d);
+  }
+  return partes;
+}
 
 /**
  * Module 11 check digit, weights 2..9 from the right, of the NF-e/CT-e key
@@ -477,12 +495,7 @@ function registros0150a0200(
   servicos: DocSped[] = [],
   codServ: (d: DocSped) => string = () => "",
 ) {
-  const partes = new Map<string, DocSped>();
-  for (const d of docs.filter(temParte)) {
-    const p = parteDe(d, e.cnpj);
-    if (p.doc && !partes.has(p.doc)) partes.set(p.doc, d);
-  }
-  for (const [doc, d] of partes) {
+  for (const [doc, d] of partesSped(docs, e.cnpj)) {
     const p = d.participante;
     const ie = p?.ie && p.ie !== "ISENTO" ? p.ie : "";
     f.add(

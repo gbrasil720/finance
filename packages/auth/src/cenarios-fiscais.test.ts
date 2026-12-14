@@ -120,7 +120,13 @@ describe("pendenciasSped", () => {
   test("a party without município blocks (0150 COD_MUN)", () => {
     const c = presumido();
     const d = c.docs[0];
-    if (d?.participante) d.participante.codigoMunicipio = "";
+    const parte = (x: (typeof c.docs)[number]) =>
+      x.emitenteDocumento === c.empresa.cnpj
+        ? x.destinatarioDocumento
+        : x.emitenteDocumento;
+    for (const x of c.docs)
+      if (x.participante && d && parte(x) === parte(d))
+        x.participante.codigoMunicipio = "";
     expect(tipos(c, "icms-ipi")).toEqual([
       expect.objectContaining({
         tipo: "bloqueio",
@@ -143,6 +149,67 @@ describe("pendenciasSped", () => {
         mensagem: expect.stringContaining("CNPJ/CPF inválido"),
       }),
     ]);
+  });
+
+  test("an NFS-e party (no country in the XML) without município blocks", () => {
+    const c = presumido();
+    const nfse = c.docs.find((d) => d.modelo === "nfse");
+    const doc = nfse?.emitenteDocumento;
+    for (const d of c.docs)
+      if (
+        d.participante &&
+        [d.emitenteDocumento, d.destinatarioDocumento].includes(doc ?? "")
+      ) {
+        d.participante.codigoPais = "";
+        d.participante.codigoMunicipio = "";
+      }
+    expect(tipos(c, "contribuicoes")).toEqual([
+      expect.objectContaining({
+        tipo: "bloqueio",
+        mensagem: expect.stringContaining("NFS-e"),
+      }),
+    ]);
+  });
+
+  test("a município with a wrong IBGE check digit blocks", () => {
+    const c = presumido();
+    for (const d of c.docs)
+      if (d.participante) d.participante.codigoMunicipio = "3550300";
+    expect(tipos(c, "contribuicoes")).toEqual([
+      expect.objectContaining({
+        tipo: "bloqueio",
+        mensagem: expect.stringContaining("sem município válido"),
+      }),
+    ]);
+  });
+
+  test("a party is checked on the document its 0150 uses", () => {
+    const c = presumido();
+    const compra = c.docs.find(
+      (d) => d.lado === "entrada" && d.modelo === "55" && !d.cancelada,
+    );
+    if (!compra?.participante) throw new Error("cenário sem compra");
+    // Same supplier again, first in the list, without município.
+    const repetida = {
+      ...compra,
+      chave: compra.chave,
+      participante: { ...compra.participante, codigoMunicipio: "" },
+    };
+    c.docs.unshift(repetida);
+    expect(tipos(c, "contribuicoes")).toEqual([]);
+    const { totais, linha } = apuracaoDe(c);
+    const arquivo = efdContribuicoes(
+      c.empresa,
+      c.mes,
+      c.docs,
+      totais,
+      linha("pis"),
+      linha("cofins"),
+    );
+    const r0150 = arquivo
+      .split("\r\n")
+      .find((l) => l.startsWith(`|0150|${compra.emitenteDocumento}|`));
+    expect(r0150?.split("|")[8]).toBe(compra.participante.codigoMunicipio);
   });
 
   test("an access key with a wrong check digit blocks (C100 CHV_NFE)", () => {
