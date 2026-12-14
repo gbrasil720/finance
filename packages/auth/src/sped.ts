@@ -107,6 +107,13 @@ const serieCte = (d: DocSped) => d.serie.padStart(3, "0");
 const naoTributado = (d: DocSped, base: number) => Math.max(0, d.total - base);
 /** Freight the company pays as remetente (CIF): on its own sale. */
 const freteNaVenda = (d: DocSped) => d.transporte?.frete === "0";
+
+/**
+ * CT-e imported before their route was read (0036): D100 needs it
+ * (COD_MUN_ORIG/DEST, IND_FRT). Importing the XML again fills it in.
+ */
+export const ctesSemTrajeto = (docs: DocSped[]) =>
+  docs.filter((d) => ehCte(d) && !d.cancelada && !d.transporte);
 const ehNfse = (d: DocSped) => d.modelo === "nfse";
 
 export const arquivosSped = ["icms-ipi", "contribuicoes"] as const;

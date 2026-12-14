@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { apurar, totaisPorMes } from "./fiscal";
 import {
   camposFaltando,
+  ctesSemTrajeto,
   type DocSped,
   type EmpresaSped,
   efdContribuicoes,
@@ -778,5 +779,16 @@ describe("NF-e + CT-e + NFS-e", () => {
       ["01", "400,00"],
       ["07", "500,00"],
     ]);
+  });
+
+  test("CT-e imported before the route was read are named", () => {
+    const antigo = tomado(45, { transporte: null });
+    expect(
+      ctesSemTrajeto([
+        ...todos,
+        antigo,
+        cte(46, { cancelada: true, transporte: null }),
+      ]),
+    ).toEqual([antigo]);
   });
 });
