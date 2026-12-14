@@ -157,7 +157,11 @@ export function gerarReinf(
 ) {
   const pendencias: string[] = [];
   const avisos: string[] = [];
-  if (!empresa.contadorNome || !isValidCpf(empresa.contadorCpf ?? ""))
+  const movimento = pagamentos.length > 0 || servicos.length > 0;
+  if (
+    movimento &&
+    (!empresa.contadorNome || !isValidCpf(empresa.contadorCpf ?? ""))
+  )
     pendencias.push(
       "Complete o cadastro da empresa: nome e CPF do contador (contato do R-1000)",
     );
