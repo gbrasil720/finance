@@ -16,6 +16,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Retry, useAction } from "@/features/company/common";
+import {
+  fonteDe,
+  SourceBadge,
+  type SourceChoice,
+  SourceFilter,
+} from "@/features/company/source-badge";
 import { client } from "@/utils/orpc";
 import { Importer } from "./importer";
 import {
@@ -34,6 +40,7 @@ export function People({ company, edit }: Props) {
   const [all, setAll] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("todos");
+  const [source, setSource] = useState<SourceChoice>("all");
   const [current, setCurrent] = useState<Person | null>();
   const refresh = useRefresh(company);
   const action = useAction();
@@ -51,6 +58,10 @@ export function People({ company, edit }: Props) {
         incluirInativos: all,
       }),
   });
+  const visible =
+    query.data?.filter(
+      (item) => source === "all" || fonteDe(item) === source,
+    ) ?? [];
   return (
     <>
       <div className="line">
@@ -85,12 +96,17 @@ export function People({ company, edit }: Props) {
           </Select>
         </div>
       </div>
+      <SourceFilter
+        items={query.data ?? []}
+        value={source}
+        onChange={setSource}
+      />
       {action.feedback}
       {query.isError ? (
         <Retry />
       ) : query.isPending ? (
         <p>Carregando…</p>
-      ) : !query.data.length ? (
+      ) : !visible.length ? (
         <p>Nenhum cliente ou fornecedor encontrado.</p>
       ) : (
         <div className="scroll records">
@@ -109,10 +125,10 @@ export function People({ company, edit }: Props) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {query.data.map((p) => (
+              {visible.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell className="font-medium wrap-anywhere">
-                    {p.nome}{" "}
+                    {p.nome} <SourceBadge item={p} />{" "}
                     {!p.ativo && <Badge variant="secondary">Inativo</Badge>}
                   </TableCell>
                   <TableCell data-label="Documento" data-empty={!p.documento}>
@@ -206,6 +222,7 @@ function PersonForm({
       close={close}
       busy={action.busy || lookup.busy}
     >
+      {person && <SourceBadge item={person} />}
       <form
         onSubmit={(e) => {
           e.preventDefault();
