@@ -1,4 +1,5 @@
 // Integration test: needs a migrated Postgres.
+import { dvMod11 } from "@gestor-financeiro/auth/sped";
 import { beforeAll, describe, expect, test } from "vitest";
 import { loadApp } from "./test-helpers";
 
@@ -15,7 +16,8 @@ const nfe = (
     dia?: string;
   },
 ) => {
-  const chave = `352611${o.emit}55001${String(n).padStart(9, "0")}1${String(n).padStart(9, "0")}`;
+  const base = `352611${o.emit}55001${String(n).padStart(9, "0")}1${String(n).padStart(8, "0")}`;
+  const chave = base + dvMod11(base);
   return {
     chave,
     xml: `<nfeProc><NFe><infNFe Id="NFe${chave}"><ide><mod>55</mod><serie>1</serie><nNF>${n}</nNF><dhEmi>${o.dia ?? "2026-11-10"}T10:00:00-03:00</dhEmi><tpNF>1</tpNF></ide>
@@ -33,7 +35,8 @@ const cte = (
   icms: string,
   dia = "2026-12-05",
 ) => {
-  const chave = `35${dia.slice(2, 4)}${dia.slice(5, 7)}${emit}57001${String(n).padStart(9, "0")}1${String(n).padStart(9, "0")}`;
+  const base = `35${dia.slice(2, 4)}${dia.slice(5, 7)}${emit}57001${String(n).padStart(9, "0")}1${String(n).padStart(8, "0")}`;
+  const chave = base + dvMod11(base);
   return {
     chave,
     xml: `<cteProc><CTe><infCte Id="CTe${chave}"><ide><CFOP>5353</CFOP><natOp>Frete</natOp><mod>57</mod><serie>1</serie><nCT>${n}</nCT><dhEmi>${dia}T10:00:00-03:00</dhEmi><tpCTe>0</tpCTe><cMunIni>3550308</cMunIni><cMunFim>3304557</cMunFim><toma3><toma>3</toma></toma3></ide>

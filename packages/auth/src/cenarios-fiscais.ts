@@ -4,7 +4,7 @@
 
 import { apurar, type ClasseItem, totaisPorMes, totaisVazios } from "./fiscal";
 import { receitasPorMes } from "./simples";
-import type { DocSped, EmpresaSped, ItemSped } from "./sped";
+import { type DocSped, dvMod11, type EmpresaSped, type ItemSped } from "./sped";
 
 /** CNPJ with its two check digits, numeric or alphanumeric (IN RFB 2.229/2024). */
 export function cnpjCom(raiz12: string) {
@@ -32,18 +32,6 @@ export function chaveCom(
 ) {
   const base = `${uf}${emissao.slice(2, 4)}${emissao.slice(5, 7)}${cnpj}${modelo}${serie.padStart(3, "0")}${numero.padStart(9, "0")}1${numero.padStart(8, "0")}`;
   return base + dvMod11(base);
-}
-
-/** Module 11 check digit, weights 2..9 from the right. */
-function dvMod11(base: string) {
-  let soma = 0;
-  let peso = 2;
-  for (let i = base.length - 1; i >= 0; i--) {
-    soma += (base.charCodeAt(i) - 48) * peso;
-    peso = peso === 9 ? 2 : peso + 1;
-  }
-  const r = soma % 11;
-  return String(r < 2 ? 0 : 11 - r);
 }
 
 /** SP state registration (12 digits, DV at positions 9 and 12). */

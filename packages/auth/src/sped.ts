@@ -234,6 +234,20 @@ export function pendenciasSped(
       `Participante com CNPJ/CPF inválido em ${docInvalido.map(nomeDoc).join(", ")}: confira o XML importado; se o documento está errado na nota, peça ao emitente uma nota corrigida`,
       "notas",
     );
+  // C100/D100 CHV_NFE/CHV_CTE: the PVA checks the key's DV (MSG_VALIDA_CHV_NFE).
+  const chaveInvalida = doArquivo.filter(
+    (d) =>
+      ["55", "57", "65"].includes(d.modelo) &&
+      !(
+        /^[0-9A-Z]{44}$/.test(d.chave) &&
+        dvMod11(d.chave.slice(0, 43)) === d.chave[43]
+      ),
+  );
+  if (chaveInvalida.length)
+    bloqueio(
+      `Chave de acesso inválida em ${chaveInvalida.map(nomeDoc).join(", ")}: importe de novo o XML autorizado da nota`,
+      "notas",
+    );
   // 0200 COD_NCM: the PVA accepts it empty, but the SEFAZ cross-checks it
   // with the NF-e, so an item without one is worth a look.
   const semNcm = doArquivo.flatMap((d) =>
@@ -376,6 +390,21 @@ const parteDe = (d: DocSped, cnpj: string) =>
     : { doc: d.emitenteDocumento, nome: d.emitenteNome };
 /** NFC-e (65) has no participant; cancelled notes keep only their key. */
 const temParte = (d: DocSped) => d.modelo !== "65" && !d.cancelada;
+
+/**
+ * Module 11 check digit, weights 2..9 from the right, of the NF-e/CT-e key
+ * (MOC 7.0, 2.2.6.2); charCodeAt - 48 also covers the alphanumeric CNPJ.
+ */
+export function dvMod11(base: string) {
+  let soma = 0;
+  let peso = 2;
+  for (let i = base.length - 1; i >= 0; i--) {
+    soma += (base.charCodeAt(i) - 48) * peso;
+    peso = peso === 9 ? 2 : peso + 1;
+  }
+  const r = soma % 11;
+  return String(r < 2 ? 0 : 11 - r);
+}
 
 /**
  * The XML of a purchase carries the supplier's CFOP (5102); the books use the

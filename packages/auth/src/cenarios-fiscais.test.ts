@@ -145,6 +145,19 @@ describe("pendenciasSped", () => {
     ]);
   });
 
+  test("an access key with a wrong check digit blocks (C100 CHV_NFE)", () => {
+    const c = presumido();
+    const nota = c.docs.find((d) => d.modelo === "55" && !d.cancelada);
+    if (nota)
+      nota.chave = `${nota.chave.slice(0, 43)}${(Number(nota.chave[43]) + 1) % 10}`;
+    expect(tipos(c, "icms-ipi")).toEqual([
+      expect.objectContaining({
+        tipo: "bloqueio",
+        mensagem: expect.stringContaining("Chave de acesso inválida"),
+      }),
+    ]);
+  });
+
   test("an item without NCM warns", () => {
     const c = presumido();
     const compra = c.docs.find(
