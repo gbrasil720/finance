@@ -119,13 +119,16 @@ describe.skipIf(!url)("EFD-Reinf", () => {
         { tributo: "inss", aliquota: 1100 },
       ],
     });
-    const [pf] = await call<{ id: string }[]>(p.criar, {
+    // To a CPF the IRRF follows the progressive table, not the 1,5%:
+    // 6.000 × 27,5% − 908,73 − (978,62 − 0,133145 × 6.000) = 561,52.
+    const [pf] = await call<{ id: string; valor: number }[]>(p.criar, {
       descricao: "Consultoria PF",
       pessoaId: autonomo.id,
-      valor: 2_000_00,
+      valor: 6_000_00,
       vencimento: "2027-03-12",
       retencoes: [{ tributo: "irrf", aliquota: 150 }],
     });
+    expect(pf?.valor).toBe(6_000_00 - 561_52);
     // Paid in April: out of March's R-4000.
     const [abril] = await call<{ id: string }[]>(p.criar, {
       descricao: "Paga em abril",
@@ -196,7 +199,7 @@ describe.skipIf(!url)("EFD-Reinf", () => {
       inss: 1_100_00,
     });
     expect(ev["R-2020"]).toMatchObject({ bruto: 5_000_00, inss: 550_00 });
-    expect(ev["R-4010"]).toMatchObject({ bruto: 2_000_00, irrf: 30_00 });
+    expect(ev["R-4010"]).toMatchObject({ bruto: 6_000_00, irrf: 561_52 });
     expect(ev["R-4020"]).toMatchObject({
       documentos: 1,
       bruto: 10_000_00,
