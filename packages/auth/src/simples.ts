@@ -1,6 +1,6 @@
 // Client-safe DAS calculation (Simples Nacional and MEI), from NF-e revenue.
 
-import { classeCfop } from "./fiscal";
+import { type ClasseItem, classeCfop } from "./fiscal";
 
 export const anexos = [1, 2, 3, 4, 5] as const;
 export type Anexo = (typeof anexos)[number];
@@ -202,6 +202,12 @@ export const tiposReceita = {
     servico: true,
     fora: ["pis", "cofins", "iss"],
   },
+  // CT-e issued (CFOP x351-x360): see the transporte rule in apurarSimples.
+  transporte: {
+    rotulo: "Transporte de cargas (CT-e)",
+    servico: true,
+    fora: [],
+  },
 } as const satisfies Record<
   string,
   { rotulo: string; servico: boolean; fora: Tributo[] }
@@ -212,6 +218,8 @@ export type TipoReceita = keyof typeof tiposReceita;
 export type ReceitaMes = { mes: string } & Partial<Record<TipoReceita, number>>;
 
 function tipoDe(cfop: string): TipoReceita {
+  const op = Number(cfop.slice(1));
+  if (op >= 351 && op <= 360) return "transporte";
   const servico = cfop.slice(1) === "933";
   if (cfop.startsWith("7")) return servico ? "servicoExportacao" : "exportacao";
   if (servico) return "servico";
@@ -228,12 +236,13 @@ export function receitasPorMes(
     lado: "entrada" | "saida";
     cfop: string;
     valor: number;
+    classe?: ClasseItem | null; // accountant's override; null = by CFOP
   }[],
 ) {
   const meses = new Map<string, ReceitaMes>();
   for (const l of linhas) {
     const m = meses.get(l.mes) ?? { mes: l.mes };
-    const classe = classeCfop(l.cfop, l.lado);
+    const classe = l.classe ?? classeCfop(l.cfop, l.lado);
     if (l.lado === "saida" && classe === "receita") {
       const t = tipoDe(l.cfop);
       m[t] = (m[t] ?? 0) + l.valor;
@@ -321,14 +330,25 @@ export function apurarSimples(
     const receita = Math.max(0, atual[tipo] ?? 0);
     if (!receita) return [];
     const t = tiposReceita[tipo];
-    const anexo = resolve(
-      t.servico ? (config.anexoServico ?? config.anexo) : config.anexo,
-    );
+    const frete = tipo === "transporte";
+    const anexo = frete
+      ? 3
+      : resolve(
+          t.servico ? (config.anexoServico ?? config.anexo) : config.anexo,
+        );
     const a = aliquota(anexo, rbt12);
     const fora: Tributo[] = [...t.fora];
-    if (sublimite) fora.push("icms", "iss");
+    if (sublimite || frete) fora.push("icms", "iss");
     const excluida = parteDe(anexo, a.faixa, [...new Set(fora)]);
-    const efetiva = a.efetiva * (1 - excluida);
+    let efetiva = a.efetiva * (1 - excluida);
+    // art. 18 §5º-E: intermunicipal and interstate freight goes in the anexo
+    // III without its ISS share, plus the ICMS share of the anexo I.
+    // ponytail: every CT-e is taken as ICMS freight; municipal transport
+    // (ISS) on a CT-e would need the anexo III as is.
+    if (frete) {
+      const i = aliquota(1, rbt12);
+      efetiva += sublimite ? 0 : i.efetiva * parteDe(1, i.faixa, ["icms"]);
+    }
     return [
       {
         tipo,
