@@ -37,12 +37,13 @@ import { contaAtiva } from "../tesouraria";
 import { hojeBR, somarDias, somarMeses, statusDe } from "./datas";
 import {
   calcular,
+  exigirNaoGuia,
   gravarRetencoes,
   iguais,
   limparRetencoes,
-  reprogramarGuias,
   retencoesDos,
   retencoesInput,
+  sincronizarGuias,
 } from "./retencoes";
 
 export { hojeBR, somarDias, somarMeses, statusDe };
@@ -274,6 +275,7 @@ function titulos(natureza: Natureza) {
       const [atual] = await travar(context.tx, natureza, [input.id]);
       const t = achou(atual);
       exigirAberta(t);
+      await exigirNaoGuia(context.tx, t);
       const limite = await (natureza === "pagar"
         ? limiteAprovacao(context)
         : null);
@@ -305,7 +307,7 @@ function titulos(natureza: Natureza) {
       const novo = achou(row);
       // A full edit also replaces the withholdings (none = remove them).
       if (calc && (await iguais(context.tx, novo, calc))) {
-        await reprogramarGuias(context.tx, novo);
+        await sincronizarGuias(context, novo, limite);
       } else {
         await limparRetencoes(context.tx, novo);
         if (calc) await gravarRetencoes(context, novo, calc, limite);
@@ -324,6 +326,9 @@ function titulos(natureza: Natureza) {
         input.data,
       );
       const rows = await travar(context.tx, natureza, input.ids);
+      const limite = await (natureza === "pagar"
+        ? limiteAprovacao(context)
+        : null);
       for (const t of rows) {
         exigirAberta(t);
         // A hold from a plan with approvals lapses on a plan without them.
@@ -361,7 +366,7 @@ function titulos(natureza: Natureza) {
           })
           .where(eq(titulo.id, t.id));
         // IRRF/CSRF fall due from the actual payment date.
-        await reprogramarGuias(context.tx, { ...t, pagoEm: input.data });
+        await sincronizarGuias(context, { ...t, pagoEm: input.data }, limite);
         total += t.valor;
       }
       await log(context, natureza, "titulo", input.ids[0] ?? "", {
@@ -388,6 +393,12 @@ function titulos(natureza: Natureza) {
         .update(titulo)
         .set({ pagoEm: null, movimentoId: null })
         .where(eq(titulo.id, t.id));
+      // IRRF/CSRF guides go back to the expected payment date.
+      await sincronizarGuias(
+        context,
+        { ...t, pagoEm: null },
+        await (natureza === "pagar" ? limiteAprovacao(context) : null),
+      );
       await context.tx.delete(movimento).where(eq(movimento.id, t.movimentoId));
       await log(context, "estornar", "titulo", t.id, {
         pagoEm: t.pagoEm,
@@ -402,6 +413,7 @@ function titulos(natureza: Natureza) {
       const [atual] = await travar(context.tx, natureza, [input.id]);
       const t = achou(atual);
       exigirAberta(t);
+      await exigirNaoGuia(context.tx, t);
       await limparRetencoes(context.tx, t, true);
       await context.tx
         .update(titulo)

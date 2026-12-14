@@ -3,6 +3,7 @@ import {
   contaDoPagamento,
   guiaRetencao,
   nomesRetencao,
+  precisaAcumular,
   type RetencaoInput,
   type TributoRetencao,
   tributosRetencao,
@@ -11,7 +12,7 @@ import {
 import { retencao, titulo } from "@gestor-financeiro/db/schema/pagar";
 import type { Tx } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
-import { eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 export const retencoesInput = z
@@ -46,46 +47,70 @@ const dataDe = (t: Titulo, tributo: TributoRetencao) =>
     ? (t.pagoEm ?? t.vencimento)
     : (t.competencia ?? t.vencimento);
 
+type Contexto = {
+  tx: Tx;
+  organizationId: string;
+  session: { user: { id: string } };
+};
+
+/**
+ * Only a conta a pagar launches guides, and IRRF under R$ 10 waits for the
+ * next DARF of its code instead of getting one of its own.
+ */
+const precisaGuia = (origem: Titulo, r: { tributo: string; valor: number }) =>
+  origem.natureza === "pagar" &&
+  r.valor > 0 &&
+  !precisaAcumular(r.tributo as TributoRetencao, r.valor);
+
+/** Fields a guide copies from its origin, so it follows every edit. */
+const daOrigem = (origem: Titulo, tributo: TributoRetencao) => ({
+  descricao: `${nomesRetencao[tributo]} retido: ${origem.descricao}`.slice(
+    0,
+    200,
+  ),
+  vencimento: vencimentoRetencao(tributo, dataDe(origem, tributo)),
+  competencia: origem.competencia ?? origem.vencimento,
+  contaId: origem.contaId,
+  centroCustoId: origem.centroCustoId,
+});
+
+async function novaGuia(
+  context: Contexto,
+  origem: Titulo,
+  tributo: TributoRetencao,
+  valor: number,
+  limite: number | null,
+) {
+  const [g] = await context.tx
+    .insert(titulo)
+    .values({
+      ...daOrigem(origem, tributo),
+      organizationId: context.organizationId,
+      natureza: "pagar",
+      valor,
+      documento: guiaRetencao[tributo],
+      requerAprovacao: limite !== null && valor >= limite,
+      userId: context.session.user.id,
+    })
+    .returning({ id: titulo.id });
+  return g?.id ?? null;
+}
+
 /**
  * Records the withholdings of `origem`. On a conta a pagar each one withheld
  * becomes a título a pagar (its guide) due on the legal date, in the same
  * category and cost centre, so the expense still adds up to the gross amount.
  */
 export async function gravarRetencoes(
-  context: {
-    tx: Tx;
-    organizationId: string;
-    session: { user: { id: string } };
-  },
+  context: Contexto,
   origem: Titulo,
   calc: ReturnType<typeof calcularRetencoes>,
   limite: number | null,
 ) {
   for (const r of calc.retencoes) {
-    let guiaId: string | null = null;
-    if (origem.natureza === "pagar" && r.valor > 0) {
-      const [g] = await context.tx
-        .insert(titulo)
-        .values({
-          organizationId: context.organizationId,
-          natureza: "pagar",
-          descricao:
-            `${nomesRetencao[r.tributo]} retido: ${origem.descricao}`.slice(
-              0,
-              200,
-            ),
-          valor: r.valor,
-          vencimento: vencimentoRetencao(r.tributo, dataDe(origem, r.tributo)),
-          competencia: origem.competencia ?? origem.vencimento,
-          contaId: origem.contaId,
-          centroCustoId: origem.centroCustoId,
-          documento: guiaRetencao[r.tributo],
-          requerAprovacao: limite !== null && r.valor >= limite,
-          userId: context.session.user.id,
-        })
-        .returning({ id: titulo.id });
-      guiaId = g?.id ?? null;
-    }
+    const guiaId = precisaGuia(origem, r)
+      ? await novaGuia(context, origem, r.tributo, r.valor, limite)
+      : null;
     await context.tx.insert(retencao).values({
       organizationId: context.organizationId,
       tituloId: origem.id,
@@ -96,6 +121,29 @@ export async function gravarRetencoes(
       guiaId,
     });
   }
+}
+
+/** Guides are changed through their origin, never on their own. */
+export async function exigirNaoGuia(tx: Tx, t: Titulo) {
+  const [g] = await tx
+    .select({ id: retencao.id })
+    .from(retencao)
+    .where(eq(retencao.guiaId, t.id))
+    .limit(1);
+  if (g)
+    throw new ORPCError("BAD_REQUEST", {
+      message: `"${t.descricao}" é guia de retenção: edite pela conta de origem`,
+    });
+}
+
+/** Whether the título carries withholdings (as their origin). */
+export async function temRetencao(tx: Tx, tituloId: string) {
+  const [r] = await tx
+    .select({ id: retencao.id })
+    .from(retencao)
+    .where(eq(retencao.tituloId, tituloId))
+    .limit(1);
+  return !!r;
 }
 
 /** The withholdings of `tituloId`, with their guides locked for update. */
@@ -165,19 +213,46 @@ export async function iguais(
   return a === calc.retencoes.map(chave).sort().join();
 }
 
-/** Moves open guides to the due date of the título's current dates. */
-export async function reprogramarGuias(tx: Tx, origem: Titulo) {
-  const rows = await guiasDe(tx, origem.id);
+/**
+ * Brings the open guides of `origem` in line with it: due date (from the
+ * payment, once known), category, cost centre and competência. A guide that
+ * is missing or was cancelled is launched again; a paid one is left alone.
+ */
+export async function sincronizarGuias(
+  context: Contexto,
+  origem: Titulo,
+  limite: number | null,
+) {
+  const rows = await guiasDe(context.tx, origem.id);
   for (const { retencao: r, guia } of rows) {
-    if (!guia || guia.pagoEm || guia.canceladoEm) continue;
-    const vencimento = vencimentoRetencao(
-      r.tributo as TributoRetencao,
-      dataDe(origem, r.tributo as TributoRetencao),
-    );
-    if (vencimento !== guia.vencimento)
-      await tx.update(titulo).set({ vencimento }).where(eq(titulo.id, guia.id));
+    if (!precisaGuia(origem, r) || guia?.pagoEm) continue;
+    const tributo = r.tributo as TributoRetencao;
+    if (!guia || guia.canceladoEm) {
+      const guiaId = await novaGuia(context, origem, tributo, r.valor, limite);
+      await context.tx
+        .update(retencao)
+        .set({ guiaId })
+        .where(eq(retencao.id, r.id));
+      continue;
+    }
+    const campos = daOrigem(origem, tributo);
+    if (
+      (Object.keys(campos) as (keyof typeof campos)[]).some(
+        (k) => campos[k] !== guia[k],
+      )
+    )
+      await context.tx.update(titulo).set(campos).where(eq(titulo.id, guia.id));
   }
 }
+
+/** Gross amount of a título: what it settles plus the taxes withheld on it. */
+export const brutoSql = sql`(${titulo.valor} + coalesce((select sum(r.valor) from retencao r where r.titulo_id = ${titulo.id}), 0))`;
+
+/**
+ * Guides of withholdings are part of their origin's gross amount: reports
+ * that use brutoSql leave them out so the tax is not counted twice.
+ */
+export const naoEGuia = sql`not exists (select 1 from retencao g where g.guia_id = ${titulo.id})`;
 
 /**
  * For a page of títulos: the withholdings of each one (with its guide) and,
@@ -224,6 +299,7 @@ export async function retencoesDos(tx: Tx, ids: string[]) {
       ...resto,
       tributo: r.tributo as TributoRetencao,
       dispensada: r.valor === 0,
+      acumular: precisaAcumular(r.tributo as TributoRetencao, r.valor),
       guia: guias.find((g) => g.id === guiaId) ?? null,
     });
     porTitulo.set(tituloId, lista);
@@ -243,6 +319,7 @@ type Linha = {
   base: number;
   valor: number;
   dispensada: boolean;
+  acumular: boolean;
   guia: {
     id: string;
     valor: number;
