@@ -10,7 +10,7 @@ import "../orcamento/budget.css";
 
 export type Period = { company: string; mes: string; write: boolean };
 export function FiscalPage(props: Omit<Period, "mes"> & { edit: boolean }) {
-  const [view, setView] = useState("Notas");
+  const [view, setView] = useState("Documentos");
   const [mes, setMonth] = useState(() => iso().slice(0, 7));
   return (
     <section className="budget cash">
@@ -32,7 +32,7 @@ export function FiscalPage(props: Omit<Period, "mes"> & { edit: boolean }) {
       </div>
       <div className="cash-line mt-4">
         <div className="cash-options">
-          {["Notas", "Apuração", "Obrigações"].map((label) => (
+          {["Documentos", "Apuração", "Obrigações"].map((label) => (
             <Button
               key={label}
               variant="ghost"
@@ -44,7 +44,7 @@ export function FiscalPage(props: Omit<Period, "mes"> & { edit: boolean }) {
           ))}
         </div>
       </div>
-      <div hidden={view !== "Notas"}>
+      <div hidden={view !== "Documentos"}>
         <Notes {...props} mes={mes} />
       </div>
       {view === "Apuração" && <Assessment key={mes} {...props} mes={mes} />}
