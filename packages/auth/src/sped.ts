@@ -3,7 +3,7 @@
 // Guia Prático). Pipe-separated lines, Latin-1, CRLF.
 // Out of scope: transmission and digital signature (the PVA does both).
 
-import type { RegimeTributario } from "./cnpj";
+import { nomesCampoFiscal, type RegimeTributario } from "./cnpj";
 import {
   type ClasseItem,
   classeCfop,
@@ -26,6 +26,11 @@ export type EmpresaSped = {
   contadorCpf: string | null;
   contadorCrc: string | null;
   contadorEmail: string | null;
+  contadorCodigoMunicipio: string | null; // 0100 COD_MUN, required by the PVA
+  // COD_CTA of the EFD-Contribuições (accounting codes, 0500): revenue and
+  // purchases. Required in the Real; optional in the Presumido.
+  contaContabilReceita: string | null;
+  contaContabilCompras: string | null;
 };
 
 export type ItemSped = {
@@ -132,6 +137,7 @@ const obrigatorios: Record<ArquivoSped, (keyof EmpresaSped)[]> = {
     "contadorCpf",
     "contadorCrc",
     "contadorEmail",
+    "contadorCodigoMunicipio",
   ],
   contribuicoes: [
     "uf",
@@ -140,6 +146,7 @@ const obrigatorios: Record<ArquivoSped, (keyof EmpresaSped)[]> = {
     "contadorCpf",
     "contadorCrc",
     "contadorEmail",
+    "contadorCodigoMunicipio",
   ],
 };
 
@@ -150,7 +157,112 @@ export function camposFaltando(empresa: EmpresaSped, arquivo: ArquivoSped) {
   if (arquivo === "icms-ipi" && empresa.inscricaoEstadual === "ISENTO") {
     faltam.push("inscricaoEstadual");
   }
+  // The Real keeps books (ECD): the PVA wants COD_CTA on every document.
+  if (arquivo === "contribuicoes" && empresa.regime === "real") {
+    for (const k of ["contaContabilReceita", "contaContabilCompras"] as const)
+      if (!empresa[k]) faltam.push(k);
+  }
   return faltam as Exclude<keyof EmpresaSped, "nome" | "cnpj" | "regime">[];
+}
+
+export type PendenciaSped = {
+  tipo: "bloqueio" | "aviso"; // bloqueio: the PVA would reject the file
+  mensagem: string; // what is wrong and how to fix it
+  acao: "empresa" | "notas" | "contador"; // where it is fixed
+};
+
+const reais = (c: number) =>
+  (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const nomeDoc = (d: DocSped) =>
+  `${d.modelo === "57" ? "CT-e" : d.modelo === "nfse" ? "NFS-e" : "NF-e"} ${d.numero}`;
+
+/**
+ * What the PVA would reject (bloqueio) or the accountant must confirm (aviso)
+ * before the file is downloaded, each with how to fix it. `icms` is the
+ * month's ICMS apuração line, compared with the documents (EFD ICMS/IPI).
+ */
+export function pendenciasSped(
+  e: EmpresaSped,
+  arquivo: ArquivoSped,
+  docs: DocSped[],
+  icms?: LinhaApuracao,
+): PendenciaSped[] {
+  const out: PendenciaSped[] = [];
+  const bloqueio = (mensagem: string, acao: PendenciaSped["acao"]) =>
+    out.push({ tipo: "bloqueio", mensagem, acao });
+  const aviso = (mensagem: string, acao: PendenciaSped["acao"]) =>
+    out.push({ tipo: "aviso", mensagem, acao });
+
+  const faltam = camposFaltando(e, arquivo);
+  if (faltam.length)
+    bloqueio(
+      `Complete o cadastro da empresa: ${faltam.map((k) => nomesCampoFiscal[k]).join(", ")}`,
+      "empresa",
+    );
+  const icmsIpi = arquivo === "icms-ipi";
+  // NFS-e are ISS: they stay out of the EFD ICMS/IPI.
+  const doArquivo = docs.filter((d) => !icmsIpi || d.modelo !== "nfse");
+  const semTrajeto = ctesSemTrajeto(doArquivo);
+  if (semTrajeto.length)
+    bloqueio(
+      `Importe de novo o XML destes CT-e para ler o trajeto e o frete: ${semTrajeto.map((d) => d.numero).join(", ")}`,
+      "notas",
+    );
+  // 0150 COD_MUN is required for a Brazilian party (Guia Prático, 0150).
+  const semMunicipio = doArquivo.filter(
+    (d) =>
+      temParte(d) &&
+      (d.participante?.codigoPais ?? "01058") === "01058" &&
+      !/^\d{7}$/.test(d.participante?.codigoMunicipio ?? ""),
+  );
+  if (semMunicipio.length)
+    bloqueio(
+      `Participante sem município (código IBGE) em ${semMunicipio.map(nomeDoc).join(", ")}: importe de novo o XML; se o XML não traz o município, peça ao emitente uma nota corrigida`,
+      "notas",
+    );
+  // 0200 COD_NCM: the PVA accepts it empty, but the SEFAZ cross-checks it
+  // with the NF-e, so an item without one is worth a look.
+  const semNcm = doArquivo.flatMap((d) =>
+    d.cancelada || d.modelo === "57" || (icmsIpi && proprio(d, e.cnpj))
+      ? []
+      : d.itens
+          .filter((i) => !/^\d{8}$/.test(i.ncm))
+          .map((i) => `${nomeDoc(d)} item ${i.n}`),
+  );
+  if (semNcm.length)
+    aviso(
+      `Item sem NCM válido (8 dígitos): ${semNcm.join(", ")}. Confira com o emitente; se a nota foi corrigida, importe-a de novo`,
+      "notas",
+    );
+  // E110 must close with C190 + D190: the apuração and the documents.
+  if (icmsIpi && icms) {
+    let debito = 0;
+    let credito = 0;
+    for (const d of doArquivo) {
+      if (d.cancelada) continue;
+      const v = somaDe(analitico(e, d))("icms");
+      if (d.lado === "saida") debito += v;
+      else credito += v;
+    }
+    if (debito !== icms.debito || credito !== icms.credito)
+      bloqueio(
+        `A apuração do ICMS (débitos ${reais(icms.debito)}, créditos ${reais(icms.credito)}) não fecha com as notas (débitos ${reais(debito)}, créditos ${reais(credito)}): reimporte as notas do mês ou revise as reclassificações`,
+        "notas",
+      );
+    if (icms.aRecolher > 0 && !codigoReceitaIcms[e.uf ?? ""])
+      aviso(
+        `Sem código de receita do ICMS para ${e.uf ?? "a UF"}: informe o COD_REC do registro E116 no PVA antes de transmitir`,
+        "contador",
+      );
+  }
+  if (!doArquivo.length)
+    aviso(
+      arquivo === "contribuicoes"
+        ? "Nenhuma nota no mês: o arquivo vai sem movimento (registro 0120, motivo 04). Confirme que não houve receita nem crédito"
+        : "Nenhuma nota no mês: o arquivo vai sem movimento. Confirme que não houve operações",
+      "contador",
+    );
+  return out;
 }
 
 // --- formatting -------------------------------------------------------------
@@ -301,7 +413,7 @@ function registro0100(f: Arquivo, e: EmpresaSped) {
     "",
     "",
     txt(e.contadorEmail),
-    "",
+    e.contadorCodigoMunicipio ?? "",
   );
 }
 
@@ -456,6 +568,8 @@ function registrosC100(
   d: DocSped,
   c170: ((i: ItemSped, n: number) => (string | number)[]) | null,
   c190: boolean,
+  // EFD-Contribuições: VL_PIS/VL_COFINS are the sums of its C170.
+  pisCofins: { pis: number; cofins: number } = d,
 ) {
   const operacao = d.lado === "saida" ? 1 : 0;
   const emitente = proprio(d, e.cnpj) ? 0 : 1;
@@ -502,8 +616,8 @@ function registrosC100(
     vl(soma("baseSt")),
     vl(soma("st")),
     vl(soma("ipi")),
-    vl(d.pis),
-    vl(d.cofins),
+    vl(pisCofins.pis),
+    vl(pisCofins.cofins),
     vl(0),
     vl(0),
   );
@@ -652,6 +766,40 @@ const versaoIcms = (mes: string) =>
         : "021";
 
 /**
+ * E116 COD_REC: the state's revenue code for ICMS of the regime normal,
+ * own operations, of a company that is not industrial (IND_ATIV 1), from
+ * each UF's table in the PVA (REC_REF_OBRIGACAO, Guia Prático 5.4).
+ * ponytail: UFs whose table splits it by activity in a way the app cannot
+ * tell (MG, RS, AC) are left out: the file goes without it and the
+ * download warns, for the accountant to fill it in the PVA.
+ */
+export const codigoReceitaIcms: Record<string, string> = {
+  AL: "13170",
+  AM: "1317",
+  AP: "1111",
+  BA: "0759",
+  CE: "1015",
+  DF: "1317",
+  ES: "121-0",
+  GO: "108",
+  MA: "101",
+  MS: "310",
+  MT: "1112",
+  PA: "1131",
+  PB: "1101",
+  PE: "0051",
+  PI: "113000",
+  PR: "1015",
+  RJ: "0213",
+  RN: "1210",
+  RO: "1212",
+  SC: "144910014",
+  SE: "0101",
+  SP: "046-2",
+  TO: "110",
+};
+
+/**
  * EFD ICMS/IPI of the month. `icms` is the month's ICMS line of the apuração,
  * so E110 matches what the app shows and launches.
  * ponytail: profile A and IND_ATIV 1 (not industrial): no IPI apuração (E500)
@@ -746,7 +894,7 @@ export function efdIcmsIpi(
       "000",
       vl(icms.aRecolher),
       data(vencimento),
-      "",
+      codigoReceitaIcms[e.uf ?? ""] ?? "",
       "",
       "",
       "",
@@ -784,6 +932,17 @@ export function efdContribuicoes(
   }
   const real = e.regime === "real";
   const taxa = PIS_COFINS[e.regime];
+  /** VL_PIS and VL_COFINS of a C170. */
+  const pisCofinsItem = (d: DocSped, i: ItemSped) => {
+    const { base } = cstPisCofins(d, i, real);
+    return {
+      pis: Math.round(base * taxa.pis),
+      cofins: Math.round(base * taxa.cofins),
+    };
+  };
+  /** COD_CTA by side of the operation (see 0500). */
+  const conta = (lado: DocSped["lado"]) =>
+    (lado === "saida" ? e.contaContabilReceita : e.contaContabilCompras) ?? "";
   const p = periodo(mes);
   const f = new Arquivo();
   const nfses = docs.filter(ehNfse);
@@ -791,6 +950,13 @@ export function efdContribuicoes(
   const nfes = docs.filter((d) => !ehCte(d) && !ehNfse(d));
   const validos = nfes.filter((d) => !d.cancelada);
   const servicos = nfses.filter((d) => !d.cancelada);
+  // CT-e that go in bloco D (see there).
+  const creditaveis = (d: DocSped) =>
+    d.itens.filter((i) => cstPisCofins(d, i, real).base > 0);
+  const tomados = ctes.filter(
+    (d) => !d.cancelada && !proprio(d, e.cnpj) && creditaveis(d).length > 0,
+  );
+  const prestados = ctes.filter((d) => !d.cancelada && proprio(d, e.cnpj));
   /** PIS and COFINS fields of a base under a CST (as in C170). */
   const tributo = (base: number, t: number) => ({
     aliq: base ? aliq4(t) : "",
@@ -817,6 +983,10 @@ export function efdContribuicoes(
   registro0100(f, e);
   // 0110: 1 non-cumulative / 2 cumulative; Presumido on accrual, detailed (9).
   f.add("0110", real ? "1" : "2", real ? "1" : "", "1", real ? "" : "9");
+  // Nothing for blocos A, C, D, F and I: 0120 says why (Tabela de motivos
+  // de dispensa, 04: no operations generating revenue or credit).
+  if (!nfses.length && !nfes.length && !tomados.length && !prestados.length)
+    f.add("0120", p.mmaaaa, "04");
   f.add(
     "0140",
     "",
@@ -834,6 +1004,18 @@ export function efdContribuicoes(
   );
   const codServ = (d: DocSped) => codServico(d, e.cnpj, produtos);
   registros0150a0200(f, e, docs, validos, true, servicos, codServ);
+  // 0500: every COD_CTA used must be in the plano de contas. ponytail: one
+  // revenue account (04, resultado) and one for purchases, taken as stock
+  // (01, ativo) since items go as goods for resale (TIPO_ITEM 00); the
+  // accountant splits services tomados or other natures in the PVA.
+  const contas = [
+    [e.contaContabilReceita, "04", "Receitas de vendas e servicos"],
+    [e.contaContabilCompras, "01", "Compras de mercadorias e servicos"],
+  ] as const;
+  for (const [cod, nat, nome] of contas) {
+    if (!cod) continue;
+    f.add("0500", p.ini, nat, "A", cod.split(".").length, cod, nome, "", "");
+  }
   f.fecha("0");
 
   // Bloco A: NFS-e prestadas (IND_OPER 1) and tomadas (0), one A170 each.
@@ -908,7 +1090,7 @@ export function efdContribuicoes(
       vl(s.valor),
       vl(s.desconto),
       "",
-      "",
+      prestada ? "" : "0", // IND_ORIG_CRED of an acquisition: mercado interno
       cst,
       vl(base),
       pisS.aliq,
@@ -917,7 +1099,7 @@ export function efdContribuicoes(
       vl(base),
       cofinsS.aliq,
       vl(cofinsS.valor),
-      "",
+      conta(d.lado),
       "",
     );
   }
@@ -932,8 +1114,8 @@ export function efdContribuicoes(
       d,
       (i, n) => {
         const { cst, base } = cstPisCofins(d, i, real);
-        const v = (r: number) => (base ? Math.round(base * r) : 0);
         const r = (t: number) => (base ? aliq4(t) : "");
+        const { pis, cofins } = pisCofinsItem(d, i);
         return [
           ...c170Base(e, d, i, n),
           cst,
@@ -941,17 +1123,21 @@ export function efdContribuicoes(
           r(taxa.pis),
           "",
           "",
-          vl(v(taxa.pis)),
+          vl(pis),
           cst,
           vl(base),
           r(taxa.cofins),
           "",
           "",
-          vl(v(taxa.cofins)),
-          "",
+          vl(cofins),
+          conta(d.lado),
         ];
       },
       false,
+      {
+        pis: d.itens.reduce((t, i) => t + pisCofinsItem(d, i).pis, 0),
+        cofins: d.itens.reduce((t, i) => t + pisCofinsItem(d, i).cofins, 0),
+      },
     );
   }
   f.fecha("C");
@@ -961,12 +1147,6 @@ export function efdContribuicoes(
   // credit, so the Presumido lists none) and issued (D200/D201/D205).
   // ponytail: cancelled own CT-e stay out (no contribution); one D200 per
   // CT-e instead of daily ranges, which the Guia allows.
-  const creditaveis = (d: DocSped) =>
-    d.itens.filter((i) => cstPisCofins(d, i, real).base > 0);
-  const tomados = ctes.filter(
-    (d) => !d.cancelada && !proprio(d, e.cnpj) && creditaveis(d).length > 0,
-  );
-  const prestados = ctes.filter((d) => !d.cancelada && proprio(d, e.cnpj));
   f.abre("D", tomados.length + prestados.length > 0);
   if (tomados.length + prestados.length) f.add("D010", e.cnpj);
   for (const d of tomados) {
@@ -996,7 +1176,7 @@ export function efdContribuicoes(
       vl(soma("icms")),
       vl(naoTributado(d, soma("base"))),
       "",
-      "",
+      conta("entrada"),
     );
     // The company as remetente (CIF) pays the freight of its own sale:
     // IND_NAT_FRT 0, NAT_BC_CRED 07 (Tabela 4.3.7). Otherwise freight on a
@@ -1018,7 +1198,7 @@ export function efdContribuicoes(
           vl(base),
           tr.aliq,
           vl(tr.valor),
-          "",
+          conta("entrada"),
         );
       }
     }
@@ -1044,7 +1224,15 @@ export function efdContribuicoes(
         ["D205", taxa.cofins],
       ] as const) {
         const tr = tributo(base, t);
-        f.add(reg, cst, vl(i.valor), vl(base), tr.aliq, vl(tr.valor), "");
+        f.add(
+          reg,
+          cst,
+          vl(i.valor),
+          vl(base),
+          tr.aliq,
+          vl(tr.valor),
+          conta("saida"),
+        );
       }
     }
   }
@@ -1101,7 +1289,9 @@ export function efdContribuicoes(
     .reduce((t, d) => t + (d.servico?.desconto ?? 0), 0);
   const creditavel = totais.entrada.base - totais.saida.devolucao;
   const estorno = real ? Math.max(0, -creditavel) : 0;
-  const baseCredito = real ? Math.max(0, creditavel) : 0;
+  // M105 sums the CST 50 bases of the documents; purchase returns do not
+  // lower it but come off the credit as an adjustment (M110, code 06).
+  const baseCredito = real ? totais.entrada.base : 0;
   const baseFreteVenda = tomados
     .filter(freteNaVenda)
     .flatMap((d) => d.itens.map((i) => cstPisCofins(d, i, real).base))
@@ -1114,6 +1304,7 @@ export function efdContribuicoes(
     reg: {
       cred: string;
       det: string;
+      ajCred: string;
       cons: string;
       rec: string;
       ajDet: string;
@@ -1130,7 +1321,10 @@ export function efdContribuicoes(
     // advance of the month's tax (Lei 10.833/03 art. 30 and 36), so
     // devido - retido = what the apuração launches.
     const retido = devido - t.aRecolher;
-    if (real && t.credito > 0) {
+    if (baseCredito > 0) {
+      const bruto = Math.round(baseCredito * rate);
+      // What the purchase returns took off (the apuração nets them first).
+      const estornoCredito = bruto - t.credito;
       f.add(
         reg.cred,
         "101",
@@ -1139,9 +1333,9 @@ export function efdContribuicoes(
         aliq4(rate),
         "",
         "",
-        vl(t.credito),
+        vl(bruto),
         vl(0),
-        vl(0),
+        vl(estornoCredito),
         vl(0),
         vl(t.credito),
         desc === t.credito ? "0" : "1",
@@ -1149,8 +1343,7 @@ export function efdContribuicoes(
         vl(t.credito - desc),
       );
       // By NAT_BC_CRED, as the D101/D105 give it: 07 for freight on sales,
-      // 01 for the rest (goods for resale, freight on purchases). Purchase
-      // returns reduce 01 first.
+      // 01 for the rest (goods for resale, freight on purchases).
       const nat07 = Math.min(baseFreteVenda, baseCredito);
       for (const [nat, base] of [
         ["01", baseCredito - nat07],
@@ -1170,6 +1363,17 @@ export function efdContribuicoes(
             "",
           );
       }
+      // Credit reversal of purchase returns (Tabela 4.3.8, 06: estorno).
+      if (estornoCredito > 0)
+        f.add(
+          reg.ajCred,
+          "0",
+          vl(estornoCredito),
+          "06",
+          "",
+          "Estorno de creditos: devolucoes de compras",
+          p.ini,
+        );
     }
     // ponytail: credit carried from earlier months goes in VL_TOT_CRED_DESC_ANT
     // without its bloco 1 control (1100/1500); the accountant fills it in.
@@ -1239,6 +1443,7 @@ export function efdContribuicoes(
     {
       cred: "M100",
       det: "M105",
+      ajCred: "M110",
       cons: "M200",
       rec: "M205",
       ajDet: "M210",
@@ -1252,6 +1457,7 @@ export function efdContribuicoes(
     {
       cred: "M500",
       det: "M505",
+      ajCred: "M510",
       cons: "M600",
       rec: "M605",
       ajDet: "M610",

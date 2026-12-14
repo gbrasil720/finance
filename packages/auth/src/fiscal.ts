@@ -107,7 +107,7 @@ export function totaisPorMes(
 ) {
   const meses = new Map<string, TotaisMes>();
   for (const l of linhas) {
-    const m = meses.get(l.mes) ?? vazio(l.mes);
+    const m = meses.get(l.mes) ?? totaisVazios(l.mes);
     const classe = l.classe ?? classeCfop(l.cfop, l.lado);
     // Returns carry their own destaque, so plain sums net out by themselves.
     m[l.lado].ibs += l.ibs ?? 0;
@@ -167,7 +167,7 @@ export function apurar(
   const ordem = [...meses]
     .filter((m) => m.mes <= mes)
     .sort((a, b) => a.mes.localeCompare(b.mes));
-  if (ordem.at(-1)?.mes !== mes) ordem.push(vazio(mes));
+  if (ordem.at(-1)?.mes !== mes) ordem.push(totaisVazios(mes));
   for (const m of ordem) {
     const receita = Math.max(0, m.saida.receita - m.entrada.devolucao);
     // Returns beyond the month's purchases reverse credits taken before.
@@ -212,7 +212,8 @@ export function apurar(
   return linhas;
 }
 
-function vazio(mes: string): TotaisMes {
+/** A month without any document. */
+export function totaisVazios(mes: string): TotaisMes {
   return {
     mes,
     saida: {
@@ -254,7 +255,7 @@ export function apurarReforma(
   const ordem = [...meses]
     .filter((m) => m.mes <= mes)
     .sort((a, b) => a.mes.localeCompare(b.mes));
-  if (ordem.at(-1)?.mes !== mes) ordem.push(vazio(mes));
+  if (ordem.at(-1)?.mes !== mes) ordem.push(totaisVazios(mes));
   const teste = (m: string) => m < "2027-01";
   for (const m of ordem) {
     linhas = (["cbs", "ibs"] as const).map((t) => {

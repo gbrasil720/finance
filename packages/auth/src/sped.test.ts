@@ -29,6 +29,9 @@ const empresa: EmpresaSped = {
   contadorCpf: "52998224725",
   contadorCrc: "SP123456",
   contadorEmail: "ana@contab.dev",
+  contadorCodigoMunicipio: "3550308",
+  contaContabilReceita: "3.1.01",
+  contaContabilCompras: "1.1.04",
 };
 
 const item = (o: Partial<ItemSped>): ItemSped => ({
@@ -399,6 +402,19 @@ test("missing company fields", () => {
     "inscricaoEstadual",
   ]);
   expect(camposFaltando(vazia, "contribuicoes")).toEqual(["codigoMunicipio"]);
+  // The PVA wants COD_MUN of the accountant (0100) and, in the Real, COD_CTA.
+  const semConta = {
+    ...empresa,
+    contadorCodigoMunicipio: null,
+    contaContabilCompras: null,
+  };
+  expect(camposFaltando(semConta, "contribuicoes")).toEqual([
+    "contadorCodigoMunicipio",
+    "contaContabilCompras",
+  ]);
+  expect(
+    camposFaltando({ ...semConta, regime: "presumido" }, "contribuicoes"),
+  ).toEqual(["contadorCodigoMunicipio"]);
 });
 
 describe("NF-e + CT-e + NFS-e", () => {
@@ -641,7 +657,11 @@ describe("NF-e + CT-e + NFS-e", () => {
       "500,00",
       "1,6500",
       "8,25",
-      "",
+      "1.1.04", // COD_CTA, listed in 0500
+    ]);
+    expect(regs.filter(([r]) => r === "0500").map((x) => x[5])).toEqual([
+      "3.1.01",
+      "1.1.04",
     ]);
     // M200: 2.100 x 1,65% = 34,65 - credit 14,85 - withheld 6,50 = 13,30.
     expect(l("pis")).toMatchObject({
