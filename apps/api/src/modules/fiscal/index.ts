@@ -163,7 +163,9 @@ async function docsSped(tx: Tx, mes: string, cnpj: string) {
       ...d,
       lado: d.lado as DocSped["lado"],
       cancelada: d.canceladaEm !== null,
-      itens: itens.filter((i) => i.documentoId === d.id),
+      itens: itens
+        .filter((i) => i.documentoId === d.id)
+        .map((i) => ({ ...i, classe: i.classe as ClasseItem | null })),
     }),
   );
 }
