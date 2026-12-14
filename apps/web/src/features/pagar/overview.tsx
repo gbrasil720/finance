@@ -1,4 +1,7 @@
-import { guiaRetencao } from "@gestor-financeiro/auth/retencoes";
+import {
+  guiaRetencao,
+  tributosRetencao,
+} from "@gestor-financeiro/auth/retencoes";
 import { Badge } from "@gestor-financeiro/ui/components/badge";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
@@ -7,6 +10,7 @@ import { Input } from "@gestor-financeiro/ui/components/input";
 import { Label } from "@gestor-financeiro/ui/components/label";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { client } from "@/utils/orpc";
 import { Retry } from "../company/common";
 import { iso, Money } from "../tesouraria/shared";
 import { ActionDialog, isOpen, Menu, type Operation } from "./actions";
@@ -82,6 +86,41 @@ function Summary({ rows, natureza }: { rows: Bill[]; natureza: Natureza }) {
     </div>
   );
 }
+function Credits({ company }: { company: string }) {
+  const ano = new Date().getFullYear();
+  const { data } = useQuery({
+    queryKey: ["receber", company, "retencoes", ano],
+    queryFn: () => client.receber.retencoes({ ano }),
+  });
+  if (!data?.length) return null;
+  return (
+    <Card className="panel pay-filters">
+      <h2>Créditos de retenções · {ano}</h2>
+      {data.map((row) => (
+        <div
+          key={row.mes}
+          className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm"
+        >
+          <time dateTime={row.mes}>
+            {row.mes.split("-").reverse().join("/")}
+          </time>
+          {tributosRetencao.map(
+            (t) =>
+              row[t] > 0 && (
+                <span key={t}>
+                  {t.toUpperCase()} <Money value={row[t]} />
+                </span>
+              ),
+          )}
+          <strong className="ml-auto">
+            Total <Money value={row.total} />
+          </strong>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
 export function Bills(props: Props) {
   const { company, natureza } = props;
   const { api, action, role } = billConfig[natureza];
@@ -163,6 +202,7 @@ export function Bills(props: Props) {
       ) : (
         <>
           {open.data && <Summary natureza={natureza} rows={open.data} />}
+          {receiving && <Credits company={company} />}
           <Card className="panel pay-filters">
             <div className="flex flex-wrap gap-2">
               {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => (
