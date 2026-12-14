@@ -1084,3 +1084,64 @@ test("paginar stops at the cap and names the list", async () => {
     ["contas a pagar"],
   ]);
 });
+
+test("a payment only goes out for an id shaped like the ERP's own", async () => {
+  // Answers everything: what matters is that nothing is ever asked.
+  const f = falso([[() => true, { json: {} }]]);
+  const adaptadores = {
+    bling: bling(
+      {
+        clientId: "c",
+        clientSecret: "s",
+        accessToken: "a",
+        refreshToken: "r",
+        expiraEm: Date.now() + 3_600_000,
+      },
+      f.http,
+      async () => {},
+      0,
+    ),
+    omie: omie({ appKey: "k", appSecret: "s" }, f.http),
+    sap: sap(
+      {
+        url: "https://sap.cliente.com.br:50000/b1s/v1",
+        companyDb: "SBO",
+        usuario: "u",
+        senha: "s",
+        contaBaixa: "1.1",
+      },
+      f.http,
+    ),
+  };
+  const baixa = (
+    externoId: string,
+    natureza: "pagar" | "receber" = "pagar",
+  ) => ({
+    codigo: "K0123456789abcdef012",
+    externoId,
+    natureza,
+    valor: 1000,
+    data: "2026-12-14",
+  });
+  const ruins: [keyof typeof adaptadores, string, ("pagar" | "receber")?][] = [
+    ["bling", "bling:cp:.."],
+    ["bling", "bling:cp:1/../../borderos/9"],
+    ["bling", "bling:cr:10"], // receber id on a pagar
+    ["bling", "omie:cp:10"],
+    ["omie", "omie:cp:12a"],
+    ["omie", "omie:cp:99999999999999999"], // past a safe JSON number
+    ["omie", "omie:cp:10", "receber"],
+    ["sap", "sap:inv:10"],
+    ["sap", "sap:pinv:1)?$x=1"],
+  ];
+  for (const [erp, ext, natureza] of ruins) {
+    await expect(
+      adaptadores[erp].baixar?.(baixa(ext, natureza)),
+    ).rejects.toThrow(/não tem um id válido/);
+    if (erp === "bling")
+      await expect(adaptadores.bling.procurar?.(baixa(ext))).rejects.toThrow(
+        /não tem um id válido/,
+      );
+  }
+  expect(f.pedidos).toEqual([]);
+});

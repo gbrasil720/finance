@@ -47,6 +47,33 @@ export type Baixa = {
   data: string;
 };
 
+/**
+ * The ERP's own id inside a título's externoId, checked against what the
+ * connector itself writes (`erp:tipo:123`, the tipo matching the natureza)
+ * before it goes into a URL or a payload. `numero`: the ERP takes it as a
+ * JSON number, so it must be a safe integer.
+ */
+export function idNoErp(
+  b: Baixa,
+  erp: string,
+  tipo: Record<Natureza, string>,
+  { numero = false } = {},
+) {
+  const m = /^([a-z]+):([a-z]+):(\d{1,19})$/.exec(b.externoId);
+  const id = m?.[3];
+  if (
+    !id ||
+    m[1] !== erp ||
+    m[2] !== tipo[b.natureza] ||
+    (numero && !Number.isSafeInteger(Number(id)))
+  ) {
+    throw new ErroErp(
+      `O título ${b.externoId.slice(0, 60)} não tem um id válido deste ERP: a baixa não foi enviada.`,
+    );
+  }
+  return id;
+}
+
 /** A payment already in the ERP, to undo. */
 export type BaixaEnviada = Baixa & { baixaId: string | null };
 

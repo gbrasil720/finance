@@ -15,6 +15,7 @@ import {
   diaBr,
   ErroErp,
   type Http,
+  idNoErp,
   ler,
   type PessoaErp,
   paginar,
@@ -223,7 +224,9 @@ export function omie(c: CredOmie, http: Http): Adaptador {
     idempotente: true,
 
     async baixar(b: Baixa) {
-      const id = Number(b.externoId.split(":").at(-1));
+      const id = Number(
+        idNoErp(b, "omie", { pagar: "cp", receber: "cr" }, { numero: true }),
+      );
       const pagar = b.natureza === "pagar";
       const r = await chamar<Resultado>(
         pagar ? "financas/contapagar" : "financas/contareceber",

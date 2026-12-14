@@ -15,6 +15,7 @@ import {
   ErroErp,
   type Http,
   type Importacao,
+  idNoErp,
   ler,
   MAX_PAGINAS,
   semBarra,
@@ -216,7 +217,14 @@ export function sap(c: CredSap, http: Http): Adaptador {
     baixar: c.contaBaixa
       ? async (b: Baixa) => {
           const pagar = b.natureza === "pagar";
-          const docEntry = Number(b.externoId.split(":").at(-1));
+          const docEntry = Number(
+            idNoErp(
+              b,
+              "sap",
+              { pagar: "pinv", receber: "inv" },
+              { numero: true },
+            ),
+          );
           const doc = await pedido<{ CardCode: string }>(
             `${pagar ? "PurchaseInvoices" : "Invoices"}(${docEntry})?$select=CardCode`,
           );

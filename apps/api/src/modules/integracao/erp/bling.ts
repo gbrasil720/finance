@@ -23,6 +23,7 @@ import {
   dia,
   ErroErp,
   type Http,
+  idNoErp,
   ler,
   paginar,
   type TituloErp,
@@ -195,7 +196,7 @@ export function bling(
     });
 
   const caminhoConta = (b: Baixa) =>
-    `/contas/${b.natureza === "pagar" ? "pagar" : "receber"}/${b.externoId.split(":").at(-1)}`;
+    `/contas/${b.natureza === "pagar" ? "pagar" : "receber"}/${idNoErp(b, "bling", { pagar: "cp", receber: "cr" })}`;
 
   /**
    * A send without answer: the conta lists its borderôs, and ours carries
