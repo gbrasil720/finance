@@ -10,6 +10,12 @@ import {
   normalizeCnpj,
   type RegimeTributario,
 } from "./cnpj";
+import {
+  divergenciasNatureza,
+  NAT_REND_PF,
+  NAT_REND_PJ,
+  naturezaDe,
+} from "./natureza-rendimento";
 
 export const eventosReinf = [
   "R-1000",
@@ -42,17 +48,9 @@ const schemas: Record<EventoReinf, [schema: string, tag: string]> = {
   "R-4099": ["evt4099FechamentoDirf", "evtFech"],
 };
 
-/**
- * Natureza do rendimento (Tabela 01 of the leiautes; Anexo I of the manual).
- * The título does not record it, so every payment gets the usual one:
- * 10002 (trabalho sem vínculo, DARF 0588) to a PF and 15099 (demais serviços
- * técnicos e administrativos: IRRF 1708 + CSRF 5952) to a PJ.
- * ponytail: one fixed code per kind of beneficiary; the accountant fixes the
- * XML for other services (15043 limpeza, 15045 vigilância...) until the
- * título carries its own code.
- */
-export const NAT_REND_PF = "10002";
-export const NAT_REND_PJ = "15099";
+// Natureza do rendimento: the título's own (naturezasRendimento), else the
+// usual one for the kind of beneficiary.
+export { NAT_REND_PF, NAT_REND_PJ };
 
 /**
  * Tipo de serviço for the INSS withheld (Tabela 06: cessão de mão de obra e
@@ -63,7 +61,7 @@ export const TIPO_SERVICO = "100000001";
 
 /** Defaults the accountant must confirm before signing. */
 export const avisosReinf = [
-  `Natureza do rendimento padrão: ${NAT_REND_PJ} para PJ e ${NAT_REND_PF} para PF.`,
+  `Título sem natureza do rendimento vai com a padrão: ${NAT_REND_PJ} para PJ e ${NAT_REND_PF} para PF.`,
   `Tipo de serviço do INSS padrão: ${TIPO_SERVICO} (limpeza, conservação ou zeladoria).`,
   "R-4010/R-4020 usam a data do pagamento como fato gerador; se o crédito contábil veio antes, ajuste a data.",
   "R-1000 só precisa ir uma vez, na primeira entrega ou quando o cadastro mudar.",
@@ -103,8 +101,11 @@ export type PagamentoReinf = {
   documento: string | null; // beneficiary's CPF/CNPJ
   data: string; // payment date, YYYY-MM-DD
   bruto: number; // centavos, before withholdings
-  irrf: { base: number; valor: number } | null;
+  // aliquota: hundredths of a percent, to check against the natureza.
+  irrf: { base: number; valor: number; aliquota?: number } | null;
   csrf: { base: number; valor: number } | null;
+  // Natureza do rendimento (natRend); null = the default for PF/PJ.
+  natRend?: string | null;
 };
 
 /** A service with INSS withheld (series R-2000). */
@@ -235,6 +236,37 @@ export function gerarReinf({
       pendencias.push(`Informe o CPF/CNPJ do favorecido de "${p.titulo}"`);
     }
   }
+  // Each payment carries its natureza; with none, the default for its kind.
+  // A PJ code in R-4010 (or PF in R-4020) is rejected by the Reinf: blocks.
+  const semNatureza: string[] = [];
+  for (const [lista, ehPf] of [
+    [pf, true],
+    [pj, false],
+  ] as const)
+    for (const p of lista) {
+      if (!p.natRend) {
+        semNatureza.push(`"${p.titulo}"`);
+        p.natRend = ehPf ? NAT_REND_PF : NAT_REND_PJ;
+        continue;
+      }
+      const n = naturezaDe(p.natRend);
+      if (n && n.beneficiario !== (ehPf ? "pf" : "pj")) {
+        pendencias.push(
+          `Natureza ${n.codigo} de "${p.titulo}" é para pessoa ${n.beneficiario === "pf" ? "física" : "jurídica"}: troque a natureza ou o favorecido`,
+        );
+        continue;
+      }
+      for (const a of divergenciasNatureza(p.natRend, {
+        pf: ehPf,
+        irrf: ehPf ? null : (p.irrf?.aliquota ?? null),
+        csrf: !!p.csrf,
+      }))
+        avisos.push(`"${p.titulo}": ${a}`);
+    }
+  if (semNatureza.length)
+    avisos.push(
+      `Sem natureza do rendimento, foi a padrão (${NAT_REND_PJ} para PJ, ${NAT_REND_PF} para PF): ${semNatureza.join(", ")}`,
+    );
   for (const s of servicos) {
     const doc = normalizeCnpj(s.documento ?? "");
     if (doc.length !== 14 || !isValidCnpj(doc))
@@ -457,50 +489,65 @@ export function gerarReinf({
         irrf: dia.map((p) => p.irrf).reduce(soma2),
         csrf: dia.map((p) => p.csrf).reduce(soma2),
       }));
-  const porPf = agrupar(pf, (p) => p.documento ?? "");
-  for (const [doc, lista] of porPf) {
-    const pgtos = porDia(lista)
+  // One <idePgto> per natureza (up to 100 per beneficiary), each with its
+  // own <infoPgto> per day: leiaute R-4010/R-4020, idePgto/natRend.
+  const idePgtos = (
+    lista: PagamentoReinf[],
+    pgtos: (dia: PagamentoReinf[]) => string,
+  ) =>
+    [...agrupar(lista, (p) => p.natRend ?? "")]
+      .sort(([a], [b]) => a.localeCompare(b))
       .map(
-        (p) =>
-          `<infoPgto>${x([
-            ["dtFG", p.data],
-            ["vlrRendBruto", vl(p.bruto)],
-            ["vlrRendTrib", vl(p.irrf?.base ?? 0)],
-            ["vlrIR", vl(p.irrf?.valor ?? 0)],
-          ])}</infoPgto>`,
+        ([natRend, grupo]) =>
+          `<idePgto>${x([["natRend", natRend]])}${pgtos(grupo)}</idePgto>`,
       )
       .join("");
+  const porPf = agrupar(pf, (p) => p.documento ?? "");
+  for (const [doc, lista] of porPf) {
+    const pgtos = (dia: PagamentoReinf[]) =>
+      porDia(dia)
+        .map(
+          (p) =>
+            `<infoPgto>${x([
+              ["dtFG", p.data],
+              ["vlrRendBruto", vl(p.bruto)],
+              ["vlrRendTrib", vl(p.irrf?.base ?? 0)],
+              ["vlrIR", vl(p.irrf?.valor ?? 0)],
+            ])}</infoPgto>`,
+        )
+        .join("");
     add(
       "R-4010",
       `${ideEvento(arquivoDe("R-4010", doc), true)}${ideContri}${ideEstab(
-        `${x([["cpfBenef", doc]])}<idePgto>${x([["natRend", NAT_REND_PF]])}${pgtos}</idePgto>`,
+        `${x([["cpfBenef", doc]])}${idePgtos(lista, pgtos)}`,
       )}`,
       resumoPgto(doc, lista),
     );
   }
   const porPj = agrupar(pj, (p) => p.documento ?? "");
   for (const [doc, lista] of porPj) {
-    const pgtos = porDia(lista)
-      .map(
-        (p) =>
-          `<infoPgto>${x([
-            ["dtFG", p.data],
-            ["vlrBruto", vl(p.bruto)],
-          ])}<retencoes>${x([
-            ["vlrBaseIR", p.irrf ? vl(p.irrf.base) : null],
-            ["vlrIR", p.irrf ? vl(p.irrf.valor) : null],
-            // CSRF withheld together (DARF 5952): the "agregado" fields.
-            // Waived (up to R$ 10, Lei 10.833/2003, art. 31, §3º): the base
-            // goes alone, with no amount withheld.
-            ["vlrBaseAgreg", p.csrf ? vl(p.csrf.base) : null],
-            ["vlrAgreg", p.csrf?.valor ? vl(p.csrf.valor) : null],
-          ])}</retencoes></infoPgto>`,
-      )
-      .join("");
+    const pgtos = (dia: PagamentoReinf[]) =>
+      porDia(dia)
+        .map(
+          (p) =>
+            `<infoPgto>${x([
+              ["dtFG", p.data],
+              ["vlrBruto", vl(p.bruto)],
+            ])}<retencoes>${x([
+              ["vlrBaseIR", p.irrf ? vl(p.irrf.base) : null],
+              ["vlrIR", p.irrf ? vl(p.irrf.valor) : null],
+              // CSRF withheld together (DARF 5952): the "agregado" fields.
+              // Waived (up to R$ 10, Lei 10.833/2003, art. 31, §3º): the base
+              // goes alone, with no amount withheld.
+              ["vlrBaseAgreg", p.csrf ? vl(p.csrf.base) : null],
+              ["vlrAgreg", p.csrf?.valor ? vl(p.csrf.valor) : null],
+            ])}</retencoes></infoPgto>`,
+        )
+        .join("");
     add(
       "R-4020",
       `${ideEvento(arquivoDe("R-4020", doc), true)}${ideContri}${ideEstab(
-        `${x([["cnpjBenef", doc]])}<idePgto>${x([["natRend", NAT_REND_PJ]])}${pgtos}</idePgto>`,
+        `${x([["cnpjBenef", doc]])}${idePgtos(lista, pgtos)}`,
       )}`,
       resumoPgto(doc, lista),
     );
