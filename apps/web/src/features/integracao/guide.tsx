@@ -59,6 +59,36 @@ export function Guide() {
   -d '{"natureza":"pagar","descricao":"Compra","valor":50000,"vencimento":"2027-01-20"}'`}</code>
         </pre>
       </div>
+      <div className="grid min-w-0 gap-2 border-t pt-4">
+        <h3 className="font-medium">Como receber webhooks</h3>
+        <p>
+          Cada POST envia JSON no formato{" "}
+          <code>
+            {'{ evento: "titulos.alterados", empresa, itens: [...], proximo }'}
+          </code>
+          . Os itens seguem o formato de <code>GET /titulos</code>. Repetimos o
+          envio com intervalos crescentes até receber uma resposta 2xx. O botão
+          Testar envia o evento <code>ping</code>.
+        </p>
+        <p>
+          Em Node.js, use X-GF-Timestamp e o corpo original, antes de
+          interpretar o JSON, para conferir X-GF-Assinatura (sha256= seguido do
+          HMAC-SHA256 em hexadecimal).
+        </p>
+        <pre className="min-w-0 rounded-xl bg-stone-50 p-4 text-xs leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap">
+          <code>{`import { createHmac, timingSafeEqual } from "node:crypto";
+
+function verificar(headers, body, segredo) {
+  const ts = headers["x-gf-timestamp"];
+  const assinatura = Buffer.from(headers["x-gf-assinatura"] ?? "");
+  const hash = createHmac("sha256", segredo)
+    .update(ts + ".").update(body).digest("hex");
+  const esperado = Buffer.from("sha256=" + hash);
+  return assinatura.length === esperado.length &&
+    timingSafeEqual(assinatura, esperado);
+}`}</code>
+        </pre>
+      </div>
     </Card>
   );
 }
