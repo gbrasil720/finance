@@ -117,3 +117,16 @@ test("due dates", () => {
   expect(vencimentoPadrao("2026-12", "pis")).toBe("2027-01-25");
   expect(vencimentoPadrao("2026-11", "icms")).toBe("2026-12-20");
 });
+
+test("the accountant's class overrides the CFOP", () => {
+  const [m] = totaisPorMes([
+    // Supplier's sale (credit by CFOP) used by the company itself.
+    { ...item("2026-11", "entrada", "5102", 5000, 900), classe: "outro" },
+    // Remessa (outro by CFOP) that is really a purchase for resale.
+    { ...item("2026-11", "entrada", "5949", 2000, 360), classe: "credito" },
+    { ...item("2026-11", "saida", "5949", 3000, 540), classe: "receita" },
+    { ...item("2026-11", "saida", "5102", 1000, 180), classe: null },
+  ]);
+  expect(m?.entrada).toEqual({ icms: 360, ipi: 0, base: 2000, devolucao: 0 });
+  expect(m?.saida).toMatchObject({ icms: 720, receita: 4000 });
+});
