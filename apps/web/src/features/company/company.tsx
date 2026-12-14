@@ -58,6 +58,7 @@ export function Company({ create = false }: { create?: boolean }) {
         <Input
           type={key === "contadorEmail" ? "email" : "text"}
           inputMode={numeric ? "numeric" : undefined}
+          maxLength={key.startsWith("contaContabil") ? 60 : undefined}
           placeholder={placeholder}
           value={fiscal[key] ?? initial?.[key] ?? ""}
           onChange={(e) => setFiscal({ ...fiscal, [key]: e.target.value })}
@@ -234,6 +235,14 @@ export function Company({ create = false }: { create?: boolean }) {
                   {field("contadorCpf", "000.000.000-00", true)}
                   {field("contadorCrc")}
                   {field("contadorEmail")}
+                  {field("contadorCodigoMunicipio", "7 dígitos", true)}
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <p className="text-muted-foreground text-sm sm:col-span-2">
+                    Exigidas na EFD-Contribuições do Lucro Real
+                  </p>
+                  {field("contaContabilReceita", "3.1.01")}
+                  {field("contaContabilCompras", "1.1.04")}
                 </div>
               </>
             )}
