@@ -4,8 +4,11 @@
 
 import { bloco, type Cadastro, documento, primeiro, tag, valor } from "./nfe";
 
+/** 50 positions; the CNPJ inside may carry letters (IN RFB 2.229/2024). */
+const CHAVE_NFSE = /^[0-9A-Z]{50}$/;
+
 export type Nfse = {
-  chave: string; // 50 digits after "NFS" in infNFSe Id
+  chave: string; // 50 positions after "NFS" in infNFSe Id
   numero: string; // nNFSe
   serie: string; // DPS serie
   competencia: string; // dCompet, YYYY-MM-DD: the ISS month (LC 116 art. 12)
@@ -88,13 +91,13 @@ export function lerNfse(xml: string): LeituraNfse | null {
     if (!CANCELA.some((c) => primeiro(ped, `e${c}`))) {
       throw new Error("Evento não é cancelamento de NFS-e");
     }
-    if (!/^\d{50}$/.test(chave)) throw new Error("Chave de acesso inválida");
+    if (!CHAVE_NFSE.test(chave)) throw new Error("Chave de acesso inválida");
     return { tipo: "cancelamento", chave };
   }
 
   const inf = primeiro(xml, "infNFSe");
   if (!inf) return null;
-  const chave = /\sId="NFS(\d{50})"/.exec(inf.attrs)?.[1];
+  const chave = /\sId="NFS([0-9A-Z]{50})"/.exec(inf.attrs)?.[1];
   if (!chave) throw new Error("Chave de acesso inválida");
   const dpsBloco = primeiro(inf.corpo, "DPS");
   const dps = bloco(dpsBloco?.corpo ?? "", "infDPS");
@@ -125,7 +128,7 @@ export function lerNfse(xml: string): LeituraNfse | null {
     RETENCAO[tag(mun, "tpRetISSQN") as keyof typeof RETENCAO] ?? "nao";
   const iss = valor(vNfse, "vISSQN");
   const substituida = tag(bloco(dps, "subst"), "chSubstda") || null;
-  if (substituida && !/^\d{50}$/.test(substituida)) {
+  if (substituida && !CHAVE_NFSE.test(substituida)) {
     throw new Error("Chave da NFS-e substituída inválida");
   }
   // No cLocIncid: the ISS falls where the service is rendered (LC 116/03
