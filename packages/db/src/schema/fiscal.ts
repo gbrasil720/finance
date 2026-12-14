@@ -92,6 +92,10 @@ export const documentoFiscal = pgTable(
     inssRetido: centavos("inss_retido"),
     pisRetido: centavos("pis_retido"),
     cofinsRetido: centavos("cofins_retido"),
+    descontoIncondicionado: centavos("desconto_incondicionado"),
+    // Key of the NFS-e this one replaces; when that note is imported later,
+    // it comes in already cancelled.
+    substituida: text("substituida"),
     canceladaEm: timestamp("cancelada_em", { withTimezone: true }),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true })
