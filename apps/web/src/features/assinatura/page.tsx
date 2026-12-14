@@ -1,9 +1,20 @@
 import type { Recurso } from "@gestor-financeiro/auth/planos";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@gestor-financeiro/ui/components/alert-dialog";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { client } from "@/utils/orpc";
 import { Retry, useAction } from "../company/common";
+import { Fiscal } from "../company/icons";
 import { currency } from "../tesouraria/shared";
 import { daysLeft } from "./model";
 import { useSubscription } from "./status";
@@ -145,9 +156,7 @@ export function SubscriptionPage({
             <h2>Add-on Fiscal e tributário</h2>
             {(fiscal.ativo || until) && (
               <span className={pill}>
-                {fiscal.ativo
-                  ? "Ativo"
-                  : `Ativo até ${until?.toLocaleDateString("pt-BR")}`}
+                {fiscal.ativo ? "Ativo" : "Cancelado"}
               </span>
             )}
           </div>
@@ -160,36 +169,41 @@ export function SubscriptionPage({
           contas a pagar.
         </p>
         {fiscal.ativo ? (
-          <p>Para cancelar o add-on, acesse Gerenciar pagamento.</p>
-        ) : (
-          !until && (
-            <>
-              {trial && <p>O módulo fiscal já está incluído no teste.</p>}
-              {!fiscal.aVenda && (
-                <p>O add-on ainda não está disponível para contratação.</p>
-              )}
-              {trial || !data.plano || data.bloqueada ? (
-                <p>Escolha um plano antes de contratar o add-on.</p>
-              ) : (
-                fiscal.aVenda &&
-                admin && (
-                  <Button
-                    className="self-start"
-                    disabled={action.busy || pending}
-                    onClick={() =>
-                      action.run(async () => {
-                        const { url } = await client.assinatura.assinarFiscal();
-                        sessionStorage.setItem(key, "fiscal");
-                        location.assign(url);
-                      })
-                    }
-                  >
-                    Contratar add-on
-                  </Button>
-                )
-              )}
-            </>
+          admin && (
+            <CancelFiscal
+              company={company}
+              until={fiscal.ate}
+              disabled={action.busy}
+            />
           )
+        ) : (
+          <>
+            {until && <p>Liberado até {until.toLocaleDateString("pt-BR")}.</p>}
+            {trial && <p>O módulo fiscal já está incluído no teste.</p>}
+            {!fiscal.aVenda && (
+              <p>O add-on ainda não está disponível para contratação.</p>
+            )}
+            {trial || !data.plano || data.bloqueada ? (
+              <p>Escolha um plano antes de contratar o add-on.</p>
+            ) : (
+              fiscal.aVenda &&
+              admin && (
+                <Button
+                  className="self-start"
+                  disabled={action.busy || pending}
+                  onClick={() =>
+                    action.run(async () => {
+                      const { url } = await client.assinatura.assinarFiscal();
+                      sessionStorage.setItem(key, "fiscal");
+                      location.assign(url);
+                    })
+                  }
+                >
+                  Contratar add-on
+                </Button>
+              )
+            )}
+          </>
         )}
       </Card>
       {action.feedback}
@@ -254,5 +268,85 @@ export function SubscriptionPage({
         </div>
       )}
     </>
+  );
+}
+
+function CancelFiscal({
+  company,
+  until,
+  disabled,
+}: {
+  company: string;
+  until: Date | null;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const queries = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: () => client.assinatura.cancelarFiscal(),
+    onSuccess: () => {
+      setOpen(false);
+      toast.success("Add-on fiscal cancelado.");
+    },
+    onError: (error) => {
+      if (error.message === "O add-on fiscal não está ativo") {
+        setOpen(false);
+        toast.info(error.message);
+      }
+    },
+    onSettled: () =>
+      queries.invalidateQueries({ queryKey: ["assinatura", company] }),
+  });
+
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (cancel.isPending) return;
+        cancel.reset();
+        setOpen(next);
+      }}
+    >
+      <AlertDialogTrigger
+        render={
+          <Button
+            variant="secondary"
+            className="self-start"
+            disabled={disabled || cancel.isPending}
+          />
+        }
+      >
+        Cancelar add-on
+      </AlertDialogTrigger>
+      <AlertDialogContent className="workspace modal [overflow-wrap:anywhere]">
+        <AlertDialogTitle className="flex items-center gap-2">
+          <Fiscal />
+          Cancelar add-on fiscal?
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          A cobrança para agora.
+          {until &&
+            ` O fiscal continua liberado até ${until.toLocaleDateString("pt-BR")}.`}
+        </AlertDialogDescription>
+        {cancel.error && (
+          <p role="alert">Não foi possível cancelar o add-on. Tente de novo.</p>
+        )}
+        <div className="line">
+          <AlertDialogClose
+            disabled={cancel.isPending}
+            render={<Button variant="outline" />}
+          >
+            Manter add-on
+          </AlertDialogClose>
+          <Button
+            variant="destructive"
+            disabled={cancel.isPending}
+            onClick={() => cancel.mutate()}
+          >
+            Cancelar add-on
+          </Button>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
