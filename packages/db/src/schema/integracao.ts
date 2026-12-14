@@ -119,7 +119,8 @@ export const webhookEndpoint = pgTable(
  * A company's connection to its own ERP account (Omie, Bling, TOTVS Protheus,
  * SAP Business One), with the company's credentials. `credenciais` is
  * AES-256-GCM ciphertext (key ERP_CRED_KEY) and never leaves the server;
- * `final` holds the last 4 characters of the main secret to tell them apart.
+ * `final` holds the last 4 characters of the identifier (App Key, Client Id
+ * or user; never a secret or password), which listar shows on the card.
  * Sync runs on a lease like the webhooks: due when `proxima_em` passes.
  */
 export const erpConexao = pgTable(

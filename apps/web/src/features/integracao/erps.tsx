@@ -128,8 +128,9 @@ function Instructions({ guide: g }: { guide: GuiaErp }) {
             oficial; a primeira conexão é acompanhada pelo time Konto.
           </p>
           <p>
-            O envio de baixas começa desligado: confira a primeira importação e
-            ligue o envio no card da conexão.
+            {g.erp === "sap"
+              ? "O envio de baixas começa desligado e precisa da conta para baixas nas credenciais: com ela, confira a primeira importação e ligue o envio no card da conexão."
+              : "Por enquanto o Konto só importa do Protheus: as baixas ficam no Protheus."}
           </p>
         </div>
       )}
