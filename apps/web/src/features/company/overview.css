@@ -29,7 +29,9 @@
   padding: 18px 0;
   border-top: 1px solid var(--border);
 }
-.overview-links a:hover,
-.overview-grid a:hover p {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .overview-links a:hover,
+  .overview-grid a:hover p {
+    text-decoration: underline;
+  }
 }

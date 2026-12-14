@@ -5,6 +5,19 @@
   --ink: #142f45;
   --orange: #df5021;
 }
+/* Phone baseline: no gray tap flash (buttons press-scale instead), no
+   double-tap wait, and long-press doesn't select control labels. */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+:is(button, a, [role="button"], [role="combobox"], label) {
+  touch-action: manipulation;
+}
+:is(button, [role="button"], [role="combobox"]) {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .home {
   background: var(--paper);
   color: var(--ink);
@@ -57,10 +70,12 @@
 .mast nav {
   gap: 34px;
 }
-footer a:hover,
-.mast nav a:hover {
-  text-decoration: underline;
-  text-underline-offset: 5px;
+@media (hover: hover) and (pointer: fine) {
+  footer a:hover,
+  .mast nav a:hover {
+    text-decoration: underline;
+    text-underline-offset: 5px;
+  }
 }
 .enter,
 .action {
@@ -81,10 +96,12 @@ footer a:hover,
   margin-top: 30px;
   font-weight: 500;
 }
-.action:hover,
-.enter:hover {
-  background: #ae3916;
-  color: white;
+@media (hover: hover) and (pointer: fine) {
+  .action:hover,
+  .enter:hover {
+    background: #ae3916;
+    color: white;
+  }
 }
 .cover,
 .spread {

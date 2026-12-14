@@ -79,8 +79,10 @@
   min-height: 40px;
   padding-block: 8px;
 }
-.workspace-menu :is(a, button:enabled):hover {
-  background: #ebe9df;
+@media (hover: hover) and (pointer: fine) {
+  .workspace-menu :is(a, button:enabled):hover {
+    background: #ebe9df;
+  }
 }
 .workspace-menu a.active {
   background: #142f45;
@@ -249,8 +251,10 @@
   background: var(--ink);
   color: white;
 }
-.workspace button.bg-primary:hover {
-  background: #a7360c;
+@media (hover: hover) and (pointer: fine) {
+  .workspace button.bg-primary:hover {
+    background: #a7360c;
+  }
 }
 .workspace button.bg-background {
   background: white;
@@ -305,8 +309,10 @@
   border-color: #e5b9ae;
   padding-inline: 14px;
 }
-.workspace td.member-action button:hover {
-  background: #ffe6de;
+@media (hover: hover) and (pointer: fine) {
+  .workspace td.member-action button:hover {
+    background: #ffe6de;
+  }
 }
 .workspace td [data-slot="select-trigger"] {
   min-width: 155px;
@@ -435,9 +441,11 @@
   font-weight: 400;
   padding-inline: 0;
 }
-.workspace .switch-mode:hover,
-.workspace button.bg-background:hover {
-  background: #f7f6f1;
+@media (hover: hover) and (pointer: fine) {
+  .workspace .switch-mode:hover,
+  .workspace button.bg-background:hover {
+    background: #f7f6f1;
+  }
 }
 .workspace .panel :is(input, [data-slot="select-trigger"]):disabled {
   background: #f6f5f1;
@@ -606,10 +614,12 @@
   background: white;
   border: 1px solid var(--rule);
 }
-.workspace
-  label.file-drop:where([data-disabled="false"][data-over="false"]):hover {
-  background: white;
-  border-color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .workspace
+    label.file-drop:where([data-disabled="false"][data-over="false"]):hover {
+    background: white;
+    border-color: var(--ink);
+  }
 }
 .workspace label.file-drop[data-over="true"] {
   border: 1px dashed var(--orange);
