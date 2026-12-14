@@ -284,12 +284,20 @@ const sincronizar = admin
  * checked the first import. Payments made since the connection go next sync.
  */
 const ligarBaixas = admin
-  .input(z.object({ erp: z.enum(erpsBeta), versao: z.number().int() }))
+  .input(
+    z.object({
+      erp: z.enum(erpsBeta),
+      // The connection the admin reviewed: a replacement (disconnected and
+      // connected again, versao back to 0) is another one.
+      id: z.string(),
+      versao: z.number().int(),
+    }),
+  )
   .handler(async ({ context, input }) => {
     const row = await achar(context.tx, input.erp);
     // Reconnected after the admin looked: what they checked is not what
     // these credentials import.
-    if (row.versao !== input.versao) {
+    if (row.id !== input.id || row.versao !== input.versao) {
       throw new ORPCError("CONFLICT", {
         message:
           "A conexão mudou depois que você conferiu a importação. Confira de novo antes de ligar o envio de baixas.",
@@ -314,7 +322,7 @@ const ligarBaixas = admin
       .set({ baixasLigadas: true, proximaEm: new Date() })
       .where(
         and(
-          eq(erpConexao.id, row.id),
+          eq(erpConexao.id, input.id),
           eq(erpConexao.versao, input.versao),
           eq(erpConexao.baixasLigadas, false),
         ),

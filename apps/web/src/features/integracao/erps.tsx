@@ -205,7 +205,11 @@ function ErpCard({
   const { erp } = g;
   const [open, setOpen] = useState(initialOpen);
   const [confirm, setConfirm] = useState(false);
-  const [ligar, setLigar] = useState(false);
+  // The connection the admin reviewed: confirming binds to it, not to
+  // whatever the card shows after a poll.
+  const [ligar, setLigar] = useState<{ id: string; versao: number } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [authorization, setAuthorization] = useState<string | null>(null);
   // Pending after it once synced: Bling revoked the authorization.
@@ -285,15 +289,18 @@ function ErpCard({
               </div>
               {c.ultimaSincronizacao && (
                 <div>
-                  <Button disabled={busy} onClick={() => setLigar(true)}>
+                  <Button
+                    disabled={busy}
+                    onClick={() => setLigar({ id: c.id, versao: c.versao })}
+                  >
                     Ligar envio de baixas
                   </Button>
                 </div>
               )}
               <AlertDialog
-                open={ligar}
+                open={!!ligar}
                 onOpenChange={(v) => {
-                  if (!busy) setLigar(v);
+                  if (!busy && !v) setLigar(null);
                 }}
               >
                 <AlertDialogContent className="workspace modal [overflow-wrap:anywhere]">
@@ -319,9 +326,10 @@ function ErpCard({
                         run(async () => {
                           await api.ligarBaixas({
                             erp: erp as "totvs" | "sap",
-                            versao: c.versao,
+                            id: ligar?.id ?? "",
+                            versao: ligar?.versao ?? -1,
                           });
-                          setLigar(false);
+                          setLigar(null);
                           toast.success(
                             `Envio de baixas ligado. A próxima sincronização envia as baixas ao ${g.nome}.`,
                           );

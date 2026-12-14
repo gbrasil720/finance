@@ -1290,10 +1290,15 @@ describe.skipIf(!url)("conectores de ERP", () => {
             erp: string;
             recebeBaixas: boolean;
             baixasAguardando: boolean;
+            id: string;
             versao: number;
           }[];
         }>(erp().listar, {})
       ).conexoes.find((c) => c.erp === e);
+    const visto = async () => {
+      const c = await card();
+      return { id: c?.id, versao: c?.versao };
+    };
     expect(await card()).toMatchObject({
       recebeBaixas: false,
       baixasAguardando: true,
@@ -1307,7 +1312,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
     await expect(
       call(erp().ligarBaixas, {
         erp: "sap",
-        versao: (await card())?.versao,
+        ...(await visto()),
       }),
     ).rejects.toThrow(/primeira sincronização/);
     const linha = async () =>
@@ -1345,7 +1350,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
         erp().ligarBaixas,
         {
           erp: "sap",
-          versao: (await card())?.versao,
+          ...(await visto()),
         },
         leitor,
       ),
@@ -1353,7 +1358,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect(await auditoria()).toHaveLength(0);
     await call(erp().ligarBaixas, {
       erp: "sap",
-      versao: (await card())?.versao,
+      ...(await visto()),
     });
     const [registro] = await auditoria();
     expect(registro).toMatchObject({
@@ -1373,22 +1378,37 @@ describe.skipIf(!url)("conectores de ERP", () => {
     // Turning it on again changes nothing and logs nothing.
     await call(erp().ligarBaixas, {
       erp: "sap",
-      versao: (await card())?.versao,
+      ...(await visto()),
     });
     expect(await auditoria()).toHaveLength(1);
     // A reconnection (maybe another server) starts import-only again, and
     // what was imported before does not count for the new credentials.
-    const vista = (await card())?.versao as number;
+    const vista = await visto();
     await call(erp().conectar, credSap);
     expect(await card()).toMatchObject({ baixasAguardando: true });
     expect((await linha()).ultimaSincronizacao).toBeNull();
     await expect(
-      call(erp().ligarBaixas, { erp: "sap", versao: (await card())?.versao }),
+      call(erp().ligarBaixas, { erp: "sap", ...(await visto()) }),
     ).rejects.toThrow(/primeira sincronização/);
     await sync.sincronizarConexao(await linha());
     // The admin's screen still showed the old connection: refused.
     await expect(
-      call(erp().ligarBaixas, { erp: "sap", versao: vista }),
+      call(erp().ligarBaixas, { erp: "sap", ...vista }),
+    ).rejects.toThrow(/A conexão mudou/);
+    expect(await card()).toMatchObject({ baixasAguardando: true });
+
+    // Disconnected and connected again: versao starts over, but a card of
+    // the connection the admin reviewed before is still refused.
+    const antiga = await visto();
+    await call(erp().desconectar, { erp: "sap" });
+    await call(erp().conectar, credSap);
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ versao: antiga.versao as number })
+      .where(mod.eq(schema.erpConexao.id, (await linha()).id));
+    await sync.sincronizarConexao(await linha());
+    await expect(
+      call(erp().ligarBaixas, { erp: "sap", ...antiga }),
     ).rejects.toThrow(/A conexão mudou/);
     expect(await card()).toMatchObject({ baixasAguardando: true });
 
