@@ -317,12 +317,14 @@ function lerCte(xml: string, inf: Bloco): LeituraNfe {
   }
   const [grupo, endereco] = toma4
     ? [toma4, "enderToma"]
-    : ([
-        ["rem", "enderReme"],
-        ["exped", "enderExped"],
-        ["receb", "enderReceb"],
-        ["dest", "enderDest"],
-      ][Number(papel)] ?? ["", ""]);
+    : ((
+        [
+          ["rem", "enderReme"],
+          ["exped", "enderExped"],
+          ["receb", "enderReceb"],
+          ["dest", "enderDest"],
+        ] as const
+      )[Number(papel)] ?? ["", ""]);
   const tomador = parte(toma4 || bloco(corpo, grupo), endereco);
   if (!tomador.documento) throw new Error("CT-e sem tomador identificado");
   const emit = bloco(corpo, "emit");
