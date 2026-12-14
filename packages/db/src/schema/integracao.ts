@@ -1,10 +1,13 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { tenantPolicy } from "./audit";
@@ -105,6 +108,59 @@ export const webhookEndpoint = pgTable(
   },
   (t) => [
     index("webhook_endpoint_proxima_idx").on(t.proximaEm),
+    tenantPolicy(),
+  ],
+).enableRLS();
+
+/**
+ * A company's connection to its own ERP account (Omie, Bling, TOTVS Protheus,
+ * SAP Business One), with the company's credentials. `credenciais` is
+ * AES-256-GCM ciphertext (key ERP_CRED_KEY) and never leaves the server;
+ * `final` holds the last 4 characters of the main secret to tell them apart.
+ * Sync runs on a lease like the webhooks: due when `proxima_em` passes.
+ */
+export const erpConexao = pgTable(
+  "erp_conexao",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    erp: text("erp").notNull(),
+    // pendente: waiting for the Bling authorization; conectada; erro.
+    status: text("status").notNull(),
+    credenciais: text("credenciais").notNull(),
+    final: text("final").notNull(),
+    // SHA-256 of the OAuth state while the Bling authorization is pending.
+    oauthEstado: text("oauth_estado").unique(),
+    // titulosDesde cursor: payments made in Konto after it go back to the ERP.
+    cursorBaixas: text("cursor_baixas"),
+    proximaEm: timestamp("proxima_em", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    ultimaSincronizacao: timestamp("ultima_sincronizacao", {
+      withTimezone: true,
+    }),
+    ultimoResumo: text("ultimo_resumo"),
+    ultimoErro: text("ultimo_erro"),
+    criadoPor: text("criado_por").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("erp_conexao_org_erp_uidx").on(t.organizationId, t.erp),
+    check(
+      "erp_conexao_erp",
+      sql`${t.erp} in ('omie', 'bling', 'totvs', 'sap')`,
+    ),
+    check(
+      "erp_conexao_status",
+      sql`${t.status} in ('pendente', 'conectada', 'erro')`,
+    ),
+    index("erp_conexao_proxima_idx").on(t.proximaEm),
     tenantPolicy(),
   ],
 ).enableRLS();
