@@ -10,6 +10,7 @@ import {
   credenciaisInput,
   ehBeta,
   erps,
+  erpsBeta,
   finalDe,
   nomesErp,
   recebeBaixas,
@@ -230,6 +231,44 @@ const sincronizar = admin
     return { ok: true };
   });
 
+/**
+ * Beta connectors: turns on payments back to the ERP once the admin has
+ * checked the first import. Payments made since the connection go next sync.
+ */
+const ligarBaixas = admin
+  .input(z.object({ erp: z.enum(erpsBeta) }))
+  .handler(async ({ context, input }) => {
+    const row = await achar(context.tx, input.erp);
+    if (!recebeBaixas(decifrarCred(row))) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          input.erp === "sap"
+            ? "Informe a conta para baixas nas credenciais do SAP antes de ligar o envio."
+            : `O ${nomesErp[input.erp]} não recebe baixas do Konto.`,
+      });
+    }
+    if (!row.ultimaSincronizacao) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "Aguarde a primeira sincronização e confira o que foi importado antes de ligar o envio de baixas.",
+      });
+    }
+    const [ligada] = await context.tx
+      .update(erpConexao)
+      .set({ baixasLigadas: true, proximaEm: new Date() })
+      .where(
+        and(eq(erpConexao.id, row.id), eq(erpConexao.baixasLigadas, false)),
+      )
+      .returning({ id: erpConexao.id });
+    if (ligada) {
+      await log(context, "ligar_baixas", "erp", row.id, {
+        erp: input.erp,
+        resumo: row.ultimoResumo,
+      });
+    }
+    return { ok: true };
+  });
+
 /** Deletes the connection and its credentials. Imported data stays. */
 const desconectar = adminLeitura
   .input(erpInput)
@@ -250,5 +289,6 @@ export const erpModule = {
   autorizarBling,
   testar,
   sincronizar,
+  ligarBaixas,
   desconectar,
 };

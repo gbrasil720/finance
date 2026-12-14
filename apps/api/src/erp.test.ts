@@ -983,6 +983,139 @@ describe.skipIf(!url)("conectores de ERP", () => {
     ).toHaveLength(2);
   });
 
+  test("beta SAP: imports only until an admin turns payments on, audited", async () => {
+    const posts: string[] = [];
+    const json = (b: unknown, status = 200) => ({
+      status,
+      texto: JSON.stringify(b),
+      cookies: [],
+    });
+    sync.transporte.http = async (u, init = {}) => {
+      if (u.endsWith("/Login")) return json({ SessionId: "s" });
+      if (init.method === "POST") {
+        posts.push(u);
+        return json({ DocEntry: 77 }, 201);
+      }
+      if (u.includes("/BusinessPartners?"))
+        return json({
+          value: [
+            {
+              CardCode: "F1",
+              CardName: "Fornecedor Beta",
+              CardType: "cSupplier",
+            },
+          ],
+        });
+      if (u.includes("/PurchaseInvoices?"))
+        return json({
+          value: [
+            {
+              DocEntry: 4242,
+              DocNum: 4242,
+              CardCode: "F1",
+              DocDate: "2026-12-01",
+              DocDueDate: "2026-12-20",
+              DocTotal: 150,
+            },
+          ],
+        });
+      if (u.includes("/PurchaseInvoices(4242)"))
+        return json({ CardCode: "F1" });
+      return json({ value: [] });
+    };
+    const credSap = {
+      erp: "sap",
+      url: "https://sap.empresa.com.br:50000/b1s/v1",
+      companyDb: "SBO_BETA",
+      usuario: "manager",
+      senha: "s3nha",
+      contaBaixa: "1.01.01",
+    };
+    await call(erp().conectar, credSap);
+    const card = async (e = "sap") =>
+      (
+        await call<{
+          conexoes: {
+            erp: string;
+            recebeBaixas: boolean;
+            baixasAguardando: boolean;
+          }[];
+        }>(erp().listar, {})
+      ).conexoes.find((c) => c.erp === e);
+    expect(await card()).toMatchObject({
+      recebeBaixas: false,
+      baixasAguardando: true,
+    });
+    // Bling and Omie are not beta: payments go back from the start.
+    expect(await card("bling")).toMatchObject({
+      recebeBaixas: true,
+      baixasAguardando: false,
+    });
+    // Not before the admin has seen a first import.
+    await expect(call(erp().ligarBaixas, { erp: "sap" })).rejects.toThrow(
+      /primeira sincronização/,
+    );
+    const linha = async () =>
+      (
+        await mod.db
+          .select()
+          .from(schema.erpConexao)
+          .where(mod.eq(schema.erpConexao.organizationId, orgA))
+      ).find((r) => r.erp === "sap") as typeof schema.erpConexao.$inferSelect;
+
+    await sync.sincronizarConexao(await linha());
+    const nota = (await doErp()).find((t) => t.externoId === "sap:pinv:4242");
+    expect(nota).toBeDefined();
+    expect((await linha()).ultimoResumo).toMatch(/1 títulos/);
+    await call(mod.appRouter.pagar.pagar, {
+      ids: [nota?.id],
+      contaFinanceiraId: await conta(),
+      data: "2026-12-15",
+    });
+    // Paid in Konto, payments off: nothing goes to SAP, no marker.
+    await sync.sincronizarConexao(await linha());
+    expect(posts).toEqual([]);
+    expect(await marcas(nota?.id as string)).toEqual([]);
+
+    const auditoria = async () =>
+      (
+        await mod.db
+          .select()
+          .from(mod.auditLog)
+          .where(mod.eq(mod.auditLog.entityId, (await linha()).id))
+      ).filter((a) => a.action === "ligar_baixas");
+    // Only admins turn it on.
+    await expect(
+      call(erp().ligarBaixas, { erp: "sap" }, leitor),
+    ).rejects.toThrow();
+    expect(await auditoria()).toHaveLength(0);
+    await call(erp().ligarBaixas, { erp: "sap" });
+    const [registro] = await auditoria();
+    expect(registro).toMatchObject({
+      organizationId: orgA,
+      userId: await usuarioAdmin(),
+    });
+    expect(await card()).toMatchObject({
+      recebeBaixas: true,
+      baixasAguardando: false,
+    });
+    // The payment made meanwhile goes now, once.
+    await sync.sincronizarConexao(await linha());
+    expect(posts.filter((p) => p.endsWith("/VendorPayments"))).toHaveLength(1);
+    expect(await marcas(nota?.id as string)).toMatchObject([
+      { status: "enviada", externoId: "77" },
+    ]);
+    // Turning it on again changes nothing and logs nothing.
+    await call(erp().ligarBaixas, { erp: "sap" });
+    expect(await auditoria()).toHaveLength(1);
+    // A reconnection (maybe another server) starts import-only again.
+    await call(erp().conectar, credSap);
+    expect(await card()).toMatchObject({ baixasAguardando: true });
+
+    await call(erp().desconectar, { erp: "sap" });
+    sync.transporte.http = omie;
+  });
+
   test("passwords keep their spaces; identifiers and URLs are trimmed", async () => {
     const { credenciaisInput } = await import(
       "./modules/integracao/erp/adaptadores"
