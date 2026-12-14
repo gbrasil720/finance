@@ -783,7 +783,26 @@ describe.skipIf(!url)("conectores de ERP", () => {
       .update(schema.erpConexao)
       .set({ proximaEm: vencida })
       .where(mod.eq(schema.erpConexao.id, row.id));
-    await sync.sincronizarErps();
+    // Scoped to this company: other tenants' due connections in the shared
+    // test database must not run against this test's fake Bling.
+    // Its other connections are kept out so only the Bling row is in play.
+    const outras = (
+      await mod.db
+        .select()
+        .from(schema.erpConexao)
+        .where(mod.eq(schema.erpConexao.organizationId, orgA))
+    ).filter((r) => r.id !== row.id);
+    for (const o of outras)
+      await mod.db
+        .update(schema.erpConexao)
+        .set({ proximaEm: new Date(Date.now() + 3_600_000) })
+        .where(mod.eq(schema.erpConexao.id, o.id));
+    expect(await sync.sincronizarErps(sync.transporte.http, orgA)).toBe(0);
+    for (const o of outras)
+      await mod.db
+        .update(schema.erpConexao)
+        .set({ proximaEm: o.proximaEm })
+        .where(mod.eq(schema.erpConexao.id, o.id));
     expect((await bling()).proximaEm.getTime()).toBe(vencida.getTime());
     expect((await bling()).emExecucao).toBeNull();
     await mod.db

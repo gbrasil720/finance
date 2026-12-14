@@ -211,7 +211,11 @@ export async function concluirBling(
  * Claims due connections across companies (lease like the webhooks) and
  * syncs each. Called every 30 s by the server.
  */
-export async function sincronizarErps(http: Http = transporte.http) {
+export async function sincronizarErps(
+  http: Http = transporte.http,
+  /** Tests: only this company's connections (the database is shared). */
+  soDe?: string,
+) {
   const devidas = await db
     .update(erpConexao)
     .set({
@@ -228,6 +232,7 @@ export async function sincronizarErps(http: Http = transporte.http) {
             and(
               lte(erpConexao.proximaEm, sql`now()`),
               ne(erpConexao.status, "pendente"),
+              soDe ? eq(erpConexao.organizationId, soDe) : undefined,
               or(
                 isNull(erpConexao.emExecucao),
                 lt(erpConexao.emExecucao, sql`now() - interval '2 hours'`),
