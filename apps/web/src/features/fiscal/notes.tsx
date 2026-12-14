@@ -1,10 +1,14 @@
+import { type ClasseItem, classesItem } from "@gestor-financeiro/auth/fiscal";
+import { Badge } from "@gestor-financeiro/ui/components/badge";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
-import { Table } from "@gestor-financeiro/ui/components/table";
-import { useQuery } from "@tanstack/react-query";
+import { Checkbox } from "@gestor-financeiro/ui/components/checkbox";
+import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { toast } from "sonner";
 import { client } from "@/utils/orpc";
-import { Retry } from "../company/common";
+import { friendlyError, Retry } from "../company/common";
 import { Modal } from "../company/modal";
 import { Money } from "../tesouraria/shared";
 import { Importer } from "./importer";
@@ -20,23 +24,51 @@ const taxes = {
   pis: "PIS",
   cofins: "Cofins",
 };
+const labels = {
+  credito: "Crédito",
+  devolucao: "Devolução",
+  receita: "Receita",
+  outro: "Outro",
+} satisfies Record<ClasseItem, string>;
+
 function Items({
+  edit,
   company,
   note,
   close,
 }: {
+  edit: boolean;
   company: string;
   note: Note;
   close: () => void;
 }) {
+  const cache = useQueryClient();
+  const itemsKey = ["fiscal", company, "itens", note.id];
+  const save = useMutation({
+    mutationFn: (input: Parameters<typeof client.fiscal.reclassificar>[0]) =>
+      client.fiscal.reclassificar(input),
+    onSuccess: async () => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: itemsKey }),
+        cache.invalidateQueries({ queryKey: ["fiscal", company, "apuracao"] }),
+      ]);
+    },
+    onError: (error) =>
+      toast.error(friendlyError(error) ?? "Não foi possível ajustar o item."),
+  });
+  const options =
+    note.lado === "entrada" ? classesItem.entrada : classesItem.saida;
+  const adjustment = (value: string | null) =>
+    options.find((option) => option === value) ?? null;
+  const disabled = !edit || !!note.canceladaEm || save.isPending;
   const { data, isError } = useQuery({
-    queryKey: ["fiscal", company, "itens", note.id],
+    queryKey: itemsKey,
     queryFn: () => client.fiscal.itens({ id: note.id }),
   });
   return (
     <Modal
       title={`NF-e nº ${note.numero} · Série ${note.serie}`}
-      busy={false}
+      busy={save.isPending}
       close={close}
     >
       <div className="min-w-0 text-sm wrap-anywhere">
@@ -55,42 +87,80 @@ function Items({
       ) : !data.length ? (
         <p>Esta nota não tem itens.</p>
       ) : (
-        <div className="budget-scroll min-w-0 wrap-anywhere">
-          <Table aria-label="Itens da nota">
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>NCM</th>
-                <th>CFOP</th>
-                <th>CST</th>
-                <th>Valor</th>
-                {Object.values(taxes).map((label) => (
-                  <th key={label}>{label}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((item) => (
-                <tr key={item.n}>
-                  <th scope="row">
+        <ol
+          aria-label="Itens da nota"
+          className="min-w-0 divide-y border-y text-sm wrap-anywhere"
+        >
+          {data.map((item) => (
+            <li key={item.id} className="grid min-w-0 gap-3 py-4">
+              <div>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <strong className="min-w-0 flex-[1_1_150px]">
                     {item.n}. {item.descricao}
-                  </th>
-                  <td>{item.ncm}</td>
-                  <td>{item.cfop}</td>
-                  <td>{item.cst}</td>
-                  <td>
-                    <Money value={item.valor} />
-                  </td>
-                  {(Object.keys(taxes) as (keyof typeof taxes)[]).map((key) => (
-                    <td key={key}>
-                      <Money value={item[key]} />
-                    </td>
+                  </strong>
+                  <Money value={item.valor} />
+                </div>
+                <p className="mt-1 text-xs text-stone-600">
+                  NCM {item.ncm} · CFOP {item.cfop} · CST {item.cst}
+                </p>
+              </div>
+              <div className="grid min-w-0 gap-2">
+                <div className="flex items-center justify-between">
+                  Classe
+                  {(item.classe !== null ||
+                    item.incluiTotalAjuste !== null) && (
+                    <Badge variant="secondary">Ajustado</Badge>
+                  )}
+                </div>
+                <Select
+                  aria-label={`Classe do item ${item.n}`}
+                  disabled={disabled}
+                  value={item.classe ?? item.sugerida}
+                  onValueChange={(value) =>
+                    save.mutate({
+                      id: item.id,
+                      classe:
+                        value === item.sugerida ? null : adjustment(value),
+                      incluiTotal: item.incluiTotalAjuste,
+                    })
+                  }
+                >
+                  {options.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {labels[value]}
+                      {value === item.sugerida ? " (padrão do CFOP)" : ""}
+                    </SelectItem>
                   ))}
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        </div>
+                </Select>
+                <label className="grid-cols-[auto_1fr] items-center py-1">
+                  <Checkbox
+                    disabled={disabled}
+                    checked={item.incluiTotalAjuste ?? item.incluiTotal}
+                    onCheckedChange={(checked) =>
+                      save.mutate({
+                        id: item.id,
+                        classe: adjustment(item.classe),
+                        incluiTotal:
+                          checked === item.incluiTotal ? null : checked,
+                      })
+                    }
+                  />
+                  Entra no total de produtos
+                </label>
+              </div>
+              <dl className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:grid-cols-3">
+                {(Object.keys(taxes) as (keyof typeof taxes)[]).map((key) => (
+                  <div key={key}>
+                    <dt className="text-stone-600">{taxes[key]}</dt>
+                    <dd>
+                      <Money value={item[key]} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ol>
       )}
       <strong>
         Total da nota · <Money value={note.total} />
@@ -98,7 +168,12 @@ function Items({
     </Modal>
   );
 }
-export function Notes({ company, mes, write }: Period) {
+export function Notes({
+  company,
+  mes,
+  write,
+  edit,
+}: Period & { edit: boolean }) {
   const [filter, setFilter] = useState("todas");
   const [note, select] = useState<Note>();
   const { data, isError } = useQuery({
@@ -205,7 +280,12 @@ export function Notes({ company, mes, write }: Period) {
         </>
       )}
       {note && (
-        <Items company={company} note={note} close={() => select(undefined)} />
+        <Items
+          edit={edit}
+          company={company}
+          note={note}
+          close={() => select(undefined)}
+        />
       )}
     </>
   );

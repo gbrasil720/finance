@@ -148,14 +148,34 @@ describe.skipIf(!url)("webhooks de saída e limite da API", () => {
     expect(await call(w.listar, {})).toEqual([]);
   });
 
-  test("API keys: 300 requests per minute", async () => {
+  test("API keys: 300 requests per minute, shared in Postgres", async () => {
     const { dentroDoLimite, LIMITE_POR_MINUTO } = await import(
       "./modules/integracao/api"
     );
-    const t0 = 1_000_000;
-    for (let i = 0; i < LIMITE_POR_MINUTO; i++)
-      expect(dentroDoLimite("k", t0)).toBe(true);
-    expect(dentroDoLimite("k", t0 + 1000)).toBe(false);
-    expect(dentroDoLimite("k", t0 + 60_000)).toBe(true);
+    const { chaveApi } = await import(
+      "@gestor-financeiro/db/schema/integracao"
+    );
+    const [chave] = await mod.db
+      .insert(chaveApi)
+      .values({ organizationId: orgId, nome: "t", prefixo: "gf_t", hash: run })
+      .returning();
+    const id = chave?.id as string;
+    const t0 = new Date("2026-12-14T10:00:05Z");
+    // Concurrent requests (as from several instances): exactly 300 pass.
+    const r = await Promise.all(
+      Array.from({ length: LIMITE_POR_MINUTO + 20 }, () =>
+        dentroDoLimite(id, t0),
+      ),
+    );
+    expect(r.filter(Boolean)).toHaveLength(LIMITE_POR_MINUTO);
+    expect(await dentroDoLimite(id, new Date("2026-12-14T10:00:59Z"))).toBe(
+      false,
+    );
+    // Next minute: a new window.
+    expect(await dentroDoLimite(id, new Date("2026-12-14T10:01:00Z"))).toBe(
+      true,
+    );
+    // Without a time, the database clock decides.
+    expect(await dentroDoLimite(id)).toBe(true);
   });
 });

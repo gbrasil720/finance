@@ -48,13 +48,22 @@ const CREDITO = new Set(
 );
 const RECEITA_EXTRA = new Set("651 652 653 654 655 656 667 932 933".split(" "));
 
+export const classesItem = {
+  entrada: ["credito", "devolucao", "outro"],
+  saida: ["receita", "devolucao", "outro"],
+} as const;
+export type ClasseItem = (typeof classesItem)[keyof typeof classesItem][number];
+
 /**
- * What an item means for the taxes of the company.
- * ponytail: a purchase is taken at the supplier's CFOP (a sale for resale is
- * credited even if the company uses it itself); let people reclassify items
- * when an accountant asks for it.
+ * What an item means for the taxes of the company, by default.
+ * A purchase is taken at the supplier's CFOP (a sale for resale is credited
+ * even if the company uses it itself); the accountant can override it per
+ * item (documento_item.classe, see fiscal.reclassificar).
  */
-export function classeCfop(cfop: string, lado: "entrada" | "saida") {
+export function classeCfop(
+  cfop: string,
+  lado: "entrada" | "saida",
+): ClasseItem {
   const op = cfop.slice(1);
   if (lado === "entrada") {
     if (DEVOLUCAO_ENTRADA.has(op)) return "devolucao";
@@ -67,7 +76,7 @@ export function classeCfop(cfop: string, lado: "entrada" | "saida") {
   return receita ? "receita" : "outro";
 }
 
-/** Folds item sums (by month, side and CFOP) into the months' totals. */
+/** Folds item sums (by month, side, CFOP and override) into the months' totals. */
 export function totaisPorMes(
   linhas: {
     mes: string;
@@ -76,12 +85,13 @@ export function totaisPorMes(
     valor: number;
     icms: number;
     ipi: number;
+    classe?: ClasseItem | null; // override; null = by CFOP
   }[],
 ) {
   const meses = new Map<string, TotaisMes>();
   for (const l of linhas) {
     const m = meses.get(l.mes) ?? vazio(l.mes);
-    const classe = classeCfop(l.cfop, l.lado);
+    const classe = l.classe ?? classeCfop(l.cfop, l.lado);
     if (l.lado === "saida") {
       m.saida.icms += l.icms;
       m.saida.ipi += l.ipi;

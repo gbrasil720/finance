@@ -11,6 +11,7 @@ import {
 import {
   chaveApi,
   integracaoLog,
+  limiteApi,
 } from "@gestor-financeiro/db/schema/integracao";
 import { titulo } from "@gestor-financeiro/db/schema/pagar";
 import { recordAudit, type Tx, withTenant } from "@gestor-financeiro/db/tenant";
@@ -32,21 +33,27 @@ type Ctx = {
 };
 
 export const LIMITE_POR_MINUTO = 300;
-const janelas = new Map<string, { inicio: number; n: number }>();
 
 /**
- * Fixed one-minute window per key.
- * ponytail: in memory, per process; move to Postgres or Redis when the API
- * runs on more than one instance.
+ * Fixed one-minute window per key, counted in Postgres so every instance
+ * shares it. The upsert is atomic (the conflicting row is locked), and the
+ * key's single row is reset when the window turns: nothing to clean up.
+ * `agora` is for tests; by default the database clock decides the window.
  */
-export function dentroDoLimite(chaveId: string, agora = Date.now()) {
-  const j = janelas.get(chaveId);
-  if (!j || agora - j.inicio >= 60_000) {
-    janelas.set(chaveId, { inicio: agora, n: 1 });
-    return true;
-  }
-  j.n++;
-  return j.n <= LIMITE_POR_MINUTO;
+export async function dentroDoLimite(chaveId: string, agora?: Date) {
+  const janela = sql`date_trunc('minute', ${agora ?? sql`now()`}::timestamptz)`;
+  const [r] = await db
+    .insert(limiteApi)
+    .values({ chaveId, janela, n: 1 })
+    .onConflictDoUpdate({
+      target: limiteApi.chaveId,
+      set: {
+        janela: sql`excluded.janela`,
+        n: sql`case when ${limiteApi.janela} = excluded.janela then ${limiteApi.n} + 1 else 1 end`,
+      },
+    })
+    .returning({ n: limiteApi.n });
+  return (r?.n ?? 0) <= LIMITE_POR_MINUTO;
 }
 
 /**
@@ -72,7 +79,7 @@ const api = os
       throw new ORPCError("UNAUTHORIZED", { message: "Chave de API inválida" });
     }
     const chave = achada;
-    if (!dentroDoLimite(chave.id)) {
+    if (!(await dentroDoLimite(chave.id))) {
       throw new ORPCError("TOO_MANY_REQUESTS", {
         status: 429,
         message: `Limite de ${LIMITE_POR_MINUTO} requisições por minuto por chave`,

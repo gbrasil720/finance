@@ -7,12 +7,18 @@ const CNPJ = "11222333000181";
 
 const nfe = (
   n: number,
-  o: { emit: string; dest: string; icms: string; vProd: string },
+  o: {
+    emit: string;
+    dest: string;
+    icms: string;
+    vProd: string;
+    dia?: string;
+  },
 ) => {
   const chave = `352611${o.emit}55001${String(n).padStart(9, "0")}1${String(n).padStart(9, "0")}`;
   return {
     chave,
-    xml: `<nfeProc><NFe><infNFe Id="NFe${chave}"><ide><mod>55</mod><serie>1</serie><nNF>${n}</nNF><dhEmi>2026-11-10T10:00:00-03:00</dhEmi><tpNF>1</tpNF></ide>
+    xml: `<nfeProc><NFe><infNFe Id="NFe${chave}"><ide><mod>55</mod><serie>1</serie><nNF>${n}</nNF><dhEmi>${o.dia ?? "2026-11-10"}T10:00:00-03:00</dhEmi><tpNF>1</tpNF></ide>
 <emit><CNPJ>${o.emit}</CNPJ><xNome>Emitente</xNome></emit><dest><CNPJ>${o.dest}</CNPJ><xNome>Destino</xNome></dest>
 <det nItem="1"><prod><xProd>Item</xProd><NCM>11010010</NCM><CFOP>5102</CFOP><vProd>${o.vProd}</vProd></prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS></ICMS00></ICMS></imposto></det>
 <total><ICMSTot><vBC>${o.vProd}</vBC><vICMS>${o.icms}</vICMS><vProd>${o.vProd}</vProd><vNF>${o.vProd}</vNF></ICMSTot></total></infNFe></NFe>
@@ -162,5 +168,118 @@ describe.skipIf(!url)("fiscal", () => {
     expect(
       await call(mod.appRouter.fiscal.apuracao, { mes: "2026-11" }),
     ).toMatchObject({ regime: "presumido" });
+  });
+
+  test("the accountant reclassifies items until a guide is launched", async () => {
+    const f = mod.appRouter.fiscal;
+    const dia = "2026-12-10";
+    const venda = nfe(20, {
+      emit: CNPJ,
+      dest: "99888777000166",
+      icms: "180.00",
+      vProd: "1000.00",
+      dia,
+    });
+    const compra = nfe(21, {
+      emit: "99888777000166",
+      dest: CNPJ,
+      icms: "90.00",
+      vProd: "500.00",
+      dia,
+    });
+    await call(f.importar, {
+      arquivos: [
+        { nome: "v.xml", xml: venda.xml },
+        { nome: "c.xml", xml: compra.xml },
+      ],
+    });
+    type Item = {
+      id: string;
+      classe: string | null;
+      sugerida: string;
+      incluiTotalAjuste: boolean | null;
+    };
+    const item = async (mes: string, lado: string) => {
+      const docs = await call<{ id: string }[]>(f.listar, { mes, lado });
+      return (await call<Item[]>(f.itens, { id: docs[0]?.id }))[0] as Item;
+    };
+    const linha = async (tributo: string) =>
+      (
+        await call<{
+          linhas: { tributo: string; debito: number; credito: number }[];
+        }>(f.apuracao, { mes: "2026-12" })
+      ).linhas.find((l) => l.tributo === tributo);
+    const vendido = await item("2026-12", "saida");
+    const comprado = await item("2026-12", "entrada");
+    expect(comprado).toMatchObject({ classe: null, sugerida: "credito" });
+    expect(await linha("icms")).toMatchObject({ debito: 18000, credito: 9000 });
+
+    // Used by the company itself: no credit.
+    expect(
+      await call(f.reclassificar, {
+        id: comprado.id,
+        classe: "outro",
+        incluiTotal: null,
+      }),
+    ).toMatchObject({ classe: "outro", sugerida: "credito" });
+    expect(await linha("icms")).toMatchObject({ credito: 0 });
+    await expect(
+      call(f.reclassificar, {
+        id: comprado.id,
+        classe: "receita",
+        incluiTotal: null,
+      }),
+    ).rejects.toThrow(/inválida para nota de entrada/);
+
+    // An old note without indTot: the item stays out of the revenue base.
+    await call(f.reclassificar, {
+      id: vendido.id,
+      classe: null,
+      incluiTotal: false,
+    });
+    expect(await linha("pis")).toMatchObject({ debito: 0 });
+    expect(await item("2026-12", "saida")).toMatchObject({
+      incluiTotalAjuste: false,
+    });
+    // null goes back to the XML / CFOP.
+    for (const id of [vendido.id, comprado.id]) {
+      await call(f.reclassificar, { id, classe: null, incluiTotal: null });
+    }
+    expect(await linha("pis")).toMatchObject({ debito: 650 });
+    expect(await linha("icms")).toMatchObject({ credito: 9000 });
+
+    // A launched guide of the month (or a later one) blocks it.
+    const guia = await call<{ id: string }>(f.lancarGuia, {
+      mes: "2026-12",
+      tributo: "pis",
+    });
+    const reclassificar = (id: string) =>
+      call(f.reclassificar, { id, classe: "outro", incluiTotal: null });
+    await expect(reclassificar(comprado.id)).rejects.toThrow(
+      /Cancele antes as guias já lançadas de 12\/2026/,
+    );
+    const novembro = await item("2026-11", "entrada");
+    await expect(reclassificar(novembro.id)).rejects.toThrow(
+      /11\/2026, 12\/2026/,
+    );
+    await call(mod.appRouter.pagar.cancelar, { id: guia.id });
+    await expect(reclassificar(comprado.id)).resolves.toBeTruthy();
+
+    // Cancelled notes stay as they are.
+    const cancelada = await item("2026-11", "saida");
+    await expect(
+      call(f.reclassificar, {
+        id: cancelada.id,
+        classe: "outro",
+        incluiTotal: null,
+      }),
+    ).rejects.toThrow(/Nota cancelada/);
+
+    const { auditLog } = await import("@gestor-financeiro/db/schema/audit");
+    const logs = await mod.db
+      .select()
+      .from(auditLog)
+      .where(mod.eq(auditLog.entityId, comprado.id));
+    expect(logs.map((l) => l.action)).toContain("reclassificar");
   });
 });
