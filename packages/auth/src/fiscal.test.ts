@@ -56,6 +56,7 @@ test("ICMS credit carries to the next month", () => {
     debito: 1800,
     credito: 0,
     saldoAnterior: 720,
+    retido: 0,
     aRecolher: 1080,
     saldoCredor: 0,
   });
@@ -241,4 +242,34 @@ test("ISS by município: own when not withheld, withheld on services taken", () 
     "iss_retido",
   ]);
   expect(vencimentoPadrao("2026-12", "iss")).toBe("2027-01-10");
+});
+
+test("PIS/COFINS withheld by tomadores reduce what is due; excess carries", () => {
+  const servico = (mes: string, pis: number, cofins: number): L => ({
+    ...item(mes, "saida", "5933", 100000),
+    pisRetido: pis,
+    cofinsRetido: cofins,
+  });
+  // 0.65% of 100000 = 650, but 800 was withheld: 150 carries.
+  const meses = totaisPorMes([
+    servico("2026-10", 800, 3000),
+    servico("2026-11", 0, 0),
+  ]);
+  expect(linha(apurar("presumido", meses, "2026-10"), "pis")).toMatchObject({
+    debito: 650,
+    retido: 800,
+    aRecolher: 0,
+    saldoCredor: 150,
+  });
+  expect(linha(apurar("presumido", meses, "2026-11"), "pis")).toMatchObject({
+    saldoAnterior: 150,
+    retido: 0,
+    aRecolher: 500,
+  });
+  // COFINS 3% of 100000 = 3000, fully withheld.
+  expect(linha(apurar("presumido", meses, "2026-10"), "cofins")).toMatchObject({
+    retido: 3000,
+    aRecolher: 0,
+    saldoCredor: 0,
+  });
 });

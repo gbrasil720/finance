@@ -24,6 +24,8 @@ export type TotaisMes = {
     devolucao: number; // returns of purchases: reduce purchase credits
     ibs: number; // destacado on every issued note (LC 214/2025)
     cbs: number;
+    pisRetido: number; // withheld by the tomador on services rendered
+    cofinsRetido: number;
   };
   entrada: {
     icms: number; // creditable: purchases for resale/production and returns
@@ -99,6 +101,8 @@ export function totaisPorMes(
     classe?: ClasseItem | null; // override; null = by CFOP
     ibs?: number;
     cbs?: number;
+    pisRetido?: number; // NFS-e prestadas: withheld by the tomador
+    cofinsRetido?: number;
   }[],
 ) {
   const meses = new Map<string, TotaisMes>();
@@ -109,6 +113,8 @@ export function totaisPorMes(
     m[l.lado].ibs += l.ibs ?? 0;
     m[l.lado].cbs += l.cbs ?? 0;
     if (l.lado === "saida") {
+      m.saida.pisRetido += l.pisRetido ?? 0;
+      m.saida.cofinsRetido += l.cofinsRetido ?? 0;
       m.saida.icms += l.icms;
       m.saida.ipi += l.ipi;
       if (classe === "receita") m.saida.receita += l.valor;
@@ -129,6 +135,7 @@ export type LinhaApuracao = {
   debito: number;
   credito: number;
   saldoAnterior: number; // credit carried from earlier months
+  retido: number; // withheld at source by tomadores (PIS/COFINS only)
   aRecolher: number;
   saldoCredor: number; // credit carried to the next month
 };
@@ -143,8 +150,10 @@ const ALIQUOTAS = {
  * Debits on sales minus credits on purchases, with credit balances carried
  * month to month. ICMS/IPI use the amounts on the notes; PIS/COFINS apply the
  * regime's rate to sales net of returns (and, in the Real, to creditable
- * purchases net of returns). Simples and MEI pay through the DAS,
- * so they get no lines (null).
+ * purchases net of returns). PIS/COFINS withheld by tomadores on services
+ * rendered are an advance of the month's tax (Lei 10.833/03 art. 30 and 36):
+ * they reduce what is due, and any excess carries like a credit. Simples and
+ * MEI pay through the DAS, so they get no lines (null).
  */
 export function apurar(
   regime: RegimeTributario,
@@ -177,16 +186,24 @@ export function apurar(
         Math.round(credito * aliq.cofins),
       ],
     } as Record<Tributo, [number, number]>;
+    const retidos: Record<Tributo, number> = {
+      icms: 0,
+      ipi: 0,
+      pis: m.saida.pisRetido,
+      cofins: m.saida.cofinsRetido,
+    };
     linhas = tributos.map((t) => {
       const [debito, credito] = base[t];
       const saldoAnterior = saldo[t];
-      const resto = debito - credito - saldoAnterior;
+      const retido = retidos[t];
+      const resto = debito - credito - saldoAnterior - retido;
       saldo[t] = Math.max(0, -resto);
       return {
         tributo: t,
         debito,
         credito,
         saldoAnterior,
+        retido,
         aRecolher: Math.max(0, resto),
         saldoCredor: saldo[t],
       };
@@ -198,12 +215,21 @@ export function apurar(
 function vazio(mes: string): TotaisMes {
   return {
     mes,
-    saida: { icms: 0, ipi: 0, receita: 0, devolucao: 0, ibs: 0, cbs: 0 },
+    saida: {
+      icms: 0,
+      ipi: 0,
+      receita: 0,
+      devolucao: 0,
+      ibs: 0,
+      cbs: 0,
+      pisRetido: 0,
+      cofinsRetido: 0,
+    },
     entrada: { icms: 0, ipi: 0, base: 0, devolucao: 0, ibs: 0, cbs: 0 },
   };
 }
 
-export type LinhaReforma = Omit<LinhaApuracao, "tributo"> & {
+export type LinhaReforma = Omit<LinhaApuracao, "tributo" | "retido"> & {
   tributo: "cbs" | "ibs";
   nome: string;
   aliquota: number | null; // test rate (percent) in 2026; null afterwards
