@@ -31,6 +31,13 @@ export type Participante = {
   numero: string;
   bairro: string;
 };
+/** CT-e route and contract (SPED D100); see Transporte in auth/nfe. */
+export type Transporte = {
+  origem: string;
+  destino: string;
+  tipo: "0" | "1";
+  frete: "0" | "1" | "2";
+};
 // Rate in percent, as on the XML (pIBSUF, pCBS: up to 4 decimals).
 const aliquota = (nome: string) =>
   numeric(nome, { precision: 7, scale: 4, mode: "number" })
@@ -66,6 +73,8 @@ export const documentoFiscal = pgTable(
     // The other party's registration (IE, address), for SPED 0150.
     // null on notes imported before it was read.
     participante: jsonb("participante").$type<Participante>(),
+    // CT-e only; null on CT-e imported before it was read (import again).
+    transporte: jsonb("transporte").$type<Transporte>(),
     total: centavos("total"),
     produtos: centavos("produtos"),
     baseIcms: centavos("base_icms"),
