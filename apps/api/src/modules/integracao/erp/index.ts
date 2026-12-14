@@ -1,7 +1,7 @@
 import { erpConexao } from "@gestor-financeiro/db/schema/integracao";
 import { env } from "@gestor-financeiro/env/server";
 import { ORPCError } from "@orpc/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { can, exige } from "../../../index";
 import { log } from "../../helpers";
@@ -196,10 +196,27 @@ const sincronizar = admin
         message: "Autorize o Konto no Bling antes de sincronizar",
       });
     }
-    await context.tx
+    // A run going on now would overwrite this with its own schedule: say
+    // so instead of acknowledging a request that would be dropped.
+    const [pedido] = await context.tx
       .update(erpConexao)
       .set({ proximaEm: new Date() })
-      .where(eq(erpConexao.id, row.id));
+      .where(
+        and(
+          eq(erpConexao.id, row.id),
+          or(
+            isNull(erpConexao.emExecucao),
+            lt(erpConexao.emExecucao, sql`now() - interval '2 hours'`),
+          ),
+        ),
+      )
+      .returning({ id: erpConexao.id });
+    if (!pedido) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Uma sincronização está em andamento. Peça outra quando ela terminar.",
+      });
+    }
     await log(context, "sincronizar", "erp", row.id, { erp: input.erp });
     return { ok: true };
   });

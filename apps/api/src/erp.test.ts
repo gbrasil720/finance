@@ -625,6 +625,38 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect((await conexao()).proximaEm).toEqual(antes);
   });
 
+  test("a manual sync is refused while a run holds the connection", async () => {
+    const omieAgora = async () =>
+      (
+        await mod.db
+          .select()
+          .from(schema.erpConexao)
+          .where(mod.eq(schema.erpConexao.organizationId, orgA))
+      ).find((r) => r.erp === "omie") as typeof schema.erpConexao.$inferSelect;
+    const c = await omieAgora();
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ emExecucao: new Date() })
+      .where(mod.eq(schema.erpConexao.id, c.id));
+    await expect(call(erp().sincronizar, { erp: "omie" })).rejects.toThrow(
+      /em andamento/,
+    );
+    expect((await omieAgora()).proximaEm).toEqual(c.proximaEm);
+    // A lease left by a crashed run (over 2 h) does not block it.
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ emExecucao: new Date(Date.now() - 3 * 3_600_000) })
+      .where(mod.eq(schema.erpConexao.id, c.id));
+    await call(erp().sincronizar, { erp: "omie" });
+    expect((await omieAgora()).proximaEm.getTime()).toBeLessThanOrEqual(
+      Date.now(),
+    );
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ emExecucao: null })
+      .where(mod.eq(schema.erpConexao.id, c.id));
+  });
+
   test("disconnect removes credentials and keeps imported data", async () => {
     await expect(
       call(erp().desconectar, { erp: "omie" }, leitor),
