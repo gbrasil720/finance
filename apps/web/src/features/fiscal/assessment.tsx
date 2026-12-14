@@ -258,7 +258,14 @@ export function Assessment({ company, mes, write, admin }: Period) {
               {data.linhas.map((line) => {
                 return (
                   <tr key={line.tributo}>
-                    <th scope="row">{line.nome}</th>
+                    <th scope="row">
+                      {line.nome}
+                      {line.retido > 0 && (
+                        <span className="block text-xs font-normal text-stone-600">
+                          Retido na fonte <Money value={line.retido} />
+                        </span>
+                      )}
+                    </th>
                     <td>
                       <Money value={line.debito} />
                     </td>
