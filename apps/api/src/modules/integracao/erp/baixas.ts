@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { erpBaixa } from "@gestor-financeiro/db/schema/integracao";
 import { titulo } from "@gestor-financeiro/db/schema/pagar";
 import { withTenant } from "@gestor-financeiro/db/tenant";
-import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { brutoSql } from "../../pagar/retencoes";
 import { titulosDesde } from "../api";
 import type { Adaptador, Baixa } from "./tipos";
@@ -246,6 +246,15 @@ async function conciliar(
       );
       return 0;
     }
+    if (atual.tentativas >= MAX_TENTATIVAS) {
+      // Sent this many times without an answer: no more sends. Kept and
+      // reported on every sync until someone checks the ERP.
+      await atualizar(c.org, atual.id, { status: "incerta" });
+      c.avisos.push(
+        `confira no ERP a baixa de ${t.descricao} de ${atual.pagoEm}: ${MAX_TENTATIVAS} envios sem resposta`,
+      );
+      return 0;
+    }
   } else {
     await atualizar(c.org, atual.id, { status: "enviando" });
   }
@@ -358,10 +367,9 @@ export async function devolverBaixas(
           eq(erpBaixa.erp, conexao.erp),
           eq(erpBaixa.conta, conexao.conta),
           or(
-            and(
-              inArray(erpBaixa.status, ["enviando", "falhou"]),
-              lt(erpBaixa.tentativas, MAX_TENTATIVAS),
-            ),
+            // Past MAX_TENTATIVAS too: reported on every sync, never
+            // dropped in silence.
+            inArray(erpBaixa.status, ["enviando", "falhou"]),
             // Unknown whether it reached the ERP: reported every sync.
             eq(erpBaixa.status, "incerta"),
             // A reversal the ERP refused: tried again (and reported) on

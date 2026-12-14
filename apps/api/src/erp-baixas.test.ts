@@ -440,6 +440,34 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     expect(r.avisos.join()).toMatch(/outra conta do ERP/);
   });
 
+  test("a payment that keeps failing is reported on every sync, never dropped", async () => {
+    // Refused every time (a clear answer from the ERP).
+    const recusa = await titulo("t1");
+    const recusado = falso();
+    recusado.responder(() => {
+      throw new tipos.ErroErp("Conta bloqueada no ERP");
+    });
+    for (let i = 0; i < 7; i++) {
+      const r = await rodar("t1", recusado.a, undefined, i ? agora() : null);
+      expect(r.avisos.join()).toMatch(/Conta bloqueada/);
+    }
+    expect(recusado.recebidas).toHaveLength(5);
+    expect((await marcas(recusa))[0]).toMatchObject({ status: "falhou" });
+
+    // No answer every time: after 5 sends it waits for someone to check.
+    const mudo = await titulo("t2");
+    const semResposta = falso({ procurar: async () => null });
+    semResposta.responder(gateway);
+    for (let i = 0; i < 5; i++)
+      await rodar("t2", semResposta.a, undefined, i ? agora() : null);
+    for (let i = 0; i < 2; i++) {
+      const r = await rodar("t2", semResposta.a, undefined, agora());
+      expect(r.avisos.join()).toMatch(/confira no ERP.*5 envios sem resposta/);
+    }
+    expect(semResposta.recebidas).toHaveLength(5);
+    expect((await marcas(mudo))[0]).toMatchObject({ status: "incerta" });
+  });
+
   test("no payment starts once the connection changed", async () => {
     await titulo("s1");
     const erp = falso();
