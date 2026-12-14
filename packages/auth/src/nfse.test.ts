@@ -13,6 +13,7 @@ export const xmlNfse = (
     vIss?: string;
     dCompet?: string;
     mun?: string;
+    subst?: string;
   } = {},
 ) => `<?xml version="1.0" encoding="UTF-8"?>
 <NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00"><infNFSe Id="NFS${o.chave ?? chave}">
@@ -22,7 +23,7 @@ export const xmlNfse = (
 <valores><vBC>${o.vServ ?? "1000.00"}</vBC><pAliqAplic>5.00</pAliqAplic><vISSQN>${o.vIss ?? "50.00"}</vISSQN><vLiq>935.00</vLiq></valores>
 <DPS versao="1.00"><infDPS Id="DPS355030821122233300018100900000000000000001">
 <tpAmb>1</tpAmb><dhEmi>2026-11-10T09:00:00-03:00</dhEmi><serie>900</serie><nDPS>1</nDPS><dCompet>${o.dCompet ?? "2026-11-05"}</dCompet>
-<prest><CNPJ>${o.prest ?? "11222333000181"}</CNPJ><regTrib><opSimpNac>1</opSimpNac></regTrib></prest>
+${o.subst ? `<subst><chSubstda>${o.subst}</chSubstda><cMotivo>01</cMotivo></subst>` : ""}<prest><CNPJ>${o.prest ?? "11222333000181"}</CNPJ><regTrib><opSimpNac>1</opSimpNac></regTrib></prest>
 <toma><CNPJ>${o.toma ?? "99888777000166"}</CNPJ><xNome>Cliente SA</xNome></toma>
 <serv><locPrest><cLocPrestacao>3550308</cLocPrestacao></locPrest><cServ><cTribNac>170101</cTribNac><xDescServ>Assessoria</xDescServ></cServ></serv>
 <valores><vServPrest><vServ>${o.vServ ?? "1000.00"}</vServ></vServPrest>
@@ -58,6 +59,7 @@ describe("lerNfse", () => {
       inss: 0,
       pis: 650,
       cofins: 3000,
+      substituida: null,
     });
     expect(ladoNfse(r.nfse, "11222333000181")).toBe("saida");
     expect(ladoNfse(r.nfse, "99888777000166")).toBe("entrada");
@@ -77,6 +79,13 @@ describe("lerNfse", () => {
     expect(lerNfse(semNenhum.replace("<vISSQN>50.00</vISSQN>", ""))?.tipo).toBe(
       "nfse",
     );
+  });
+
+  test("a substitute NFS-e names the one it replaces", () => {
+    const original = "1".repeat(50);
+    const r = lerNfse(xmlNfse({ cStat: "101", subst: original }));
+    expect(r?.tipo === "nfse" && r.nfse.substituida).toBe(original);
+    expect(() => lerNfse(xmlNfse({ subst: "123" }))).toThrow(/substituída/);
   });
 
   test("withholding by the tomador", () => {

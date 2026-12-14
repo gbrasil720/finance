@@ -26,6 +26,8 @@ export type Nfse = {
   inss: number; // vRetCP
   pis: number; // withheld only (tpRetPisCofins = 1)
   cofins: number;
+  // subst/chSubstda: the NFS-e this one replaces (cancelled by substitution).
+  substituida: string | null;
 };
 
 export type LeituraNfse =
@@ -97,6 +99,10 @@ export function lerNfse(xml: string): LeituraNfse | null {
   const retencao =
     RETENCAO[tag(mun, "tpRetISSQN") as keyof typeof RETENCAO] ?? "nao";
   const iss = valor(vNfse, "vISSQN");
+  const substituida = tag(bloco(dps, "subst"), "chSubstda") || null;
+  if (substituida && !/^\d{50}$/.test(substituida)) {
+    throw new Error("Chave da NFS-e substituída inválida");
+  }
   // No cLocIncid: the ISS falls where the service is rendered (LC 116/03
   // art. 3 caput); an ISS with neither cannot be assessed by município.
   const loc = bloco(serv, "locPrest");
@@ -137,6 +143,7 @@ export function lerNfse(xml: string): LeituraNfse | null {
       inss: valor(fed, "vRetCP"),
       pis: retPc ? valor(pc, "vPis") : 0,
       cofins: retPc ? valor(pc, "vCofins") : 0,
+      substituida,
     },
   };
 }
