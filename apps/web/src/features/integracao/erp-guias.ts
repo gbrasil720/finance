@@ -75,6 +75,14 @@ export const guiasErp: GuiaErp[] = [
         ],
       },
       {
+        titulo: "Consiga o código da conta corrente",
+        texto: [
+          "É a conta corrente do Omie em que as baixas feitas pelo Konto vão entrar, normalmente a do banco que você usa para pagar e receber.",
+          "O campo pede o código interno dessa conta no Omie, não o número da conta no banco. Nem sempre ele aparece na tela de Contas Correntes.",
+          "Se você não encontrar o código, peça a quem cuida das integrações do Omie na empresa, ou ao suporte do Omie: a API de Contas Correntes do Omie lista as contas com esse código.",
+        ],
+      },
+      {
         titulo: "Conecte",
         texto: [
           "Clique em Conectar. O Konto faz uma consulta de teste no Omie antes de salvar.",
@@ -99,9 +107,9 @@ export const guiasErp: GuiaErp[] = [
       {
         nome: "contaCorrente",
         rotulo: "Código da conta corrente para baixas",
-        opcional: true,
+        exemplo: "1234567890",
         ajuda:
-          "Deixe em branco: a baixa usa a conta corrente que já está no título do Omie. Preencha só se o seu time de TI pedir.",
+          "Código interno da conta corrente no Omie, só números (não é o número da conta no banco). As baixas feitas pelo Konto entram nessa conta.",
       },
     ],
     erros: [

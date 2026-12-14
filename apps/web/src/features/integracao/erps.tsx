@@ -45,7 +45,7 @@ function credentials(
         erp,
         appKey: read("appKey"),
         appSecret: read("appSecret"),
-        contaCorrente: optional("contaCorrente"),
+        contaCorrente: read("contaCorrente"),
       };
     case "bling":
       return {

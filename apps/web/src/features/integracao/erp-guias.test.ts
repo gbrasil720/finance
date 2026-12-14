@@ -26,3 +26,12 @@ it("só Protheus e SAP aparecem como beta", () => {
       .sort(),
   ).toEqual(["sap", "totvs"]);
 });
+
+it("a conta corrente da Omie é obrigatória e o guia diz onde achar", () => {
+  const omie = guiasErp.find((g) => g.erp === "omie");
+  const campo = omie?.campos.find((c) => c.nome === "contaCorrente");
+  expect(campo?.opcional).toBeFalsy();
+  expect(omie?.passos.some((p) => /conta corrente/i.test(p.titulo))).toBe(true);
+  // No address that was not checked.
+  expect(JSON.stringify(omie?.passos)).not.toMatch(/https?:\/\//);
+});
