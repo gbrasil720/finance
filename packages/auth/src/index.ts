@@ -8,7 +8,13 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { organization, twoFactor } from "better-auth/plugins";
 import { and, eq, gt } from "drizzle-orm";
-import { isValidCnpj, normalizeCnpj, regimesTributarios } from "./cnpj";
+import {
+  isValidCnpj,
+  nomesCampoFiscal,
+  normalizarCadastroFiscal,
+  normalizeCnpj,
+  regimesTributarios,
+} from "./cnpj";
 import { ac, roles } from "./permissions";
 import { planoDaEmpresa } from "./plano-empresa";
 
@@ -19,7 +25,13 @@ async function actorId() {
 }
 
 function checkEmpresa(data: Record<string, unknown>) {
-  const out: Record<string, string> = {};
+  const fiscal = normalizarCadastroFiscal(data);
+  if (fiscal.invalido) {
+    throw new APIError("BAD_REQUEST", {
+      message: `${nomesCampoFiscal[fiscal.invalido]} inválido`,
+    });
+  }
+  const out: Record<string, string | null> = { ...fiscal.valores };
   if (data.cnpj !== undefined) {
     if (typeof data.cnpj !== "string" || !isValidCnpj(data.cnpj)) {
       throw new APIError("BAD_REQUEST", { message: "CNPJ inválido" });
@@ -191,6 +203,17 @@ export function createAuth() {
             additionalFields: {
               cnpj: { type: "string", required: true },
               regimeTributario: { type: "string", required: true },
+              uf: { type: "string", required: false },
+              inscricaoEstadual: { type: "string", required: false },
+              codigoMunicipio: { type: "string", required: false },
+              cep: { type: "string", required: false },
+              endereco: { type: "string", required: false },
+              numero: { type: "string", required: false },
+              bairro: { type: "string", required: false },
+              contadorNome: { type: "string", required: false },
+              contadorCpf: { type: "string", required: false },
+              contadorCrc: { type: "string", required: false },
+              contadorEmail: { type: "string", required: false },
             },
           },
         },

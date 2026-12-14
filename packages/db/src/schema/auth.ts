@@ -109,6 +109,18 @@ export const organization = pgTable("organization", {
   metadata: text("metadata"),
   cnpj: text("cnpj").notNull(),
   regimeTributario: text("regime_tributario").notNull(),
+  // Tax registration for the SPED files (0000/0005/0100); optional until used.
+  uf: text("uf"),
+  inscricaoEstadual: text("inscricao_estadual"),
+  codigoMunicipio: text("codigo_municipio"), // IBGE, 7 digits
+  cep: text("cep"),
+  endereco: text("endereco"),
+  numero: text("numero"),
+  bairro: text("bairro"),
+  contadorNome: text("contador_nome"),
+  contadorCpf: text("contador_cpf"),
+  contadorCrc: text("contador_crc"),
+  contadorEmail: text("contador_email"),
   createdAt: timestamp("created_at").notNull(),
 });
 

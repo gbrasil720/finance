@@ -282,4 +282,110 @@ describe.skipIf(!url)("fiscal", () => {
       .where(mod.eq(auditLog.entityId, comprado.id));
     expect(logs.map((l) => l.action)).toContain("reclassificar");
   });
+
+  test("SPED files: company data required, structure and totals", async () => {
+    const h = await mod.signUp(`s${run}@teste.dev`);
+    const org = await mod.auth.api.createOrganization({
+      headers: h,
+      body: {
+        name: `Pão ${run}`,
+        slug: `s${run}`,
+        cnpj: CNPJ,
+        regimeTributario: "presumido",
+      },
+    });
+    const c = async <O = unknown>(
+      fn: Parameters<typeof mod.call>[0],
+      input: unknown,
+    ) =>
+      mod.call(fn, input as never, {
+        context: await mod.ctx(h),
+      }) as Promise<O>;
+    const f = mod.appRouter.fiscal;
+    await c(f.importar, {
+      arquivos: [
+        nfe(11, {
+          emit: CNPJ,
+          dest: "99888777000166",
+          icms: "1800.00",
+          vProd: "10000.00",
+        }),
+        nfe(12, {
+          emit: "99888777000166",
+          dest: CNPJ,
+          icms: "900.00",
+          vProd: "5000.00",
+        }),
+      ].map((n, i) => ({ nome: `${i}.xml`, xml: n.xml })),
+    });
+    const baixar = async (arquivo: string) =>
+      new Uint8Array(
+        await (
+          await c<File>(f.sped, { mes: "2026-11", arquivo })
+        ).arrayBuffer(),
+      );
+    await expect(baixar("icms-ipi")).rejects.toThrow(
+      /Complete o cadastro da empresa: UF, Inscrição estadual/,
+    );
+
+    const atualizar = (data: Record<string, string>) =>
+      mod.auth.api.updateOrganization({
+        headers: h,
+        body: { organizationId: org?.id as string, data: data as never },
+      });
+    await expect(atualizar({ uf: "XX" })).rejects.toThrow(/UF inválido/);
+    await atualizar({
+      uf: "sp",
+      inscricaoEstadual: "123.456.789.012",
+      codigoMunicipio: "3550308",
+      cep: "01001-000",
+      endereco: "Praça da Sé",
+      numero: "1",
+      bairro: "Sé",
+      contadorNome: "Ana Contadora",
+      contadorCpf: "529.982.247-25",
+      contadorCrc: "SP 123456",
+      contadorEmail: "ana@contab.dev",
+    });
+
+    const linhas = (bytes: Uint8Array) =>
+      new TextDecoder("latin1")
+        .decode(bytes)
+        .split("\r\n")
+        .filter(Boolean)
+        .map((l) => l.slice(1, -1).split("|"));
+    const confere = (regs: string[][]) => {
+      expect(regs.at(-1)).toEqual(["9999", String(regs.length)]);
+      const conta = new Map<string, number>();
+      for (const [r] of regs) conta.set(r ?? "", (conta.get(r ?? "") ?? 0) + 1);
+      expect(
+        new Map(
+          regs.filter(([r]) => r === "9900").map(([, r, n]) => [r, Number(n)]),
+        ),
+      ).toEqual(conta);
+    };
+    type Ap = { linhas: { tributo: string; aRecolher: number }[] };
+    const ap = await c<Ap>(f.apuracao, { mes: "2026-11" });
+    const aRecolher = (t: string) =>
+      (ap.linhas.find((l) => l.tributo === t)?.aRecolher ?? 0) / 100;
+    const brl = (n: number) => n.toFixed(2).replace(".", ",");
+
+    const icms = await baixar("icms-ipi");
+    // Latin-1: "ã" is one byte (0xe3), not UTF-8's two.
+    expect(icms.includes(0xe3)).toBe(true);
+    expect([...icms].some((b) => b === 0xc3)).toBe(false);
+    const ri = linhas(icms);
+    confere(ri);
+    expect(ri[0]?.slice(0, 2)).toEqual(["0000", "020"]);
+    expect(ri[0]?.slice(8, 11)).toEqual(["SP", "123456789012", "3550308"]);
+    expect(ri.find(([r]) => r === "E110")?.[12]).toBe(brl(aRecolher("icms")));
+    expect(ri.filter(([r]) => r === "C100")).toHaveLength(2);
+
+    const rc = linhas(await baixar("contribuicoes"));
+    confere(rc);
+    const m200 = rc.find(([r]) => r === "M200");
+    expect(m200?.[12]).toBe(brl(aRecolher("pis")));
+    expect(rc.find(([r]) => r === "M600")?.[12]).toBe(brl(aRecolher("cofins")));
+    expect(aRecolher("pis")).toBe(65); // 0,65% of 10.000,00
+  });
 });

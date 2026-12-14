@@ -44,3 +44,73 @@ export function isValidCpf(value: string) {
 export function isValidDocumento(value: string) {
   return isValidCpf(value) || isValidCnpj(value);
 }
+
+export const ufs =
+  "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split(
+    " ",
+  );
+
+/** Company fields the SPED files need, with their rules (client-safe). */
+const camposFiscais = {
+  uf: (v: string) => (ufs.includes(v.toUpperCase()) ? v.toUpperCase() : null),
+  inscricaoEstadual: (v: string) => {
+    const s = v.toUpperCase().replace(/[.\-/\s]/g, "");
+    return /^(\d{2,14}|ISENTO)$/.test(s) ? s : null;
+  },
+  codigoMunicipio: (v: string) => (/^\d{7}$/.test(v.trim()) ? v.trim() : null),
+  cep: (v: string) => {
+    const s = v.replace(/\D/g, "");
+    return s.length === 8 ? s : null;
+  },
+  endereco: (v: string) => texto(v, 60),
+  numero: (v: string) => texto(v, 10),
+  bairro: (v: string) => texto(v, 60),
+  contadorNome: (v: string) => texto(v, 100),
+  contadorCpf: (v: string) => (isValidCpf(v) ? normalizeCnpj(v) : null),
+  contadorCrc: (v: string) => {
+    const s = v.toUpperCase().replace(/[\s/]/g, "");
+    return /^[A-Z0-9.-]{3,15}$/.test(s) ? s : null;
+  },
+  contadorEmail: (v: string) =>
+    /^[^\s@|]{1,64}@[^\s@|]{1,190}\.[^\s@|]{2,}$/.test(v.trim())
+      ? v.trim()
+      : null,
+};
+const texto = (v: string, max: number) => {
+  const s = v.replace(/[|\p{Cc}]/gu, " ").trim();
+  return s && s.length <= max ? s : null;
+};
+export type CampoFiscal = keyof typeof camposFiscais;
+export const nomesCampoFiscal: Record<CampoFiscal, string> = {
+  uf: "UF",
+  inscricaoEstadual: "Inscrição estadual",
+  codigoMunicipio: "Código do município (IBGE)",
+  cep: "CEP",
+  endereco: "Endereço",
+  numero: "Número",
+  bairro: "Bairro",
+  contadorNome: "Nome do contador",
+  contadorCpf: "CPF do contador",
+  contadorCrc: "CRC do contador",
+  contadorEmail: "E-mail do contador",
+};
+
+/**
+ * Normalizes the fiscal fields present in `data`: "" or null clears one.
+ * Returns the invalid field's name instead when a value breaks its rule.
+ */
+export function normalizarCadastroFiscal(data: Record<string, unknown>) {
+  const out: Partial<Record<CampoFiscal, string | null>> = {};
+  for (const [k, regra] of Object.entries(camposFiscais)) {
+    const v = data[k];
+    if (v === undefined) continue;
+    if (v === null || v === "") {
+      out[k as CampoFiscal] = null;
+      continue;
+    }
+    const n = typeof v === "string" ? regra(v) : null;
+    if (n === null) return { invalido: k as CampoFiscal };
+    out[k as CampoFiscal] = n;
+  }
+  return { valores: out };
+}

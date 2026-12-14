@@ -59,3 +59,4 @@ export const Integration = glyph(
 export const Fiscal = glyph(
   "M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 7h6m-6 4h6m-6 4h3",
 );
+export const Download = glyph("M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5");
