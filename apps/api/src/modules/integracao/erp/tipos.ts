@@ -163,13 +163,20 @@ export function dia(v: unknown) {
 
 export const diaBr = (iso: string) => iso.split("-").reverse().join("/");
 
-/** Keeps an ERP key inside externoId's alphabet ([\w.:-]). */
+/**
+ * Keeps an ERP key inside externoId's alphabet ([\w.:-]), one to one: any
+ * other character (and "_" and "-" themselves) becomes _<hex>_, so SAP's
+ * "A@B" and "A_B", or parts "a-b"+"c" and "a"+"b-c", stay apart.
+ */
 export const chave = (...partes: unknown[]) =>
   partes
     .map((p) =>
       String(p ?? "")
         .trim()
-        .replace(/[^\w.-]+/g, "_"),
+        .replace(
+          /[^A-Za-z0-9.]/gu,
+          (c) => `_${(c.codePointAt(0) as number).toString(16)}_`,
+        ),
     )
     .join("-");
 

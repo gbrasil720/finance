@@ -9,6 +9,7 @@ import {
 import { omie } from "./modules/integracao/erp/omie";
 import { sap } from "./modules/integracao/erp/sap";
 import {
+  chave,
   codigoBaixa,
   ErroErp,
   type Http,
@@ -1161,6 +1162,21 @@ describe("SAP Business One", () => {
       /recusou o login: Fail to get DB Credentials.*CompanyDB/,
     );
   });
+});
+
+test("chave keeps distinct ERP keys distinct, inside externoId's alphabet", () => {
+  const ids = [
+    chave("A@B"),
+    chave("A_B"),
+    chave("A B"),
+    chave("a-b", "c"),
+    chave("a", "b-c"),
+    chave("Çaixa"),
+  ];
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const id of ids) expect(id).toMatch(/^[\w.:-]+$/);
+  // Plain codes stay as they are.
+  expect(chave("01", "CMP", "000777", "", "NF")).toBe("01-CMP-000777--NF");
 });
 
 test("paginar stops at the cap and names the list", async () => {
