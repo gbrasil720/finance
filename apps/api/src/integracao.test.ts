@@ -121,6 +121,17 @@ describe.skipIf(!url)("integração (API pública)", () => {
       chave,
     );
     expect(editado).toMatchObject({ id: criado.id, vencimento: "2026-12-27" });
+    // Both show up as coming from the public API.
+    const lista = await call<{ id: string; fonte: string }[]>(
+      mod.appRouter.pagar.listar,
+      {},
+    );
+    expect(lista.find((x) => x.id === criado.id)?.fonte).toBe("api");
+    const pessoas = await call<{ id: string; origem: string }[]>(
+      mod.appRouter.cadastros.pessoa.listar,
+      {},
+    );
+    expect(pessoas.find((x) => x.id === p1.id)?.origem).toBe("api");
     await expect(
       erp(api.titulos, { apos: "2026-01-01T00:00:00.000Z_x" }, chave),
     ).rejects.toThrow();

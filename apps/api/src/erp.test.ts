@@ -297,6 +297,26 @@ describe.skipIf(!url)("conectores de ERP", () => {
     );
   });
 
+  test("each item shows its origin: the ERP, or Konto when typed here", async () => {
+    const pessoas = await mod.withTenant(orgA, (tx) =>
+      tx.select().from(cad.pessoa),
+    );
+    expect(new Set(pessoas.map((p) => p.origem))).toEqual(new Set(["omie"]));
+    await call(mod.appRouter.pagar.criar, {
+      descricao: "Aluguel",
+      valor: 10_000,
+      vencimento: "2026-12-30",
+    });
+    const lista = await call<{ externoId: string | null; fonte: string }[]>(
+      mod.appRouter.pagar.listar,
+      {},
+    );
+    expect(lista.map((t) => [t.externoId, t.fonte]).sort()).toEqual([
+      [null, "konto"],
+      ["omie:cp:500", "omie"],
+    ]);
+  });
+
   test("sync writes only what the ERP sends: local fields and approval stay", async () => {
     const [centro] = await mod.withTenant(orgA, (tx) =>
       tx
