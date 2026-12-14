@@ -297,6 +297,11 @@ export function Shell() {
         {navigation(rail)}
       </aside>
       <main key={active?.id}>
+        {import.meta.env.DEV && import.meta.env.MODE === "demo" && (
+          <p className="mb-4 rounded-lg bg-amber-50 px-4 py-2 text-sm text-amber-950">
+            Demonstração · Dados fictícios. Alterações não são salvas.
+          </p>
+        )}
         {active && <SubscriptionBanner />}
         <Outlet />
       </main>

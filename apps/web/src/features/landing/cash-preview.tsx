@@ -104,6 +104,7 @@ export function CashPreview() {
           <g stroke="#143854" strokeWidth="3" fill="none" strokeLinecap="round">
             <path d={actual} vectorEffect="non-scaling-stroke" />
             <path
+              key={future}
               d={future}
               strokeDasharray="6 7"
               vectorEffect="non-scaling-stroke"
