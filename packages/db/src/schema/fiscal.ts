@@ -168,3 +168,42 @@ export const guiaFiscal = pgTable(
     tenantPolicy(),
   ],
 ).enableRLS();
+
+/**
+ * Simples Nacional and MEI setup for the DAS (one row per company): anexo of
+ * the revenue on the notes, Fator R, and the figures informed by hand.
+ * ponytail: folha12 and rbt12Ajuste are current values, not kept per month.
+ */
+export const configSimples = pgTable(
+  "config_simples",
+  {
+    organizationId: text("organization_id")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    anexo: integer("anexo").notNull().default(1),
+    anexoServico: integer("anexo_servico"),
+    fatorR: boolean("fator_r").notNull().default(false),
+    folha12: bigint("folha12", { mode: "number" }),
+    rbt12Ajuste: centavos("rbt12_ajuste"),
+    atividadeMei: text("atividade_mei").notNull().default("comercio"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    check("config_simples_anexo", sql`${t.anexo} between 1 and 5`),
+    check(
+      "config_simples_anexo_servico",
+      sql`${t.anexoServico} between 1 and 5`,
+    ),
+    check(
+      "config_simples_valores",
+      sql`${t.folha12} >= 0 and ${t.rbt12Ajuste} >= 0`,
+    ),
+    check(
+      "config_simples_atividade_mei",
+      sql`${t.atividadeMei} in ('comercio', 'servico', 'ambos')`,
+    ),
+    tenantPolicy(),
+  ],
+).enableRLS();
