@@ -521,7 +521,11 @@ export const fiscalModule = {
       const { linhas, das } = await totaisEApuracao(context, input.mes);
       const linha =
         input.tributo === "das"
-          ? das && { aRecolher: das.valor, vencimento: das.vencimento }
+          ? das && {
+              aRecolher: das.valor,
+              vencimento: das.vencimento,
+              bloqueio: das.bloqueio,
+            }
           : linhas
               ?.filter((l) => l.tributo === input.tributo)
               .map((l) => ({
@@ -532,6 +536,9 @@ export const fiscalModule = {
         throw new ORPCError("BAD_REQUEST", {
           message: "Tributo não apurado no regime da empresa",
         });
+      }
+      if ("bloqueio" in linha && linha.bloqueio) {
+        throw new ORPCError("BAD_REQUEST", { message: linha.bloqueio });
       }
       if (linha.aRecolher <= 0) {
         throw new ORPCError("BAD_REQUEST", { message: "Nada a recolher" });
