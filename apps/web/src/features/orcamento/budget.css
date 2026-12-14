@@ -39,9 +39,15 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.budget-chart button:is(:hover, [aria-pressed="true"]) {
+.budget-chart button[aria-pressed="true"] {
   background: #faf2e7;
   box-shadow: inset 0 -2px #dc6328;
+}
+@media (hover: hover) and (pointer: fine) {
+  .budget-chart button:hover {
+    background: #faf2e7;
+    box-shadow: inset 0 -2px #dc6328;
+  }
 }
 .budget .actual {
   color: #ae4616;

@@ -1,4 +1,6 @@
 .workspace {
+  /* The one hover surface for menu rows and outline buttons. */
+  --hover: #ebe9df;
   --background: #f8f6ee;
   --foreground: #142f45;
   --sidebar: #f0efe7;
@@ -80,8 +82,8 @@
   padding-block: 8px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .workspace-menu :is(a, button:enabled):hover {
-    background: #ebe9df;
+  .workspace-menu :is(a:not(.active), button:enabled):hover {
+    background: var(--hover);
   }
 }
 .workspace-menu a.active {
@@ -247,16 +249,20 @@
   padding-inline: 18px;
   border-radius: 10px;
 }
-.workspace button.bg-primary {
-  background: var(--ink);
-  color: white;
-}
+/*
+ * Variants by data-slot, not tag: a link rendered as a button gets the same
+ * surface and hover. These rules are unlayered, so they beat Tailwind's
+ * hover: utilities; each base colour here needs its hover here too.
+ */
 @media (hover: hover) and (pointer: fine) {
-  .workspace button.bg-primary:hover {
+  .workspace [data-slot="button"].bg-primary:hover {
     background: #a7360c;
   }
+  .workspace [data-slot="button"].bg-background:hover {
+    background: var(--hover);
+  }
 }
-.workspace button.bg-background {
+.workspace [data-slot="button"].bg-background {
   background: white;
   border-color: #d6d4cb;
   color: var(--ink);
@@ -440,12 +446,6 @@
 .workspace .switch-mode {
   font-weight: 400;
   padding-inline: 0;
-}
-@media (hover: hover) and (pointer: fine) {
-  .workspace .switch-mode:hover,
-  .workspace button.bg-background:hover {
-    background: #f7f6f1;
-  }
 }
 .workspace .panel :is(input, [data-slot="select-trigger"]):disabled {
   background: #f6f5f1;
