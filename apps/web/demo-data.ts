@@ -1,4 +1,7 @@
-export function demoResponse(url: string, input?: { contaId?: string }) {
+export function demoResponse(
+  url: string,
+  input?: { contaId?: string; situacao?: string },
+) {
   const org = {
     id: "demo",
     name: "Alfa Comércio",
@@ -70,6 +73,7 @@ export function demoResponse(url: string, input?: { contaId?: string }) {
     "organization/get-active-member": member,
     "organization/list-members": { members: [member], total: 1 },
     "organization/list-invitations": [],
+    "sign-out": { success: true },
   };
   if (url.startsWith("/api/auth/")) return auth[url.slice(10)];
   const path = url.slice(5);
@@ -124,6 +128,18 @@ export function demoResponse(url: string, input?: { contaId?: string }) {
       conciliadas: 37,
       ignoradas: 2,
     },
+    "conciliacao/historico": (input?.situacao === "ignoradas"
+      ? ["Tarifa duplicada", "Estorno de teste"]
+      : ["Pix Casa Lima", "Boleto Distribuidora Sul", "TED Mercado Norte"]
+    ).map((descricao, i) => ({
+      id: String(i),
+      data: date(-i - 1),
+      descricao,
+      valor: [420000, -985000, 830000][i],
+      ignoradoEm: input?.situacao === "ignoradas" ? date(-i) : null,
+      movimento: descricao,
+      movimentoData: date(-i - 1),
+    })),
     "fiscal/listar": ["Distribuidora Sul", "Casa Lima", "Mercado Norte"].map(
       (nome, i) => ({
         id: String(i),
