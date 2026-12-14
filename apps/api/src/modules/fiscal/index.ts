@@ -1,4 +1,7 @@
-import { nomesCampoFiscal } from "@gestor-financeiro/auth/cnpj";
+import {
+  nomesCampoFiscal,
+  type RegimeTributario,
+} from "@gestor-financeiro/auth/cnpj";
 import {
   apurar,
   apurarIss,
@@ -17,6 +20,13 @@ import {
 } from "@gestor-financeiro/auth/fiscal";
 import { ladoDaEmpresa, lerNfe, type Nfe } from "@gestor-financeiro/auth/nfe";
 import { ladoNfse, lerNfse, type Nfse } from "@gestor-financeiro/auth/nfse";
+import {
+  gerarReinf,
+  nomesEventoReinf,
+  type PagamentoReinf,
+  RECIBO_REINF,
+  type ServicoReinf,
+} from "@gestor-financeiro/auth/reinf";
 import {
   type Anexo,
   type AtividadeMei,
@@ -40,13 +50,14 @@ import {
 } from "@gestor-financeiro/auth/sped";
 import { db } from "@gestor-financeiro/db";
 import { organization } from "@gestor-financeiro/db/schema/auth";
+import { pessoa } from "@gestor-financeiro/db/schema/cadastros";
 import {
   configSimples,
   documentoFiscal,
   documentoItem,
   guiaFiscal,
 } from "@gestor-financeiro/db/schema/fiscal";
-import { titulo } from "@gestor-financeiro/db/schema/pagar";
+import { retencao, titulo } from "@gestor-financeiro/db/schema/pagar";
 import type { Tx } from "@gestor-financeiro/db/tenant";
 import { ORPCError } from "@orpc/server";
 import {
@@ -54,6 +65,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
@@ -65,6 +77,8 @@ import { z } from "zod";
 import { can, exige, orgProcedure } from "../../index";
 import { achou, log, referencia } from "../helpers";
 import { limiteAprovacao } from "../pagar";
+import { brutoSql } from "../pagar/retencoes";
+import { zip } from "./zip";
 
 // Reading: any member. Importing notes and launching guides: lancamento:criar.
 // Reclassifying items: lancamento:editar.
@@ -81,6 +95,19 @@ const travarGuias = (tx: Tx) =>
 const mesInput = z
   .string()
   .regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/, "Mês inválido");
+const reinfInput = z.object({
+  mes: mesInput,
+  // Production restrita by default: see ambientesReinf.
+  ambiente: z.union([z.literal(1), z.literal(2)]).default(2),
+  // Receipt of each event already transmitted, by file name.
+  recibos: z
+    .record(
+      z.string().regex(/^R-\d{4}(-\d{11,14})?\.xml$/),
+      z.string().regex(RECIBO_REINF, "Recibo inválido"),
+    )
+    .default({}),
+});
+
 // Up to R$ 100 bi, in centavos.
 const centavosInput = z.number().int().min(0).max(10_000_000_000_000);
 const fimDoMes = (mes: string) => {
@@ -628,6 +655,54 @@ export const fiscalModule = {
     }),
 
   /**
+   * The month's EFD-Reinf: which events go out and their totals, plus what
+   * blocks the file. Nothing is signed or sent.
+   */
+  reinf: ler.input(reinfInput).handler(async ({ context, input }) => {
+    const r = await reinfDo(context, input);
+    return {
+      eventos: r.eventos.map(({ xml: _, ...e }) => ({
+        ...e,
+        nome: nomesEventoReinf[e.evento],
+      })),
+      pendencias: r.pendencias,
+      avisos: r.avisos,
+    };
+  }),
+
+  /**
+   * The month's events as a .zip, one unsigned XML per event, for the
+   * accountant to sign with the company's A1 certificate and transmit.
+   */
+  reinfArquivo: ler.input(reinfInput).handler(async ({ context, input }) => {
+    const r = await reinfDo(context, input);
+    if (r.pendencias.length)
+      throw new ORPCError("BAD_REQUEST", {
+        message: r.pendencias.join("; "),
+        data: { pendencias: r.pendencias },
+      });
+    if (!r.eventos.length)
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Nenhuma retenção na competência: não há o que enviar",
+      });
+    await log(context, "gerar-reinf", "reinf", input.mes, {
+      eventos: r.eventos.map((e) => e.arquivo),
+      ambiente: input.ambiente,
+      // Only the receipts used: the input may name files the month lacks.
+      recibos: Object.fromEntries(
+        r.eventos
+          .filter((e) => input.recibos[e.arquivo])
+          .map((e) => [e.arquivo, input.recibos[e.arquivo]]),
+      ),
+    });
+    return new File(
+      [zip(r.eventos.map((e) => ({ nome: e.arquivo, texto: e.xml })))],
+      `Reinf-${r.cnpj}-${input.mes}.zip`,
+      { type: "application/zip" },
+    );
+  }),
+
+  /**
    * Launches the month's tax as a título a pagar (once per tax and month; ISS
    * once per município, given by its IBGE code).
    */
@@ -1020,4 +1095,121 @@ async function atualizarIbsCbs(tx: Tx, nfe: Nfe) {
       ibs bigint, cbs bigint
     )
     where ${documentoItem.documentoId} = ${doc.id} and ${documentoItem.n} = x.n`);
+}
+
+/**
+ * The month's withholdings as EFD-Reinf events. R-4000: IRRF/CSRF of the
+ * contas a pagar paid in the month (the payment is the fato gerador).
+ * R-2000: INSS of the services of the month (competência, else due date;
+ * with no competência the invoice date is unknown and it becomes a pendência),
+ * tomados (a pagar) and prestados (a receber). Cancelled títulos are left
+ * out, and so are waived withholdings except CSRF, whose base still goes.
+ * ponytail: IRRF withheld by a customer (a receber) is not sent: R-4080 is
+ * only for the income the company itself pays (commissions, advertising:
+ * natureza 20xxx), which a título does not tell apart.
+ */
+async function reinfDo(
+  context: { tx: Tx; organizationId: string; empresa: { regime: string } },
+  { mes, ambiente, recibos }: z.infer<typeof reinfInput>,
+) {
+  const { tx } = context;
+  const ini = `${mes}-01`;
+  const fim = fimDoMes(mes);
+  const bruto = sql<number>`${brutoSql}`.mapWith(Number);
+  const base = {
+    id: titulo.id,
+    descricao: titulo.descricao,
+    documento: pessoa.documento,
+    bruto,
+    tributo: retencao.tributo,
+    base: retencao.base,
+    valor: retencao.valor,
+  };
+  const pagos = await tx
+    .select({ ...base, data: titulo.pagoEm })
+    .from(retencao)
+    .innerJoin(titulo, eq(titulo.id, retencao.tituloId))
+    .leftJoin(pessoa, eq(pessoa.id, titulo.pessoaId))
+    .where(
+      and(
+        eq(titulo.natureza, "pagar"),
+        isNull(titulo.canceladoEm),
+        gte(titulo.pagoEm, ini),
+        lte(titulo.pagoEm, fim),
+        // Waived CSRF (valor 0) still goes, with its base only.
+        or(
+          and(eq(retencao.tributo, "irrf"), gt(retencao.valor, 0)),
+          eq(retencao.tributo, "csrf"),
+        ),
+      ),
+    )
+    .orderBy(asc(titulo.pagoEm), asc(titulo.id));
+  const pagamentos = new Map<string, PagamentoReinf>();
+  for (const p of pagos) {
+    const atual = pagamentos.get(p.id) ?? {
+      titulo: p.descricao,
+      documento: p.documento,
+      data: p.data ?? ini,
+      bruto: p.bruto,
+      irrf: null,
+      csrf: null,
+    };
+    atual[p.tributo as "irrf" | "csrf"] = { base: p.base, valor: p.valor };
+    pagamentos.set(p.id, atual);
+  }
+
+  const mesServico = sql<string>`coalesce(${titulo.competencia}, ${titulo.vencimento})`;
+  const inss = await tx
+    .select({
+      ...base,
+      natureza: titulo.natureza,
+      nota: titulo.documento,
+      emissao: titulo.competencia,
+      aliquota: retencao.aliquota,
+    })
+    .from(retencao)
+    .innerJoin(titulo, eq(titulo.id, retencao.tituloId))
+    .leftJoin(pessoa, eq(pessoa.id, titulo.pessoaId))
+    .where(
+      and(
+        isNull(titulo.canceladoEm),
+        sql`${mesServico} between ${ini} and ${fim}`,
+        eq(retencao.tributo, "inss"),
+        gt(retencao.valor, 0),
+      ),
+    )
+    .orderBy(asc(mesServico), asc(titulo.id));
+  // ponytail: the invoice date is not stored; the service month stands in.
+  const servicos: ServicoReinf[] = inss.map((s) => ({
+    lado: s.natureza === "pagar" ? "tomado" : "prestado",
+    titulo: s.descricao,
+    documento: s.documento,
+    nota: s.nota,
+    emissao: s.emissao,
+    aliquota: s.aliquota,
+    bruto: s.bruto,
+    base: s.base,
+    valor: s.valor,
+  }));
+
+  const [org] = await db
+    .select()
+    .from(organization)
+    .where(eq(organization.id, context.organizationId));
+  const empresa = {
+    ...achou(org),
+    regime: context.empresa.regime as RegimeTributario,
+  };
+  return {
+    cnpj: empresa.cnpj,
+    ...gerarReinf({
+      empresa,
+      mes,
+      pagamentos: [...pagamentos.values()],
+      servicos,
+      agora: new Date(),
+      ambiente,
+      recibos,
+    }),
+  };
 }

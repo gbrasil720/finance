@@ -1,0 +1,317 @@
+// Integration test: needs a migrated Postgres.
+// TEST_DATABASE_URL=postgresql://... pnpm vitest run apps/api
+import { beforeAll, describe, expect, test } from "vitest";
+import { loadApp } from "./test-helpers";
+
+const url = process.env.TEST_DATABASE_URL;
+const CNPJ = "11222333000181";
+const PRESTADOR = "99888777000100";
+const CLIENTE = "11444777000161";
+const AUTONOMO = "52998224725";
+
+type Resumo = {
+  eventos: {
+    evento: string;
+    arquivo: string;
+    contraparte: string | null;
+    documentos: number;
+    bruto: number;
+    irrf: number;
+    csrf: number;
+    inss: number;
+  }[];
+  pendencias: string[];
+  avisos: string[];
+};
+
+/** Names and texts of a stored (uncompressed) .zip. */
+function unzip(bytes: Uint8Array) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const dec = new TextDecoder();
+  const out: Record<string, string> = {};
+  let i = 0;
+  while (v.getUint32(i, true) === 0x04034b50) {
+    const tam = v.getUint32(i + 18, true);
+    const n = v.getUint16(i + 26, true);
+    const nome = dec.decode(bytes.subarray(i + 30, i + 30 + n));
+    out[nome] = dec.decode(bytes.subarray(i + 30 + n, i + 30 + n + tam));
+    i += 30 + n + tam;
+  }
+  return out;
+}
+
+describe.skipIf(!url)("EFD-Reinf", () => {
+  let mod: Awaited<ReturnType<typeof loadApp>>;
+  const run = `rf${Date.now()}`;
+  let admin: Headers;
+  let outra: Headers;
+  let orgId: string;
+  const call = async <O = unknown>(
+    fn: Parameters<typeof mod.call>[0],
+    input: unknown,
+    headers: Headers = admin,
+  ) =>
+    mod.call(fn, input as never, {
+      context: await mod.ctx(headers),
+    }) as Promise<O>;
+  const f = () => mod.appRouter.fiscal;
+
+  beforeAll(async () => {
+    mod = await loadApp(url as string);
+    admin = await mod.signUp(`a${run}@teste.dev`);
+    outra = await mod.signUp(`o${run}@teste.dev`);
+    const org = await mod.auth.api.createOrganization({
+      headers: admin,
+      body: {
+        name: `a-${run}`,
+        slug: `a-${run}`,
+        cnpj: CNPJ,
+        regimeTributario: "presumido",
+      },
+    });
+    orgId = org?.id as string;
+    await mod.auth.api.createOrganization({
+      headers: outra,
+      body: {
+        name: `o-${run}`,
+        slug: `o-${run}`,
+        cnpj: CNPJ,
+        regimeTributario: "presumido",
+      },
+    });
+  });
+
+  test("events of the month from paid withholdings, then the .zip", async () => {
+    const p = mod.appRouter.pagar;
+    const r = mod.appRouter.receber;
+    const pessoa = mod.appRouter.cadastros.pessoa;
+    const conta = await call<{ id: string }>(
+      mod.appRouter.tesouraria.conta.criar,
+      {
+        nome: "Banco",
+        tipo: "corrente",
+        saldoInicial: 10_000_000,
+        dataSaldoInicial: "2027-01-01",
+      },
+    );
+    const nova = (nome: string, documento: string) =>
+      call<{ id: string }>(pessoa.criar, {
+        nome,
+        documento,
+        fornecedor: true,
+        cliente: true,
+      });
+    const prestador = await nova("Limpa Tudo", PRESTADOR);
+    const cliente = await nova("Cliente", CLIENTE);
+    const autonomo = await nova("Autônomo", AUTONOMO);
+
+    // Services bought in 03/2027 with IRRF, CSRF and INSS; paid in 03.
+    const [servico] = await call<{ id: string }[]>(p.criar, {
+      descricao: "Limpeza março",
+      pessoaId: prestador.id,
+      documento: "NF 321",
+      valor: 10_000_00,
+      vencimento: "2027-03-10",
+      competencia: "2027-03-01",
+      retencoes: [
+        { tributo: "irrf", aliquota: 100 },
+        { tributo: "csrf", aliquota: 465 },
+        { tributo: "inss", aliquota: 1100 },
+      ],
+    });
+    // To a CPF the IRRF follows the progressive table, not the 1,5%:
+    // 6.000 × 27,5% − 908,73 − (978,62 − 0,133145 × 6.000) = 561,52.
+    const [pf] = await call<{ id: string; valor: number }[]>(p.criar, {
+      descricao: "Consultoria PF",
+      pessoaId: autonomo.id,
+      valor: 6_000_00,
+      vencimento: "2027-03-12",
+      retencoes: [{ tributo: "irrf", aliquota: 150 }],
+    });
+    expect(pf?.valor).toBe(6_000_00 - 561_52);
+    // Paid in April: out of March's R-4000.
+    const [abril] = await call<{ id: string }[]>(p.criar, {
+      descricao: "Paga em abril",
+      pessoaId: prestador.id,
+      valor: 1_000_00,
+      vencimento: "2027-03-25",
+      retencoes: [{ tributo: "irrf", aliquota: 150 }],
+    });
+    // Cancelled: out of everything.
+    const [cancelado] = await call<{ id: string }[]>(p.criar, {
+      descricao: "Cancelado",
+      pessoaId: prestador.id,
+      documento: "999",
+      valor: 1_000_00,
+      vencimento: "2027-03-15",
+      retencoes: [{ tributo: "inss", aliquota: 1100 }],
+    });
+    await call(p.cancelar, { id: cancelado?.id });
+    // Service sold with INSS withheld by the customer: R-2020.
+    await call(r.criar, {
+      descricao: "Mão de obra cedida",
+      pessoaId: cliente.id,
+      documento: "77",
+      valor: 5_000_00,
+      vencimento: "2027-03-20",
+      competencia: "2027-03-01",
+      retencoes: [{ tributo: "inss", aliquota: 1100 }],
+    });
+    const pagar = (ids: (string | undefined)[], data: string) =>
+      call(p.pagar, { ids, contaFinanceiraId: conta.id, data });
+    await pagar([servico?.id, pf?.id], "2027-03-15");
+    await pagar([abril?.id], "2027-04-02");
+
+    // No accountant on file yet: blocked, says what to fill in.
+    const sem = await call<Resumo>(f().reinf, { mes: "2027-03" });
+    expect(sem.eventos).toEqual([]);
+    expect(sem.pendencias[0]).toMatch(/CPF do contador/);
+    await expect(call(f().reinfArquivo, { mes: "2027-03" })).rejects.toThrow(
+      /CPF do contador/,
+    );
+    await mod.auth.api.updateOrganization({
+      headers: admin,
+      body: {
+        organizationId: orgId,
+        data: {
+          contadorNome: "Ana Contadora",
+          contadorCpf: "529.982.247-25",
+          contadorEmail: "ana@contab.dev",
+        } as never,
+      },
+    });
+
+    const res = await call<Resumo>(f().reinf, { mes: "2027-03" });
+    expect(res.pendencias).toEqual([]);
+    expect(res.eventos.map((e) => e.arquivo)).toEqual([
+      "R-1000.xml",
+      `R-2010-${PRESTADOR}.xml`,
+      `R-2020-${CLIENTE}.xml`,
+      "R-2099.xml",
+      `R-4010-${AUTONOMO}.xml`,
+      `R-4020-${PRESTADOR}.xml`,
+      "R-4099.xml",
+    ]);
+    const ev = Object.fromEntries(res.eventos.map((e) => [e.evento, e]));
+    expect(ev["R-2010"]).toMatchObject({
+      documentos: 1,
+      bruto: 10_000_00,
+      inss: 1_100_00,
+    });
+    expect(ev["R-2020"]).toMatchObject({ bruto: 5_000_00, inss: 550_00 });
+    expect(ev["R-4010"]).toMatchObject({ bruto: 6_000_00, irrf: 561_52 });
+    expect(ev["R-4020"]).toMatchObject({
+      documentos: 1,
+      bruto: 10_000_00,
+      irrf: 100_00,
+      csrf: 465_00,
+    });
+
+    const arquivo = await call<File>(f().reinfArquivo, { mes: "2027-03" });
+    expect(arquivo.name).toBe(`Reinf-${CNPJ}-2027-03.zip`);
+    const xmls = unzip(new Uint8Array(await arquivo.arrayBuffer()));
+    expect(Object.keys(xmls)).toEqual(res.eventos.map((e) => e.arquivo));
+    const pj = xmls[`R-4020-${PRESTADOR}.xml`] ?? "";
+    expect(pj).toContain(
+      "<dtFG>2027-03-15</dtFG><vlrBruto>10000,00</vlrBruto>",
+    );
+    expect(pj).toContain("<vlrIR>100,00</vlrIR>");
+    expect(pj).toContain("<vlrAgreg>465,00</vlrAgreg>");
+    expect(pj).not.toContain("Signature");
+    expect(xmls[`R-2010-${PRESTADOR}.xml`]).toContain(
+      "<numDocto>321</numDocto><dtEmissaoNF>2027-03-01</dtEmissaoNF>",
+    );
+
+    // April: only the late payment (R-4020), no R-2000 series.
+    // Production restrita unless asked; a receipt turns it into a rectification.
+    expect(pj).toContain("<tpAmb>2</tpAmb>");
+    const recibo = "1-00-1234-5678-9";
+    const ret = unzip(
+      new Uint8Array(
+        await (
+          await call<File>(f().reinfArquivo, {
+            mes: "2027-03",
+            ambiente: 1,
+            recibos: {
+              [`R-4020-${PRESTADOR}.xml`]: recibo,
+              "R-2010-00000000000000.xml": recibo,
+            },
+          })
+        ).arrayBuffer(),
+      ),
+    )[`R-4020-${PRESTADOR}.xml`];
+    expect(ret).toContain(
+      `<indRetif>2</indRetif><nrRecibo>${recibo}</nrRecibo>`,
+    );
+    expect(ret).toContain("<tpAmb>1</tpAmb>");
+    // The audit log keeps only the receipts the month used.
+    const logs = await mod.db
+      .select({ data: mod.auditLog.data })
+      .from(mod.auditLog)
+      .where(mod.eq(mod.auditLog.organizationId, orgId));
+    expect(
+      logs
+        .map((l) => (l.data as { recibos?: object } | null)?.recibos ?? {})
+        .filter((r) => Object.keys(r).length),
+    ).toEqual([{ [`R-4020-${PRESTADOR}.xml`]: recibo }]);
+    await expect(
+      call(f().reinf, { mes: "2027-03", recibos: { "R-4020.xml": "123" } }),
+    ).rejects.toThrow();
+
+    const abr = await call<Resumo>(f().reinf, { mes: "2027-04" });
+    expect(abr.eventos.map((e) => e.evento)).toEqual([
+      "R-1000",
+      "R-4020",
+      "R-4099",
+    ]);
+
+    // May: CSRF waived (R$ 9,30) still goes with its base; INSS with no
+    // competência blocks the file, since the invoice month is unknown.
+    const [pequeno] = await call<{ id: string }[]>(p.criar, {
+      descricao: "Serviço pequeno",
+      pessoaId: prestador.id,
+      valor: 200_00,
+      vencimento: "2027-05-10",
+      retencoes: [
+        { tributo: "irrf", aliquota: 150 },
+        { tributo: "csrf", aliquota: 465 },
+      ],
+    });
+    await pagar([pequeno?.id], "2027-05-10");
+    const maio = await call<Resumo>(f().reinf, { mes: "2027-05" });
+    expect(maio.eventos.find((e) => e.evento === "R-4020")).toMatchObject({
+      irrf: 3_00,
+      csrf: 0,
+    });
+    const xmlMaio = unzip(
+      new Uint8Array(
+        await (
+          await call<File>(f().reinfArquivo, { mes: "2027-05" })
+        ).arrayBuffer(),
+      ),
+    )[`R-4020-${PRESTADOR}.xml`];
+    expect(xmlMaio).toContain(
+      "<vlrBaseIR>200,00</vlrBaseIR><vlrIR>3,00</vlrIR><vlrBaseAgreg>200,00</vlrBaseAgreg></retencoes>",
+    );
+    await call(p.criar, {
+      descricao: "Limpeza sem competência",
+      pessoaId: prestador.id,
+      documento: "500",
+      valor: 1_000_00,
+      vencimento: "2027-05-20",
+      retencoes: [{ tributo: "inss", aliquota: 1100 }],
+    });
+    const semComp = await call<Resumo>(f().reinf, { mes: "2027-05" });
+    expect(semComp.pendencias).toEqual([
+      'Informe a competência (mês da nota) de "Limpeza sem competência"',
+    ]);
+  });
+
+  test("another company sees none of it", async () => {
+    const res = await call<Resumo>(f().reinf, { mes: "2027-03" }, outra);
+    expect(res).toEqual({ eventos: [], pendencias: [], avisos: [] });
+    await expect(
+      call(f().reinfArquivo, { mes: "2027-03" }, outra),
+    ).rejects.toThrow(/Nenhuma retenção/);
+  });
+});

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   calcularRetencoes,
+  irrfPf,
   valorRetido,
   vencimentoRetencao,
 } from "./retencoes";
@@ -57,6 +58,32 @@ describe("retenções", () => {
     ]);
     expect(r.retencoes[0]).toMatchObject({ base: 7_000_00, valor: 770_00 });
     expect(r.liquido).toBe(9_230_00);
+  });
+
+  test("IRRF of a pessoa física: progressive table less the 2026 reduction", () => {
+    // Exempt band, and up to R$ 5.000 the reduction zeroes the tax.
+    expect(irrfPf(2_000_00)).toBe(0);
+    expect(irrfPf(4_000_00)).toBe(0);
+    expect(irrfPf(5_000_00)).toBe(0);
+    // 6.000: 27,5% − 908,73 = 741,27; reduction 978,62 − 798,87 = 179,75.
+    expect(irrfPf(6_000_00)).toBe(561_52);
+    // From R$ 7.350 on, no reduction: 10.000 × 27,5% − 908,73.
+    expect(irrfPf(7_350_00)).toBe(1_112_52);
+    expect(irrfPf(10_000_00)).toBe(1_841_27);
+    // The rate is ignored for a PF's IRRF; CSRF keeps its rate.
+    const pf = calcularRetencoes(
+      6_000_00,
+      [
+        { tributo: "irrf", aliquota: 150 },
+        { tributo: "inss", aliquota: 1100 },
+      ],
+      { pf: true },
+    );
+    expect(pf.retencoes.map((r) => r.valor)).toEqual([561_52, 660_00]);
+    expect(
+      calcularRetencoes(6_000_00, [{ tributo: "irrf", aliquota: 150 }])
+        .retencoes[0]?.valor,
+    ).toBe(90_00);
   });
 
   test("rejects bad input", () => {
