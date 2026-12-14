@@ -313,6 +313,14 @@ test("ler: 5xx and 408 do not prove a refusal; 4xx does", () => {
     expect(erro(s)?.incerto).toBe(true);
   for (const s of [400, 401, 404, 422, 429])
     expect(erro(s)?.incerto).toBe(false);
+  // A 200 that cannot be read may hide a payment that went through.
+  let lido: ErroErp | undefined;
+  try {
+    ler({ status: 200, texto: "<html>ok</html>", cookies: [] }, "ERP");
+  } catch (e) {
+    lido = e as ErroErp;
+  }
+  expect(lido?.incerto).toBe(true);
 });
 
 describe("Bling", () => {

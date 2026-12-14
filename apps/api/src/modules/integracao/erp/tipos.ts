@@ -157,8 +157,11 @@ export function ler<T>(
     corpo = r.texto ? JSON.parse(r.texto) : null;
   } catch {
     if (r.status < 400) {
+      // Not a refusal: a payment may have gone through behind it.
       throw new ErroErp(
         `O ${nome} respondeu algo que não é JSON. Confira o endereço informado.`,
+        undefined,
+        true,
       );
     }
   }
