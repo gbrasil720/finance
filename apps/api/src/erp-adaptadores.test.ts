@@ -482,7 +482,7 @@ describe("Bling", () => {
     });
   });
 
-  test("no portador: baixa goes to Bling's Caixa; procurar and estornar", async () => {
+  test("no portador still settles; procurar and estornar by borderô", async () => {
     const f = falso([
       [
         (p) => p.url.endsWith("/contas/receber/80/baixar"),
@@ -491,7 +491,11 @@ describe("Bling", () => {
       [
         (p) => p.url.endsWith("/contas/receber/80"),
         // Live shape of a paid conta: its borderôs are listed.
-        { json: { data: { id: 80, situacao: 2, saldo: 0, borderos: [555] } } },
+        {
+          json: {
+            data: { id: 80, situacao: 2, saldo: 0, borderos: [556, 555] },
+          },
+        },
       ],
       [
         (p) => p.url.endsWith("/contas/receber/81"),
@@ -539,6 +543,10 @@ describe("Bling", () => {
     await expect(a.estornar?.({ ...b, baixaId: "556" })).rejects.toThrow(
       /permissão Borderôs/,
     );
+    // Undone by hand in Bling (no longer on the conta): nothing to delete.
+    const antes = f.pedidos.length;
+    await a.estornar?.({ ...b, baixaId: "999" });
+    expect(f.pedidos.slice(antes).map((p) => p.method)).toEqual(["GET"]);
   });
 
   test("validation errors show Bling's field messages; 429 is clear", async () => {

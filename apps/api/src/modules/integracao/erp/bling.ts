@@ -11,8 +11,9 @@
 // when it is there; date filters span at most a year
 // (receber defaults to the last year); /baixar takes valorRecebido for both
 // and answers bordero.id. Checked live: /baixar works without portador and
-// categoria (the account's Caixa is used), and DELETE /borderos/{id} undoes
-// a baixa but needs the app's "Borderôs" scope.
+// categoria (the conta is settled with no Caixas e bancos entry), the conta
+// lists its borderôs, and DELETE /borderos/{id} undoes a baixa but needs
+// the app's "Borderôs" scope.
 import {
   type Adaptador,
   type Baixa,
@@ -277,7 +278,7 @@ export function bling(
       >(`${caminhoConta(b)}/baixar`, "POST", {
         data: b.data,
         usarDataVencimento: false,
-        // Without a portador Bling uses the account's Caixa.
+        // Without a portador the conta is settled with no cash entry.
         ...(inicial.portadorId
           ? { portador: { id: Number(inicial.portadorId) } }
           : {}),
@@ -294,6 +295,11 @@ export function bling(
     async estornar(b: BaixaEnviada) {
       const id = b.baixaId ?? (await procurar(b));
       if (!id) return;
+      // Already undone by hand in Bling: the conta no longer lists it.
+      const conta = await get<{ data?: { borderos?: number[] } }>(
+        caminhoConta(b),
+      );
+      if (!conta?.data?.borderos?.map(String).includes(id)) return;
       try {
         await get(`/borderos/${id}`, "DELETE");
       } catch (e) {
