@@ -61,6 +61,21 @@ const operations: Record<string, string> = {
   titulo: "Título",
   cancelar: "Cancelamento",
 };
+const erpNomes: Record<string, string> = {
+  omie: "Omie",
+  bling: "Bling",
+  totvs: "Protheus",
+  sap: "SAP Business One",
+};
+// ERP connector lines: erp:<erp> (sync) and erp:<erp>:baixa (payment sent back).
+function operationLabel(op: string) {
+  const [tipo, erp, baixa] = op.split(":");
+  if (tipo === "erp" && erp) {
+    const nome = erpNomes[erp] ?? erp;
+    return baixa ? `Baixa enviada ao ${nome}` : `Sincronização ${nome}`;
+  }
+  return operations[op] ?? "Outra operação";
+}
 function SyncLog({ company }: { company: string }) {
   const [errors, setErrors] = useState(false);
   const query = useInfiniteQuery({
@@ -98,13 +113,15 @@ function SyncLog({ company }: { company: string }) {
         rows.map((row) => (
           <div className="line [overflow-wrap:anywhere]" key={row.id}>
             <div className="min-w-0">
-              <b>{operations[row.operacao] ?? "Outra operação"}</b> ·{" "}
+              <b>{operationLabel(row.operacao)}</b> ·{" "}
               <code className="text-sm">{row.externoId}</code>
               <p>
                 <time>{row.createdAt.toLocaleString("pt-BR")}</time> ·{" "}
                 {row.operacao === "webhook"
                   ? (row.chave ?? "Entrega automática")
-                  : (row.chave ?? "Chave desconhecida")}
+                  : row.operacao.startsWith("erp:")
+                    ? "Conector de ERP"
+                    : (row.chave ?? "Chave desconhecida")}
               </p>
             </div>
             {row.ok ? (
