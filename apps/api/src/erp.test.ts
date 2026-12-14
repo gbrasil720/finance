@@ -626,4 +626,38 @@ describe.skipIf(!url)("conectores de ERP", () => {
       (await doErp()).filter((t) => t.externoId?.startsWith("omie:")),
     ).toHaveLength(2);
   });
+
+  test("passwords keep their spaces; identifiers and URLs are trimmed", async () => {
+    const { credenciaisInput } = await import(
+      "./modules/integracao/erp/adaptadores"
+    );
+    const sap = credenciaisInput.parse({
+      erp: "sap",
+      url: " https://sap.empresa.com.br:50000 ",
+      companyDb: " SBO_A ",
+      usuario: " manager ",
+      senha: " s3nha ",
+    });
+    expect(sap).toMatchObject({
+      url: "https://sap.empresa.com.br:50000",
+      companyDb: "SBO_A",
+      usuario: "manager",
+      senha: " s3nha ",
+    });
+    const totvs = credenciaisInput.parse({
+      erp: "totvs",
+      url: "https://erp.empresa.com.br/rest",
+      usuario: "admin",
+      senha: "  ",
+    });
+    expect(totvs).toMatchObject({ senha: "  " });
+    expect(
+      credenciaisInput.safeParse({
+        erp: "totvs",
+        url: "https://erp.empresa.com.br/rest",
+        usuario: "admin",
+        senha: "",
+      }).success,
+    ).toBe(false);
+  });
 });

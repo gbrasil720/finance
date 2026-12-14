@@ -19,6 +19,8 @@ export const nomesErp: Record<Erp, string> = {
 
 const campo = (msg: string, max = 200) =>
   z.string().trim().min(1, msg).max(max);
+// A password goes as typed: spaces can be part of it.
+const senha = z.string().min(1, "Informe a senha").max(200);
 const codigo = z
   .string()
   .trim()
@@ -51,14 +53,14 @@ export const credenciaisInput = z.discriminatedUnion("erp", [
     erp: z.literal("totvs"),
     url: urlServidor,
     usuario: campo("Informe o usuário", 100),
-    senha: campo("Informe a senha"),
+    senha,
   }),
   z.object({
     erp: z.literal("sap"),
     url: urlServidor,
     companyDb: campo("Informe o banco da empresa (CompanyDB)", 100),
     usuario: campo("Informe o usuário", 100),
-    senha: campo("Informe a senha"),
+    senha,
     contaBaixa: z
       .string()
       .trim()
