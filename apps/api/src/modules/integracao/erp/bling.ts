@@ -4,8 +4,11 @@
 // the code lasts 30 s, the refresh token 30 days. Limits: 3 requests/s and
 // 120.000/day per account, HTTP 429 beyond. Docs:
 // https://developer.bling.com.br/aplicativos, https://developer.bling.com.br/limites
-// and https://developer.bling.com.br/referencia (contatos, contas/pagar,
-// contas/receber).
+// and the OpenAPI behind https://developer.bling.com.br/referencia. There:
+// list items of contas a pagar carry only {id, situacao, vencimento, valor}
+// (receber adds dataEmissao), no contact; date filters span at most a year
+// (receber defaults to the last year); /baixar takes valorRecebido for both
+// and answers bordero.id; no endpoint reverses a baixa.
 import {
   type Adaptador,
   type Baixa,
@@ -15,7 +18,7 @@ import {
   ErroErp,
   type Http,
   ler,
-  MAX_PAGINAS,
+  paginar,
   type TituloErp,
 } from "./tipos";
 
@@ -80,10 +83,16 @@ type Conta = {
   vencimento?: string;
   dataEmissao?: string;
   valor?: number;
-  numeroDocumento?: string;
-  historico?: string;
-  contato?: { id?: number };
 };
+
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const dias = (n: number) => new Date(Date.now() + n * 86_400_000);
+// Two windows of at most a year each (Bling refuses longer periods): due in
+// the last year, and due in the next one.
+const janelas = () => [
+  [iso(dias(-365)), iso(dias(0))],
+  [iso(dias(1)), iso(dias(365))],
+];
 
 /**
  * `salvar` persists refreshed tokens (encrypted) as soon as Bling issues
@@ -133,38 +142,33 @@ export function bling(
     }
   }
 
-  async function listar<T>(caminho: string) {
-    const todos: T[] = [];
-    for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
+  const listar = <T>(nome: string, caminho: string, truncados: string[]) =>
+    paginar<T>(nome, truncados, async (pagina) => {
       const sep = caminho.includes("?") ? "&" : "?";
       const r = await get<{ data?: T[] }>(
         `${caminho}${sep}pagina=${pagina}&limite=100`,
       );
       const data = r?.data ?? [];
-      todos.push(...data);
-      if (data.length < 100) break;
-    }
-    return todos;
-  }
+      return { itens: data, proxima: data.length === 100 };
+    });
 
   const tituloDe =
     (natureza: "pagar" | "receber") =>
     (x: Conta): TituloErp => ({
       externoId: `bling:${natureza === "pagar" ? "cp" : "cr"}:${chave(x.id)}`,
       natureza,
-      descricao: (
-        x.historico?.trim() ||
-        `${natureza === "pagar" ? "Conta a pagar" : "Conta a receber"} Bling ${x.numeroDocumento || x.id}`
-      ).slice(0, 200),
+      // ponytail: the list has no history, document or contact; reading each
+      // conta's detail costs one request (3/s). Konto keeps what was typed.
+      descricao: `${natureza === "pagar" ? "Conta a pagar" : "Conta a receber"} Bling ${x.id}`,
+      descricaoProvisoria: true,
       valor: centavos(x.valor),
       vencimento: dia(x.vencimento),
       competencia: dia(x.dataEmissao) || undefined,
-      pessoa: x.contato?.id ? `bling:${chave(x.contato.id)}` : undefined,
-      documento: x.numeroDocumento || undefined,
-      // situacao: 1 em aberto, 2 recebido/pago, 3 parcial, 4 devolvido,
-      // 5 cancelado. ponytail: parcial stays open for the full amount.
+      // situacao: 1 aberto, 2 pago, 3 parcial, 4 devolvido, 5 cancelado,
+      // 6 devolvido parcial, 7 confirmado. ponytail: parcial and devolvido
+      // parcial stay open for the full amount.
       situacao:
-        x.situacao === 5 || x.situacao === 4
+        x.situacao === 4 || x.situacao === 5
           ? "cancelado"
           : x.situacao === 2
             ? "pago"
@@ -178,6 +182,8 @@ export function bling(
     },
 
     async importar() {
+      const truncados: string[] = [];
+      // criterio=1: every contact, also "sem movimentação" (situacao S).
       const contatos = await listar<{
         id: number;
         nome?: string;
@@ -185,14 +191,32 @@ export function bling(
         telefone?: string;
         celular?: string;
         situacao?: string;
-      }>("/contatos");
-      const pagar = await listar<Conta>("/contas/pagar");
-      const receber = await listar<Conta>("/contas/receber");
+      }>("contatos", "/contatos?criterio=1", truncados);
+      const pagar: Conta[] = [];
+      const receber: Conta[] = [];
+      for (const [de, ate] of janelas()) {
+        pagar.push(
+          ...(await listar<Conta>(
+            "contas a pagar",
+            `/contas/pagar?dataVencimentoInicial=${de}&dataVencimentoFinal=${ate}`,
+            truncados,
+          )),
+        );
+        receber.push(
+          ...(await listar<Conta>(
+            "contas a receber",
+            `/contas/receber?tipoFiltroData=V&dataInicial=${de}&dataFinal=${ate}`,
+            truncados,
+          )),
+        );
+      }
       return {
         // The list has no client/supplier type: the sync infers it from the
-        // títulos each contact appears in.
+        // títulos each contact appears in, or defaults to client.
         pessoas: contatos
-          .filter((x) => !x.situacao || x.situacao === "A")
+          .filter(
+            (x) => !x.situacao || x.situacao === "A" || x.situacao === "S",
+          )
           .map((x) => ({
             externoId: `bling:${chave(x.id)}`,
             nome: (x.nome ?? "").trim(),
@@ -205,26 +229,32 @@ export function bling(
           ...pagar.map(tituloDe("pagar")),
           ...receber.map(tituloDe("receber")),
         ],
+        truncados: [...new Set(truncados)],
       };
     },
 
     baixar: inicial.portadorId
       ? async (b: Baixa) => {
-          const pagar = b.natureza === "pagar";
           const id = b.externoId.split(":").at(-1);
-          // ponytail: body per the v3 reference; not run against a real
-          // account (no test account). Category comes from the conta itself.
-          await get(
-            `/contas/${pagar ? "pagar" : "receber"}/${id}/baixar`,
+          // Same body for pagar and receber: valorRecebido is the gross
+          // amount, per the v3 OpenAPI. Bling cannot dedupe a resend.
+          const r = await get<
+            { data?: { bordero?: { id?: number } } } & {
+              bordero?: { id?: number };
+            }
+          >(
+            `/contas/${b.natureza === "pagar" ? "pagar" : "receber"}/${id}/baixar`,
             "POST",
             {
               data: b.data,
               usarDataVencimento: false,
               portador: { id: Number(inicial.portadorId) },
-              historico: "Baixa registrada no Konto",
-              [pagar ? "valorPago" : "valorRecebido"]: b.valor / 100,
+              historico: `Baixa registrada no Konto (${b.codigo})`,
+              valorRecebido: b.valor / 100,
             },
           );
+          const bordero = r?.data?.bordero?.id ?? r?.bordero?.id;
+          return { baixaId: bordero ? String(bordero) : null };
         }
       : undefined,
   };

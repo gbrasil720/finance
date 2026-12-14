@@ -4,7 +4,12 @@ import { describe, expect, test } from "vitest";
 import { bling, blingAutorizacao } from "./modules/integracao/erp/bling";
 import { omie } from "./modules/integracao/erp/omie";
 import { sap } from "./modules/integracao/erp/sap";
-import type { Http } from "./modules/integracao/erp/tipos";
+import {
+  codigoBaixa,
+  type Http,
+  MAX_PAGINAS,
+  paginar,
+} from "./modules/integracao/erp/tipos";
 import { totvs } from "./modules/integracao/erp/totvs";
 import type { Resposta } from "./modules/integracao/webhooks";
 
@@ -116,7 +121,22 @@ describe("Omie", () => {
     [
       call("LancarPagamento"),
       {
-        json: { codigo_lancamento: 9001, codigo_baixa: 1, codigo_status: "0" },
+        json: {
+          codigo_lancamento: 9001,
+          codigo_baixa: 1,
+          codigo_status: "0",
+          descricao_status: "Pagamento lançado com sucesso!",
+        },
+      },
+    ],
+    [
+      call("CancelarPagamento"),
+      {
+        json: {
+          codigo_baixa: 1,
+          codigo_status: "0",
+          descricao_status: "Pagamento cancelado com sucesso!",
+        },
       },
     ],
   ]);
@@ -156,25 +176,78 @@ describe("Omie", () => {
       app_secret: "segredo",
       param: [{ pagina: 1, registros_por_pagina: 100 }],
     });
+    // Observations come only with exibir_obs; newest changes first, so a
+    // cut at MAX_PAGINAS drops old history.
+    const contas = fixture.pedidos.find(
+      (p) => corpo(p).call === "ListarContasPagar",
+    ) as Pedido;
+    expect(corpo(contas).param[0]).toMatchObject({
+      exibir_obs: "S",
+      ordenar_por: "DATA_ALTERACAO",
+      ordem_descrescente: "S",
+    });
+    expect(r.truncados).toEqual([]);
   });
 
-  test("baixa carries an idempotent integration code", async () => {
-    await omie(cred, fixture.http).baixar?.({
-      id: "t-1",
+  test("baixa carries a 20-character integration code, undone by it", async () => {
+    const codigo = codigoBaixa("0b9a7c52-3f6e-4d1a-9a55-2c1f0e8d7b64");
+    // codigo_baixa_integracao is string(20) in Omie's doc.
+    expect(codigo).toMatch(/^K[0-9a-f]{19}$/);
+    expect(codigoBaixa("0b9a7c52-3f6e-4d1a-9a55-2c1f0e8d7b64")).toBe(codigo);
+    const a = omie(cred, fixture.http);
+    const r = await a.baixar?.({
+      codigo,
       externoId: "omie:cp:9001",
       natureza: "pagar",
       valor: 153_045,
       data: "2026-12-18",
     });
+    expect(r).toEqual({ baixaId: "1" });
     const p = fixture.pedidos.at(-1) as Pedido;
     expect(p.url).toBe("https://app.omie.com.br/api/v1/financas/contapagar/");
     expect(corpo(p).param[0]).toEqual({
       codigo_lancamento: 9001,
-      codigo_baixa_integracao: "konto-t-1",
+      codigo_baixa_integracao: codigo,
       valor: 1530.45,
       data: "18/12/2026",
       observacao: "Baixa registrada no Konto",
     });
+    await a.estornar?.({
+      codigo,
+      externoId: "omie:cp:9001",
+      natureza: "pagar",
+      valor: 153_045,
+      data: "2026-12-18",
+      baixaId: "1",
+    });
+    expect(corpo(fixture.pedidos.at(-1) as Pedido)).toMatchObject({
+      call: "CancelarPagamento",
+      param: [{ codigo_baixa_integracao: codigo }],
+    });
+    expect(a.idempotente).toBe(true);
+  });
+
+  test("a list longer than MAX_PAGINAS is cut and reported", async () => {
+    const sem = falso([
+      [
+        call("ListarClientes"),
+        {
+          json: {
+            pagina: 1,
+            total_de_paginas: 999,
+            clientes_cadastro: [
+              { codigo_cliente_omie: 1, razao_social: "A", inativo: "N" },
+            ],
+          },
+        },
+      ],
+      [() => true, { json: { pagina: 1, total_de_paginas: 1 } }],
+    ]);
+    const r = await omie(cred, sem.http).importar();
+    expect(
+      sem.pedidos.filter((p) => corpo(p).call === "ListarClientes"),
+    ).toHaveLength(MAX_PAGINAS);
+    expect(r.truncados).toEqual(["clientes e fornecedores"]);
   });
 
   test("bad keys and rate limit become clear messages", async () => {
@@ -256,8 +329,10 @@ describe("Bling", () => {
                 id: 6,
                 nome: "Moinho",
                 numeroDocumento: "11222333000181",
-                situacao: "A",
+                situacao: "S",
               },
+              { id: 7, nome: "Excluído", situacao: "E" },
+              { id: 8, nome: "Inativo", situacao: "I" },
             ],
           },
         },
@@ -267,20 +342,8 @@ describe("Bling", () => {
         {
           json: {
             data: [
-              {
-                id: 70,
-                situacao: 1,
-                vencimento: "2026-12-30",
-                valor: 99.9,
-                contato: { id: 6 },
-              },
-              {
-                id: 71,
-                situacao: 5,
-                vencimento: "2026-12-01",
-                valor: 5,
-                contato: { id: 6 },
-              },
+              { id: 70, situacao: 1, vencimento: "2026-12-30", valor: 99.9 },
+              { id: 71, situacao: 5, vencimento: "2026-12-01", valor: 5 },
             ],
           },
         },
@@ -295,13 +358,21 @@ describe("Bling", () => {
                 situacao: 2,
                 vencimento: "2026-12-05",
                 valor: 50,
-                contato: { id: 5 },
+                dataEmissao: "2026-11-20",
+                idTransacao: "",
+                linkQRCodePix: "",
+                linkBoleto: "",
               },
+              { id: 81, situacao: 6, vencimento: "2026-12-07", valor: 10 },
+              { id: 82, situacao: 4, vencimento: "2026-12-07", valor: 10 },
             ],
           },
         },
       ],
-      [(p) => p.url.includes("/baixar"), { json: { data: { id: 1 } } }],
+      [
+        (p) => p.url.includes("/baixar"),
+        { json: { data: { bordero: { id: 444 } } } },
+      ],
     ]);
     const a = bling(
       cred,
@@ -322,37 +393,85 @@ describe("Bling", () => {
       `Basic ${Buffer.from("cid:csec").toString("base64")}`,
     );
     expect(token.body).toBe("grant_type=refresh_token&refresh_token=r1");
+    // Active and "sem movimentação" contacts; excluded and inactive are not.
     expect(r.pessoas.map((p) => p.externoId)).toEqual(["bling:5", "bling:6"]);
-    expect(r.titulos).toEqual([
-      expect.objectContaining({
+    const urls = f.pedidos.map((p) => p.url);
+    expect(urls).toContain(
+      "https://api.bling.com.br/Api/v3/contatos?criterio=1&pagina=1&limite=100",
+    );
+    // Two windows of at most one year (Bling refuses longer periods).
+    const receber = urls
+      .filter((u) => u.includes("/contas/receber?"))
+      .map((u) => new URL(u).searchParams);
+    expect(receber).toHaveLength(2);
+    for (const q of receber) {
+      expect(q.get("tipoFiltroData")).toBe("V");
+      const dias =
+        (Date.parse(q.get("dataFinal") ?? "") -
+          Date.parse(q.get("dataInicial") ?? "")) /
+        86_400_000;
+      expect(dias).toBeLessThanOrEqual(365);
+    }
+    const pagar = urls.filter((u) => u.includes("/contas/pagar?"));
+    expect(
+      new URL(pagar[0] as string).searchParams.get("dataVencimentoInicial"),
+    ).toBeTruthy();
+    // Each window returns the same fixture; the sync dedupes by externoId.
+    expect(r.titulos.slice(0, 2)).toEqual([
+      {
         externoId: "bling:cp:70",
+        natureza: "pagar",
+        descricao: "Conta a pagar Bling 70",
+        descricaoProvisoria: true,
         valor: 9990,
-        pessoa: "bling:6",
+        vencimento: "2026-12-30",
+        competencia: undefined,
         situacao: "aberto",
-      }),
+      },
       expect.objectContaining({
         externoId: "bling:cp:71",
         situacao: "cancelado",
       }),
-      expect.objectContaining({ externoId: "bling:cr:80", situacao: "pago" }),
+    ]);
+    expect(
+      r.titulos.filter((t) => t.natureza === "receber").slice(0, 3),
+    ).toEqual([
+      expect.objectContaining({
+        externoId: "bling:cr:80",
+        situacao: "pago",
+        competencia: "2026-11-20",
+      }),
+      // 6 devolvido parcial: still open for the full amount.
+      expect.objectContaining({ externoId: "bling:cr:81", situacao: "aberto" }),
+      // 4 devolvido: gone.
+      expect.objectContaining({
+        externoId: "bling:cr:82",
+        situacao: "cancelado",
+      }),
     ]);
 
-    await a.baixar?.({
-      id: "t",
-      externoId: "bling:cr:80",
-      natureza: "receber",
-      valor: 5000,
+    const baixa = await a.baixar?.({
+      codigo: "K0123456789abcdef012",
+      externoId: "bling:cp:70",
+      natureza: "pagar",
+      valor: 9990,
       data: "2026-12-06",
     });
+    expect(baixa).toEqual({ baixaId: "444" });
     const b = f.pedidos.at(-1) as Pedido;
     expect(b.url).toBe(
-      "https://api.bling.com.br/Api/v3/contas/receber/80/baixar",
+      "https://api.bling.com.br/Api/v3/contas/pagar/70/baixar",
     );
-    expect(corpo(b)).toMatchObject({
+    // valorRecebido is the gross amount for pagar too (Bling's /baixar body).
+    expect(corpo(b)).toEqual({
       data: "2026-12-06",
+      usarDataVencimento: false,
       portador: { id: 77 },
-      valorRecebido: 50,
+      historico: "Baixa registrada no Konto (K0123456789abcdef012)",
+      valorRecebido: 99.9,
     });
+    // No endpoint reverses a baixa in Bling.
+    expect(a.estornar).toBeUndefined();
   });
 
   test("no portador = no baixas; 429 is a clear message", async () => {
@@ -395,7 +514,7 @@ describe("TOTVS Protheus", () => {
               A1_MSBLQL: "2",
             },
           ],
-          hasNext: false,
+          hasnext: false,
         },
       },
     ],
@@ -474,8 +593,19 @@ describe("TOTVS Protheus", () => {
   test("reads SA1/SA2/SE1/SE2 with Basic auth and skips advances", async () => {
     const r = await totvs(cred, f.http).importar();
     expect(f.pedidos[0]?.url).toBe(
-      "https://erp.cliente.com.br/rest/api/gfin/v1/Tables/SA1?page=1&pageSize=100&allfields=true",
+      "https://erp.cliente.com.br/rest/api/gfin/v1/Tables/SA1?page=1&pagesize=100&allfields=true",
     );
+    // Only títulos with a balance: paid history is never paged through.
+    const se1 = new URL(
+      f.pedidos.find((p) => p.url.includes("/SE1?"))?.url as string,
+    ).searchParams;
+    expect(se1.get("filter")).toBe("E1_SALDO gt 0");
+    expect(
+      new URL(
+        f.pedidos.find((p) => p.url.includes("/SE2?"))?.url as string,
+      ).searchParams.get("filter"),
+    ).toBe("E2_SALDO gt 0");
+    expect(r.truncados).toEqual([]);
     expect(f.pedidos[0]?.headers.Authorization).toBe(
       `Basic ${Buffer.from("konto:s").toString("base64")}`,
     );
@@ -496,6 +626,35 @@ describe("TOTVS Protheus", () => {
         pessoa: "totvs:c:000001-01",
         situacao: "aberto",
       }),
+    ]);
+  });
+
+  test("follows hasnext across pages", async () => {
+    const g = falso([
+      [
+        (p) => p.url.includes("/SA1?page=1&"),
+        {
+          json: {
+            items: [{ A1_COD: "1", A1_LOJA: "01", A1_NOME: "A" }],
+            hasnext: true,
+          },
+        },
+      ],
+      [
+        (p) => p.url.includes("/SA1?page=2&"),
+        {
+          json: {
+            items: [{ A1_COD: "2", A1_LOJA: "01", A1_NOME: "B" }],
+            hasnext: false,
+          },
+        },
+      ],
+      [() => true, { json: { items: [], hasnext: false } }],
+    ]);
+    const r = await totvs(cred, g.http).importar();
+    expect(r.pessoas.map((p) => p.externoId)).toEqual([
+      "totvs:c:1-01",
+      "totvs:c:2-01",
     ]);
   });
 
@@ -586,6 +745,14 @@ describe("SAP Business One", () => {
       (p) => p.url.endsWith("/IncomingPayments"),
       { status: 201, json: { DocEntry: 1 } },
     ],
+    [
+      (p) => p.url.includes("/IncomingPayments?$select=DocEntry"),
+      { json: { value: [{ DocEntry: 1 }] } },
+    ],
+    [
+      (p) => p.url.endsWith("/IncomingPayments(1)/Cancel"),
+      { status: 204, texto: "" },
+    ],
   ]);
 
   test("logs in, follows nextLink and maps documents", async () => {
@@ -621,23 +788,36 @@ describe("SAP Business One", () => {
       }),
     ]);
 
-    await a.baixar?.({
-      id: "t",
+    const b = {
+      codigo: "K0123456789abcdef012",
       externoId: "sap:inv:15",
-      natureza: "receber",
+      natureza: "receber" as const,
       valor: 120_010,
       data: "2027-01-02",
-    });
+    };
+    expect(await a.baixar?.(b)).toEqual({ baixaId: "1" });
     expect(corpo(f.pedidos.at(-1) as Pedido)).toEqual({
       CardCode: "C001",
       DocDate: "2027-01-02",
       TransferAccount: "1.1.2.01",
       TransferDate: "2027-01-02",
       TransferSum: 1200.1,
-      Remarks: "Konto t",
+      Remarks: "Konto K0123456789abcdef012",
       PaymentInvoices: [
         { DocEntry: 15, SumApplied: 1200.1, InvoiceType: "it_Invoice" },
       ],
+    });
+
+    // A send without answer is found by its code in Remarks.
+    expect(await a.procurar?.(b)).toBe("1");
+    expect(decodeURIComponent(f.pedidos.at(-1)?.url as string)).toContain(
+      "IncomingPayments?$select=DocEntry&$filter=Remarks eq 'Konto K0123456789abcdef012' and Cancelled eq 'tNO'",
+    );
+    // Reversal without a known DocEntry finds it first, then cancels.
+    await a.estornar?.({ ...b, baixaId: null });
+    expect(f.pedidos.at(-1)).toMatchObject({
+      method: "POST",
+      url: "https://sap.cliente.com.br:50000/b1s/v1/IncomingPayments(1)/Cancel",
     });
   });
 
@@ -663,4 +843,23 @@ describe("SAP Business One", () => {
       /recusou o login: Fail to get DB Credentials.*CompanyDB/,
     );
   });
+});
+
+test("paginar stops at the cap and names the list", async () => {
+  const truncados: string[] = [];
+  let chamadas = 0;
+  const itens = await paginar(
+    "contas a pagar",
+    truncados,
+    async () => {
+      chamadas++;
+      return { itens: [1], proxima: true };
+    },
+    3,
+  );
+  expect([itens.length, chamadas, truncados]).toEqual([
+    3,
+    3,
+    ["contas a pagar"],
+  ]);
 });

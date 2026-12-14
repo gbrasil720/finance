@@ -8,11 +8,13 @@
 import {
   type Adaptador,
   type Baixa,
+  type BaixaEnviada,
   centavos,
   chave,
   dia,
   ErroErp,
   type Http,
+  type Importacao,
   ler,
   MAX_PAGINAS,
   type TituloErp,
@@ -102,10 +104,14 @@ export function sap(c: CredSap, http: Http): Adaptador {
     }
   }
 
-  async function listar<T>(caminho: string) {
+  async function listar<T>(nome: string, caminho: string, truncados: string[]) {
     const todos: T[] = [];
     let proximo: string | undefined = caminho;
-    for (let p = 0; proximo && p < MAX_PAGINAS; p++) {
+    for (let p = 0; proximo; p++) {
+      if (p >= MAX_PAGINAS) {
+        truncados.push(nome);
+        break;
+      }
       const r: {
         value?: T[];
         "odata.nextLink"?: string;
@@ -115,6 +121,19 @@ export function sap(c: CredSap, http: Http): Adaptador {
       proximo = r["odata.nextLink"] ?? r["@odata.nextLink"];
     }
     return todos;
+  }
+
+  const pagamentos = (pagar: boolean) =>
+    pagar ? "VendorPayments" : "IncomingPayments";
+  const remark = (b: Baixa) => `Konto ${b.codigo}`;
+
+  /** The payment a send left in SAP, by our code in Remarks. */
+  async function procurar(b: Baixa) {
+    const r = await pedido<{ value?: { DocEntry: number }[] }>(
+      `${pagamentos(b.natureza === "pagar")}?$select=DocEntry&$filter=${encodeURIComponent(`Remarks eq '${remark(b)}' and Cancelled eq 'tNO'`)}`,
+    );
+    const achado = r?.value?.[0]?.DocEntry;
+    return achado ? String(achado) : null;
   }
 
   const campos =
@@ -146,7 +165,8 @@ export function sap(c: CredSap, http: Http): Adaptador {
       return "Conectado ao SAP Business One";
     },
 
-    async importar() {
+    async importar(): Promise<Importacao> {
+      const truncados: string[] = [];
       const parceiros = await listar<{
         CardCode: string;
         CardName?: string;
@@ -156,11 +176,19 @@ export function sap(c: CredSap, http: Http): Adaptador {
         Phone1?: string;
         Valid?: string;
       }>(
+        "parceiros",
         `BusinessPartners?$select=CardCode,CardName,CardType,FederalTaxID,EmailAddress,Phone1,Valid&$filter=${encodeURIComponent("CardType ne 'cLid'")}`,
+        truncados,
       );
-      const vendas = await listar<Doc>(`Invoices?${campos}&${abertos}`);
+      const vendas = await listar<Doc>(
+        "notas de saída",
+        `Invoices?${campos}&${abertos}`,
+        truncados,
+      );
       const compras = await listar<Doc>(
+        "notas de entrada",
         `PurchaseInvoices?${campos}&${abertos}`,
+        truncados,
       );
       return {
         pessoas: parceiros
@@ -180,6 +208,7 @@ export function sap(c: CredSap, http: Http): Adaptador {
           ...compras.map(titulo("pagar")),
           ...vendas.map(titulo("receber")),
         ],
+        truncados,
       };
     },
 
@@ -190,22 +219,39 @@ export function sap(c: CredSap, http: Http): Adaptador {
           const doc = await pedido<{ CardCode: string }>(
             `${pagar ? "PurchaseInvoices" : "Invoices"}(${docEntry})?$select=CardCode`,
           );
-          await pedido(pagar ? "VendorPayments" : "IncomingPayments", "POST", {
-            CardCode: doc.CardCode,
-            DocDate: b.data,
-            TransferAccount: c.contaBaixa,
-            TransferDate: b.data,
-            TransferSum: b.valor / 100,
-            Remarks: `Konto ${b.id}`,
-            PaymentInvoices: [
-              {
-                DocEntry: docEntry,
-                SumApplied: b.valor / 100,
-                InvoiceType: pagar ? "it_PurchaseInvoice" : "it_Invoice",
-              },
-            ],
-          });
+          const r = await pedido<{ DocEntry?: number }>(
+            pagamentos(pagar),
+            "POST",
+            {
+              CardCode: doc.CardCode,
+              DocDate: b.data,
+              TransferAccount: c.contaBaixa,
+              TransferDate: b.data,
+              TransferSum: b.valor / 100,
+              // Our code: lets a send without answer be found later.
+              Remarks: remark(b),
+              PaymentInvoices: [
+                {
+                  DocEntry: docEntry,
+                  SumApplied: b.valor / 100,
+                  InvoiceType: pagar ? "it_PurchaseInvoice" : "it_Invoice",
+                },
+              ],
+            },
+          );
+          return { baixaId: r?.DocEntry ? String(r.DocEntry) : null };
         }
       : undefined,
+
+    procurar,
+
+    async estornar(b: BaixaEnviada) {
+      const id = b.baixaId ?? (await procurar(b));
+      if (!id) return;
+      await pedido(
+        `${pagamentos(b.natureza === "pagar")}(${id})/Cancel`,
+        "POST",
+      );
+    },
   };
 }

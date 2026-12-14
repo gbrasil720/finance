@@ -2,9 +2,13 @@
 // app_secret in the body. Docs: https://app.omie.com.br/api/v1/geral/clientes/,
 // https://app.omie.com.br/api/v1/financas/contapagar/ and
 // https://app.omie.com.br/api/v1/financas/contareceber/ (pages of up to 100).
+// Payments: LancarPagamento/LancarRecebimento with codigo_baixa_integracao
+// (string20, "não pode repetir"), undone by CancelarPagamento/
+// CancelarRecebimento with the same code.
 import {
   type Adaptador,
   type Baixa,
+  type BaixaEnviada,
   centavos,
   chave,
   dia,
@@ -12,8 +16,8 @@ import {
   ErroErp,
   type Http,
   ler,
-  MAX_PAGINAS,
   type PessoaErp,
+  paginar,
   type TituloErp,
 } from "./tipos";
 
@@ -85,24 +89,38 @@ export function omie(c: CredOmie, http: Http): Adaptador {
     );
   }
 
-  async function listar<T>(
+  // Contas come newest-changed first, so a cut at MAX_PAGINAS drops the
+  // oldest history, not this week's títulos.
+  const listar = <T>(
     caminho: string,
     call: string,
     campo: string,
-  ): Promise<T[]> {
-    const todos: T[] = [];
-    for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
+    truncados: string[],
+    extra: object = {},
+  ) =>
+    paginar<T>(nomeLista[campo] ?? campo, truncados, async (pagina) => {
       const r = await chamar<Pagina & Record<string, T[]>>(caminho, call, {
         pagina,
         registros_por_pagina: 100,
         apenas_importado_api: "N",
+        ...extra,
       });
-      if (!r) break;
-      todos.push(...(r[campo] ?? []));
-      if (pagina >= (r.total_de_paginas ?? 1)) break;
-    }
-    return todos;
-  }
+      if (!r) return { itens: [], proxima: false };
+      return {
+        itens: r[campo] ?? [],
+        proxima: pagina < (r.total_de_paginas ?? 1),
+      };
+    });
+  const nomeLista: Record<string, string> = {
+    clientes_cadastro: "clientes e fornecedores",
+    conta_pagar_cadastro: "contas a pagar",
+    conta_receber_cadastro: "contas a receber",
+  };
+  const contas = {
+    exibir_obs: "S",
+    ordenar_por: "DATA_ALTERACAO",
+    ordem_descrescente: "S",
+  };
 
   const pessoaDe = (x: ClienteOmie): PessoaErp => {
     const tags = (x.tags ?? []).map((t) => t.tag?.toLowerCase());
@@ -159,20 +177,26 @@ export function omie(c: CredOmie, http: Http): Adaptador {
     },
 
     async importar() {
+      const truncados: string[] = [];
       const clientes = await listar<ClienteOmie>(
         "geral/clientes",
         "ListarClientes",
         "clientes_cadastro",
+        truncados,
       );
       const pagar = await listar<ContaOmie>(
         "financas/contapagar",
         "ListarContasPagar",
         "conta_pagar_cadastro",
+        truncados,
+        contas,
       );
       const receber = await listar<ContaOmie>(
         "financas/contareceber",
         "ListarContasReceber",
         "conta_receber_cadastro",
+        truncados,
+        contas,
       );
       return {
         pessoas: clientes.filter((x) => x.inativo !== "S").map(pessoaDe),
@@ -180,22 +204,22 @@ export function omie(c: CredOmie, http: Http): Adaptador {
           ...pagar.map(tituloDe("pagar")),
           ...receber.map(tituloDe("receber")),
         ],
+        truncados,
       };
     },
+
+    idempotente: true,
 
     async baixar(b: Baixa) {
       const id = Number(b.externoId.split(":").at(-1));
       const pagar = b.natureza === "pagar";
-      const r = await chamar<{
-        codigo_status?: string;
-        descricao_status?: string;
-      }>(
+      const r = await chamar<Resultado>(
         pagar ? "financas/contapagar" : "financas/contareceber",
         pagar ? "LancarPagamento" : "LancarRecebimento",
         {
           codigo_lancamento: id,
           // Omie refuses a repeated integration code: a resend cannot pay twice.
-          codigo_baixa_integracao: `konto-${b.id}`,
+          codigo_baixa_integracao: b.codigo,
           valor: b.valor / 100,
           data: diaBr(b.data),
           observacao: "Baixa registrada no Konto",
@@ -204,9 +228,31 @@ export function omie(c: CredOmie, http: Http): Adaptador {
             : {}),
         },
       );
-      if (r?.codigo_status && r.codigo_status !== "0") {
-        throw new ErroErp(`Omie: ${r.descricao_status ?? r.codigo_status}`);
-      }
+      conferir(r);
+      return { baixaId: r?.codigo_baixa ? String(r.codigo_baixa) : null };
+    },
+
+    async estornar(b: BaixaEnviada) {
+      const pagar = b.natureza === "pagar";
+      conferir(
+        await chamar<Resultado>(
+          pagar ? "financas/contapagar" : "financas/contareceber",
+          pagar ? "CancelarPagamento" : "CancelarRecebimento",
+          { codigo_baixa_integracao: b.codigo },
+        ),
+      );
     },
   };
+}
+
+type Resultado = {
+  codigo_baixa?: number;
+  codigo_status?: string;
+  descricao_status?: string;
+} | null;
+
+function conferir(r: Resultado) {
+  if (r?.codigo_status && r.codigo_status !== "0") {
+    throw new ErroErp(`Omie: ${r.descricao_status ?? r.codigo_status}`);
+  }
 }

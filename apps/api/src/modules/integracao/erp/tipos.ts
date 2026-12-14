@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Resposta } from "../webhooks";
 
 export type Http = (
@@ -23,6 +24,8 @@ export type TituloErp = {
   externoId: string;
   natureza: Natureza;
   descricao: string;
+  /** descricao is a placeholder: a título already in Konto keeps its own. */
+  descricaoProvisoria?: boolean;
   valor: number;
   vencimento: string;
   competencia?: string;
@@ -31,21 +34,44 @@ export type TituloErp = {
   situacao: "aberto" | "pago" | "cancelado";
 };
 
-/** A payment made in Konto, going back to the ERP. */
+/**
+ * A payment made in Konto, going back to the ERP. valor is the gross amount
+ * (withholdings added back): the ERP knows the título by its gross value.
+ * codigo is our stable idempotency code for this payment (20 characters).
+ */
 export type Baixa = {
-  id: string;
+  codigo: string;
   externoId: string;
   natureza: Natureza;
   valor: number;
   data: string;
 };
 
+/** A payment already in the ERP, to undo. */
+export type BaixaEnviada = Baixa & { baixaId: string | null };
+
+export type Importacao = {
+  pessoas: PessoaErp[];
+  titulos: TituloErp[];
+  // Lists cut at MAX_PAGINAS (shown as "último erro").
+  truncados: string[];
+};
+
 export type Adaptador = {
   /** Checks the credentials with one cheap call; returns a short note. */
   testar(): Promise<string>;
-  importar(): Promise<{ pessoas: PessoaErp[]; titulos: TituloErp[] }>;
+  importar(): Promise<Importacao>;
   /** Absent when the ERP (or this company's setup) takes no payments back. */
-  baixar?: (b: Baixa) => Promise<void>;
+  baixar?: (b: Baixa) => Promise<{ baixaId: string | null }>;
+  /** Undoes a payment sent before. Absent: the ERP has no API for it. */
+  estornar?: (b: BaixaEnviada) => Promise<void>;
+  /**
+   * Whether a payment with this codigo reached the ERP (after a send that
+   * got no answer). Absent and not `idempotente`: it cannot be known.
+   */
+  procurar?: (b: Baixa) => Promise<string | null>;
+  /** The ERP refuses a second payment with the same codigo. */
+  idempotente?: boolean;
 };
 
 /**
@@ -63,6 +89,29 @@ export class ErroErp extends Error {
 
 // Lists stop here: a sync never pages forever through a huge account.
 export const MAX_PAGINAS = 50;
+
+/** 20 characters (Omie's codigo_baixa_integracao), stable per marker. */
+export const codigoBaixa = (marcaId: string) =>
+  `K${createHash("sha256").update(marcaId).digest("hex").slice(0, 19)}`;
+
+/** Pages a list until `proxima` says stop or MAX_PAGINAS; reports a cut. */
+export async function paginar<T>(
+  nome: string,
+  truncados: string[],
+  pagina: (n: number) => Promise<{ itens: T[]; proxima: boolean }>,
+  max = MAX_PAGINAS,
+) {
+  const todos: T[] = [];
+  for (let n = 1; ; n++) {
+    const r = await pagina(n);
+    todos.push(...r.itens);
+    if (!r.proxima) return todos;
+    if (n >= max) {
+      truncados.push(nome);
+      return todos;
+    }
+  }
+}
 
 export const centavos = (reais: unknown) =>
   Math.round(Number(reais ?? 0) * 100);
