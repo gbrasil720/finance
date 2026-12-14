@@ -1,7 +1,7 @@
 import { erpConexao } from "@gestor-financeiro/db/schema/integracao";
 import { env } from "@gestor-financeiro/env/server";
 import { ORPCError } from "@orpc/server";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { can, exige } from "../../../index";
 import { log } from "../../helpers";
@@ -201,19 +201,17 @@ const sincronizar = admin
     // Without the key the server runs no syncs: nothing would pick it up.
     semChave();
     const row = await achar(context.tx, input.erp);
-    if (row.status === "pendente") {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Autorize o Konto no Bling antes de sincronizar",
-      });
-    }
-    // A run going on now would overwrite this with its own schedule: say
-    // so instead of acknowledging a request that would be dropped.
+    // Decided by the update itself, not by the read above: a run going on
+    // now (it would overwrite this with its own schedule) or one that just
+    // set the connection to pendente (the scheduler skips it) would drop
+    // the request after it was acknowledged.
     const [pedido] = await context.tx
       .update(erpConexao)
       .set({ proximaEm: new Date() })
       .where(
         and(
           eq(erpConexao.id, row.id),
+          ne(erpConexao.status, "pendente"),
           or(
             isNull(erpConexao.emExecucao),
             lt(erpConexao.emExecucao, sql`now() - interval '2 hours'`),
@@ -222,6 +220,15 @@ const sincronizar = admin
       )
       .returning({ id: erpConexao.id });
     if (!pedido) {
+      const [agora] = await context.tx
+        .select({ status: erpConexao.status })
+        .from(erpConexao)
+        .where(eq(erpConexao.id, row.id));
+      if (agora?.status === "pendente") {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Autorize o Konto no Bling antes de sincronizar",
+        });
+      }
       throw new ORPCError("CONFLICT", {
         message:
           "Uma sincronização está em andamento. Peça outra quando ela terminar.",

@@ -1017,6 +1017,32 @@ describe.skipIf(!url)("conectores de ERP", () => {
       /em andamento/,
     );
     expect((await omieAgora()).proximaEm).toEqual(c.proximaEm);
+    // The run ends needing a new authorization just as the request comes
+    // in: refused with that reason, not acknowledged and then dropped.
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ emExecucao: null })
+      .where(mod.eq(schema.erpConexao.id, c.id));
+    let pedido: Promise<unknown> | undefined;
+    await mod.db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(schema.erpConexao)
+        .where(mod.eq(schema.erpConexao.id, c.id))
+        .for("update");
+      pedido = call(erp().sincronizar, { erp: "omie" }).catch((e) => e);
+      await esperarLock('%update "erp_conexao"%');
+      await tx
+        .update(schema.erpConexao)
+        .set({ status: "pendente" })
+        .where(mod.eq(schema.erpConexao.id, c.id));
+    });
+    expect(String(await pedido)).toMatch(/Autorize o Konto/);
+    expect((await omieAgora()).proximaEm).toEqual(c.proximaEm);
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ status: "conectada", emExecucao: new Date() })
+      .where(mod.eq(schema.erpConexao.id, c.id));
     // A lease left by a crashed run (over 2 h) does not block it.
     await mod.db
       .update(schema.erpConexao)
