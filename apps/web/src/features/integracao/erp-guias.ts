@@ -37,22 +37,23 @@ export const guiasErp: GuiaErp[] = [
     devolve:
       "Pagamentos e recebimentos registrados no Konto viram baixa no título do Omie.",
     permissao:
-      "Use um usuário administrador do Omie, ou alguém com permissão de acessar o Portal do Desenvolvedor da empresa.",
+      "Só um administrador do Omie vê as chaves. Se você não é administrador lá, peça a quem é para fazer estes passos.",
     passos: [
       {
-        titulo: "Entre no Portal do Desenvolvedor do Omie",
+        titulo: "Entre no Omie como administrador",
         texto: [
-          "Acesse developer.omie.com.br e entre com o mesmo e-mail e senha que você usa no Omie.",
+          "Entre no Omie com um usuário administrador da empresa que vai conectar ao Konto.",
+          "Se você tem acesso a mais de uma empresa, abra a que vai conectar.",
         ],
       },
       {
-        titulo: "Abra o aplicativo da sua empresa",
+        titulo: "Abra o resumo do aplicativo",
         texto: [
-          "No menu de cima, clique em Aplicativos (endereço developer.omie.com.br/my-apps).",
-          "Se você tem acesso a mais de uma empresa, escolha a que vai conectar ao Konto.",
+          "Vá em Meus Aplicativos e clique na engrenagem do aplicativo da empresa.",
+          "Clique em Resumo do App e depois em Exibir para mostrar as chaves.",
+          "Outro caminho: menu Developer, opção Aplicativos.",
         ],
-        print:
-          "Lista de aplicativos no Portal do Desenvolvedor, com a empresa destacada.",
+        print: "Resumo do App no Omie, com o botão Exibir destacado.",
       },
       {
         titulo: "Copie as duas chaves",
@@ -62,7 +63,7 @@ export const guiasErp: GuiaErp[] = [
           "Trate o App Secret como uma senha: não envie por e-mail nem por mensagem.",
         ],
         print:
-          "Tela do aplicativo mostrando App Key e App Secret (com o segredo borrado).",
+          "Resumo do App mostrando App Key e App Secret (com o segredo borrado).",
       },
       {
         titulo: "Conecte",
