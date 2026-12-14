@@ -1,0 +1,666 @@
+// ERP adapters against fixtures shaped like each vendor's documented
+// answers. No network: `http` is a fake that records what was sent.
+import { describe, expect, test } from "vitest";
+import { bling, blingAutorizacao } from "./modules/integracao/erp/bling";
+import { omie } from "./modules/integracao/erp/omie";
+import { sap } from "./modules/integracao/erp/sap";
+import type { Http } from "./modules/integracao/erp/tipos";
+import { totvs } from "./modules/integracao/erp/totvs";
+import type { Resposta } from "./modules/integracao/webhooks";
+
+type Pedido = {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+};
+
+/** Answers by the first rule whose test matches; records every request. */
+function falso(
+  regras: [(p: Pedido) => boolean, Partial<Resposta> & { json?: unknown }][],
+) {
+  const pedidos: Pedido[] = [];
+  const http: Http = async (url, init = {}) => {
+    const p = {
+      url,
+      method: init.method ?? "GET",
+      headers: init.headers ?? {},
+      body: init.body,
+    };
+    pedidos.push(p);
+    const r = regras.find(([t]) => t(p))?.[1];
+    if (!r) throw new Error(`sem fixture para ${p.method} ${url}`);
+    return {
+      status: r.status ?? 200,
+      texto: r.texto ?? JSON.stringify(r.json ?? {}),
+      cookies: r.cookies ?? [],
+    };
+  };
+  return { http, pedidos };
+}
+
+const corpo = (p: Pedido) => JSON.parse(p.body ?? "{}");
+
+describe("Omie", () => {
+  const cred = { appKey: "1234567890", appSecret: "segredo" };
+  const call = (nome: string) => (p: Pedido) => corpo(p).call === nome;
+  const fixture = falso([
+    [
+      call("ListarClientes"),
+      {
+        json: {
+          pagina: 1,
+          total_de_paginas: 1,
+          registros: 3,
+          total_de_registros: 3,
+          clientes_cadastro: [
+            {
+              codigo_cliente_omie: 101,
+              razao_social: "Moinho Dois Irmãos Ltda",
+              cnpj_cpf: "11.222.333/0001-81",
+              email: "fin@moinho.com.br",
+              telefone1_ddd: "11",
+              telefone1_numero: "4000-1000",
+              inativo: "N",
+              tags: [{ tag: "Fornecedor" }],
+            },
+            {
+              codigo_cliente_omie: 102,
+              razao_social: "Café Central",
+              cnpj_cpf: "",
+              inativo: "N",
+              tags: [],
+            },
+            { codigo_cliente_omie: 103, razao_social: "Antigo", inativo: "S" },
+          ],
+        },
+      },
+    ],
+    [
+      call("ListarContasPagar"),
+      {
+        json: {
+          pagina: 1,
+          total_de_paginas: 1,
+          conta_pagar_cadastro: [
+            {
+              codigo_lancamento_omie: 9001,
+              codigo_cliente_fornecedor: 101,
+              data_vencimento: "20/12/2026",
+              data_emissao: "01/12/2026",
+              valor_documento: 1530.45,
+              numero_documento: "NF 555",
+              status_titulo: "A VENCER",
+            },
+            {
+              codigo_lancamento_omie: 9002,
+              codigo_cliente_fornecedor: 101,
+              data_vencimento: "10/11/2026",
+              valor_documento: 10,
+              status_titulo: "PAGO",
+            },
+          ],
+        },
+      },
+    ],
+    [
+      call("ListarContasReceber"),
+      {
+        status: 500,
+        json: {
+          faultstring: "ERROR: Não existem registros para a página [1]!",
+          faultcode: "SOAP-ENV:Client-5113",
+        },
+      },
+    ],
+    [
+      call("LancarPagamento"),
+      {
+        json: { codigo_lancamento: 9001, codigo_baixa: 1, codigo_status: "0" },
+      },
+    ],
+  ]);
+
+  test("imports clientes/fornecedores and contas, skipping inactive", async () => {
+    const r = await omie(cred, fixture.http).importar();
+    expect(r.pessoas).toEqual([
+      {
+        externoId: "omie:101",
+        nome: "Moinho Dois Irmãos Ltda",
+        documento: "11.222.333/0001-81",
+        email: "fin@moinho.com.br",
+        telefone: "11 4000-1000",
+        cliente: false,
+        fornecedor: true,
+      },
+      expect.objectContaining({ externoId: "omie:102", documento: undefined }),
+    ]);
+    expect(r.titulos).toEqual([
+      {
+        externoId: "omie:cp:9001",
+        natureza: "pagar",
+        descricao: "Conta a pagar Omie NF 555",
+        valor: 153_045,
+        vencimento: "2026-12-20",
+        competencia: "2026-12-01",
+        pessoa: "omie:101",
+        documento: "NF 555",
+        situacao: "aberto",
+      },
+      expect.objectContaining({ externoId: "omie:cp:9002", situacao: "pago" }),
+    ]);
+    // Keys travel in the body of every call, per Omie's API.
+    expect(corpo(fixture.pedidos[0] as Pedido)).toMatchObject({
+      call: "ListarClientes",
+      app_key: "1234567890",
+      app_secret: "segredo",
+      param: [{ pagina: 1, registros_por_pagina: 100 }],
+    });
+  });
+
+  test("baixa carries an idempotent integration code", async () => {
+    await omie(cred, fixture.http).baixar?.({
+      id: "t-1",
+      externoId: "omie:cp:9001",
+      natureza: "pagar",
+      valor: 153_045,
+      data: "2026-12-18",
+    });
+    const p = fixture.pedidos.at(-1) as Pedido;
+    expect(p.url).toBe("https://app.omie.com.br/api/v1/financas/contapagar/");
+    expect(corpo(p).param[0]).toEqual({
+      codigo_lancamento: 9001,
+      codigo_baixa_integracao: "konto-t-1",
+      valor: 1530.45,
+      data: "18/12/2026",
+      observacao: "Baixa registrada no Konto",
+    });
+  });
+
+  test("bad keys and rate limit become clear messages", async () => {
+    const chave = falso([
+      [
+        () => true,
+        {
+          status: 500,
+          json: {
+            faultstring:
+              "ERROR: A chave de acesso não está preenchida ou não é válida!",
+          },
+        },
+      ],
+    ]);
+    await expect(omie(cred, chave.http).testar()).rejects.toThrow(/App Key/);
+    const limite = falso([
+      [
+        () => true,
+        { status: 500, json: { faultstring: "Consumo redundante detectado" } },
+      ],
+    ]);
+    await expect(omie(cred, limite.http).testar()).rejects.toThrow(/limitou/);
+  });
+});
+
+describe("Bling", () => {
+  const cred = {
+    clientId: "cid",
+    clientSecret: "csec",
+    portadorId: "77",
+    accessToken: "velho",
+    refreshToken: "r1",
+    expiraEm: Date.now() + 3_600_000,
+  };
+
+  test("authorization URL carries client_id and state", () => {
+    const u = new URL(blingAutorizacao("cid", "abc"));
+    expect(u.origin + u.pathname).toBe(
+      "https://www.bling.com.br/Api/v3/oauth/authorize",
+    );
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      response_type: "code",
+      client_id: "cid",
+      state: "abc",
+    });
+  });
+
+  test("refreshes on 401, persists the new tokens, pages and maps", async () => {
+    const salvos: unknown[] = [];
+    const f = falso([
+      [
+        (p) => p.url.endsWith("/oauth/token"),
+        {
+          json: {
+            access_token: "novo",
+            expires_in: 21600,
+            token_type: "Bearer",
+            refresh_token: "r2",
+          },
+        },
+      ],
+      [
+        (p) => p.headers.Authorization === "Bearer velho",
+        { status: 401, json: {} },
+      ],
+      [
+        (p) => p.url.includes("/contatos"),
+        {
+          json: {
+            data: [
+              {
+                id: 5,
+                nome: "Padaria Sol",
+                numeroDocumento: "",
+                situacao: "A",
+              },
+              {
+                id: 6,
+                nome: "Moinho",
+                numeroDocumento: "11222333000181",
+                situacao: "A",
+              },
+            ],
+          },
+        },
+      ],
+      [
+        (p) => p.url.includes("/contas/pagar?"),
+        {
+          json: {
+            data: [
+              {
+                id: 70,
+                situacao: 1,
+                vencimento: "2026-12-30",
+                valor: 99.9,
+                contato: { id: 6 },
+              },
+              {
+                id: 71,
+                situacao: 5,
+                vencimento: "2026-12-01",
+                valor: 5,
+                contato: { id: 6 },
+              },
+            ],
+          },
+        },
+      ],
+      [
+        (p) => p.url.includes("/contas/receber?"),
+        {
+          json: {
+            data: [
+              {
+                id: 80,
+                situacao: 2,
+                vencimento: "2026-12-05",
+                valor: 50,
+                contato: { id: 5 },
+              },
+            ],
+          },
+        },
+      ],
+      [(p) => p.url.includes("/baixar"), { json: { data: { id: 1 } } }],
+    ]);
+    const a = bling(
+      cred,
+      f.http,
+      async (c) => {
+        salvos.push(c);
+      },
+      0,
+    );
+    const r = await a.importar();
+    expect(salvos).toEqual([
+      expect.objectContaining({ accessToken: "novo", refreshToken: "r2" }),
+    ]);
+    const token = f.pedidos.find((p) =>
+      p.url.endsWith("/oauth/token"),
+    ) as Pedido;
+    expect(token.headers.Authorization).toBe(
+      `Basic ${Buffer.from("cid:csec").toString("base64")}`,
+    );
+    expect(token.body).toBe("grant_type=refresh_token&refresh_token=r1");
+    expect(r.pessoas.map((p) => p.externoId)).toEqual(["bling:5", "bling:6"]);
+    expect(r.titulos).toEqual([
+      expect.objectContaining({
+        externoId: "bling:cp:70",
+        valor: 9990,
+        pessoa: "bling:6",
+        situacao: "aberto",
+      }),
+      expect.objectContaining({
+        externoId: "bling:cp:71",
+        situacao: "cancelado",
+      }),
+      expect.objectContaining({ externoId: "bling:cr:80", situacao: "pago" }),
+    ]);
+
+    await a.baixar?.({
+      id: "t",
+      externoId: "bling:cr:80",
+      natureza: "receber",
+      valor: 5000,
+      data: "2026-12-06",
+    });
+    const b = f.pedidos.at(-1) as Pedido;
+    expect(b.url).toBe(
+      "https://api.bling.com.br/Api/v3/contas/receber/80/baixar",
+    );
+    expect(corpo(b)).toMatchObject({
+      data: "2026-12-06",
+      portador: { id: 77 },
+      valorRecebido: 50,
+    });
+  });
+
+  test("no portador = no baixas; 429 is a clear message", async () => {
+    const f = falso([
+      [
+        () => true,
+        { status: 429, json: { error: { type: "TOO_MANY_REQUESTS" } } },
+      ],
+    ]);
+    const a = bling(
+      { ...cred, portadorId: undefined },
+      f.http,
+      async () => {},
+      0,
+    );
+    expect(a.baixar).toBeUndefined();
+    await expect(a.testar()).rejects.toThrow(/Limite de requisições do Bling/);
+  });
+});
+
+describe("TOTVS Protheus", () => {
+  const cred = {
+    url: "https://erp.cliente.com.br/rest/",
+    usuario: "konto",
+    senha: "s",
+  };
+  const tabela = (alias: string) => (p: Pedido) =>
+    p.url.includes(`/api/gfin/v1/Tables/${alias}?`);
+  const f = falso([
+    [
+      tabela("SA1"),
+      {
+        json: {
+          items: [
+            {
+              A1_COD: "000001",
+              A1_LOJA: "01",
+              A1_NOME: "MERCADO BOM PRECO",
+              A1_CGC: "11222333000181",
+              A1_MSBLQL: "2",
+            },
+          ],
+          hasNext: false,
+        },
+      },
+    ],
+    [
+      tabela("SA2"),
+      {
+        json: {
+          items: [
+            // Same CNPJ as the client: merged into one cadastro by the sync.
+            {
+              a2_cod: "F00001",
+              a2_loja: "01",
+              a2_nome: "MERCADO BOM PRECO",
+              a2_cgc: "11222333000181",
+            },
+          ],
+          hasNext: false,
+        },
+      },
+    ],
+    [
+      tabela("SE1"),
+      {
+        json: {
+          items: [
+            {
+              E1_FILIAL: "01",
+              E1_PREFIXO: "NF ",
+              E1_NUM: "000123",
+              E1_PARCELA: "A",
+              E1_TIPO: "NF ",
+              E1_CLIENTE: "000001",
+              E1_LOJA: "01",
+              E1_VENCREA: "20261215",
+              E1_EMISSAO: "20261201",
+              E1_VALOR: 2500.5,
+              E1_SALDO: 2500.5,
+            },
+            {
+              E1_FILIAL: "01",
+              E1_PREFIXO: "RA ",
+              E1_NUM: "000124",
+              E1_TIPO: "RA ",
+              E1_VALOR: 100,
+              E1_SALDO: 100,
+            },
+          ],
+          hasNext: false,
+        },
+      },
+    ],
+    [
+      tabela("SE2"),
+      {
+        json: {
+          items: [
+            {
+              E2_FILIAL: "01",
+              E2_PREFIXO: "CMP",
+              E2_NUM: "000777",
+              E2_PARCELA: "",
+              E2_TIPO: "NF",
+              E2_FORNECE: "F00001",
+              E2_LOJA: "01",
+              E2_VENCREA: "20261220",
+              E2_VALOR: 800,
+              E2_SALDO: 0,
+            },
+          ],
+          hasNext: false,
+        },
+      },
+    ],
+  ]);
+
+  test("reads SA1/SA2/SE1/SE2 with Basic auth and skips advances", async () => {
+    const r = await totvs(cred, f.http).importar();
+    expect(f.pedidos[0]?.url).toBe(
+      "https://erp.cliente.com.br/rest/api/gfin/v1/Tables/SA1?page=1&pageSize=100&allfields=true",
+    );
+    expect(f.pedidos[0]?.headers.Authorization).toBe(
+      `Basic ${Buffer.from("konto:s").toString("base64")}`,
+    );
+    expect(r.pessoas.map((p) => p.externoId)).toEqual([
+      "totvs:c:000001-01",
+      "totvs:f:F00001-01",
+    ]);
+    expect(r.titulos).toEqual([
+      expect.objectContaining({
+        externoId: "totvs:cp:01-CMP-000777--NF",
+        situacao: "pago",
+        pessoa: "totvs:f:F00001-01",
+      }),
+      expect.objectContaining({
+        externoId: "totvs:cr:01-NF-000123-A-NF",
+        valor: 250_050,
+        vencimento: "2026-12-15",
+        pessoa: "totvs:c:000001-01",
+        situacao: "aberto",
+      }),
+    ]);
+  });
+
+  test("no baixas; refused login is clear", async () => {
+    const a = totvs(
+      cred,
+      falso([[() => true, { status: 401, texto: "" }]]).http,
+    );
+    expect(a.baixar).toBeUndefined();
+    await expect(a.testar()).rejects.toThrow(/recusou as credenciais/);
+  });
+});
+
+describe("SAP Business One", () => {
+  const cred = {
+    url: "https://sap.cliente.com.br:50000/b1s/v1",
+    companyDb: "SBO_PADARIA",
+    usuario: "manager",
+    senha: "s",
+    contaBaixa: "1.1.2.01",
+  };
+  let logins = 0;
+  const f = falso([
+    [
+      (p) => p.url.endsWith("/Login"),
+      {
+        json: {
+          SessionId: `sess-${++logins}`,
+          Version: "1000190",
+          SessionTimeout: 30,
+        },
+        cookies: [
+          "B1SESSION=sess; path=/b1s/v1; Secure",
+          "ROUTEID=.node1; path=/b1s",
+        ],
+      },
+    ],
+    [
+      (p) => p.url.includes("/BusinessPartners?$select"),
+      {
+        json: {
+          value: [
+            {
+              CardCode: "C001",
+              CardName: "Hotel Mar",
+              CardType: "cCustomer",
+              FederalTaxID: "11222333000181",
+            },
+          ],
+          "odata.nextLink": "BusinessPartners?$skip=1",
+        },
+      },
+    ],
+    [
+      (p) => p.url.endsWith("/BusinessPartners?$skip=1"),
+      {
+        json: {
+          value: [
+            {
+              CardCode: "F001",
+              CardName: "Laticínios Serra",
+              CardType: "cSupplier",
+            },
+          ],
+        },
+      },
+    ],
+    [
+      (p) => p.url.includes("/Invoices?"),
+      {
+        json: {
+          value: [
+            {
+              DocEntry: 15,
+              DocNum: 1015,
+              CardCode: "C001",
+              DocDate: "2026-12-01",
+              DocDueDate: "2026-12-31",
+              DocTotal: 1200.1,
+            },
+          ],
+        },
+      },
+    ],
+    [(p) => p.url.includes("/PurchaseInvoices?"), { json: { value: [] } }],
+    [(p) => p.url.includes("/Invoices(15)"), { json: { CardCode: "C001" } }],
+    [
+      (p) => p.url.endsWith("/IncomingPayments"),
+      { status: 201, json: { DocEntry: 1 } },
+    ],
+  ]);
+
+  test("logs in, follows nextLink and maps documents", async () => {
+    const a = sap(cred, f.http);
+    const r = await a.importar();
+    expect(corpo(f.pedidos[0] as Pedido)).toEqual({
+      CompanyDB: "SBO_PADARIA",
+      UserName: "manager",
+      Password: "s",
+    });
+    expect(f.pedidos[1]?.headers.Cookie).toBe(
+      "B1SESSION=sess-1; ROUTEID=.node1",
+    );
+    expect(r.pessoas).toEqual([
+      expect.objectContaining({
+        externoId: "sap:C001",
+        cliente: true,
+        fornecedor: false,
+      }),
+      expect.objectContaining({
+        externoId: "sap:F001",
+        cliente: false,
+        fornecedor: true,
+      }),
+    ]);
+    expect(r.titulos).toEqual([
+      expect.objectContaining({
+        externoId: "sap:inv:15",
+        natureza: "receber",
+        valor: 120_010,
+        vencimento: "2026-12-31",
+        pessoa: "sap:C001",
+      }),
+    ]);
+
+    await a.baixar?.({
+      id: "t",
+      externoId: "sap:inv:15",
+      natureza: "receber",
+      valor: 120_010,
+      data: "2027-01-02",
+    });
+    expect(corpo(f.pedidos.at(-1) as Pedido)).toEqual({
+      CardCode: "C001",
+      DocDate: "2027-01-02",
+      TransferAccount: "1.1.2.01",
+      TransferDate: "2027-01-02",
+      TransferSum: 1200.1,
+      Remarks: "Konto t",
+      PaymentInvoices: [
+        { DocEntry: 15, SumApplied: 1200.1, InvoiceType: "it_Invoice" },
+      ],
+    });
+  });
+
+  test("refused login names the fields to check", async () => {
+    const r = falso([
+      [
+        () => true,
+        {
+          status: 401,
+          json: {
+            error: {
+              code: -304,
+              message: {
+                lang: "en-us",
+                value: "Fail to get DB Credentials from SLD",
+              },
+            },
+          },
+        },
+      ],
+    ]);
+    await expect(sap(cred, r.http).testar()).rejects.toThrow(
+      /recusou o login: Fail to get DB Credentials.*CompanyDB/,
+    );
+  });
+});
