@@ -134,7 +134,7 @@ export const guiasErp: GuiaErp[] = [
       "O Bling usa autorização (OAuth). Você cria um aplicativo particular no seu Bling, cola aqui o Client Id e o Client Secret e autoriza o Konto.",
     traz: "Contatos, contas a pagar e contas a receber.",
     devolve:
-      "Se você informar o portador, pagamentos e recebimentos do Konto viram baixa no Bling.",
+      "Pagamentos e recebimentos registrados no Konto viram baixa no Bling, no Caixa ou no portador que você informar.",
     permissao:
       "Use um usuário administrador do Bling: só ele cria aplicativos na Área do Integrador.",
     passos: [
@@ -158,6 +158,7 @@ export const guiasErp: GuiaErp[] = [
         texto: [
           "Marque pelo menos: Contatos, Contas a pagar e Contas a receber.",
           "Para o Konto devolver baixas, marque também as permissões de baixa de contas a pagar e a receber.",
+          "Para o Konto desfazer no Bling uma baixa estornada aqui, marque também Borderôs. Sem ela, o Konto avisa e você estorna no Bling.",
           "Salve o aplicativo.",
         ],
         print: "Lista de escopos do aplicativo com os itens marcados.",
@@ -196,7 +197,7 @@ export const guiasErp: GuiaErp[] = [
         rotulo: "ID do portador para baixas",
         opcional: true,
         ajuda:
-          "O número da conta financeira (portador) do Bling onde as baixas entram. Em branco, os pagamentos feitos no Konto não voltam ao Bling.",
+          "O número da conta financeira (portador) do Bling onde as baixas entram. Em branco, elas entram no Caixa do Bling.",
       },
     ],
     erros: [
