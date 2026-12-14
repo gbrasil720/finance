@@ -52,6 +52,8 @@ function SpedIssues({
   return (
     <Alert
       variant={blocked ? "destructive" : "default"}
+      // A warning does not block: neutral, like the other notes of the page.
+      role={blocked ? "alert" : "note"}
       className="min-w-0 gap-2 [overflow-wrap:anywhere]"
     >
       <strong>
