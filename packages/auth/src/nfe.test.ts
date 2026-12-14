@@ -11,10 +11,12 @@ export const xmlNfe = (
 <dest><CNPJ>${o.dest ?? "99888777000166"}</CNPJ><xNome>Cliente SA</xNome></dest>
 <det nItem="1"><prod><cProd>F1</cProd><xProd>Farinha</xProd><NCM>11010010</NCM><CFOP>5102</CFOP><uCom>KG</uCom><qCom>40.5000</qCom><vProd>1000.00</vProd></prod>
 <imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><vBC>1000.00</vBC><pICMS>18.0000</pICMS><vICMS>180.00</vICMS></ICMS00></ICMS>
-<IPI><IPITrib><vIPI>50.00</vIPI></IPITrib></IPI><PIS><PISAliq><vPIS>6.50</vPIS></PISAliq></PIS><COFINS><COFINSAliq><vCOFINS>30.00</vCOFINS></COFINSAliq></COFINS></imposto></det>
+<IPI><IPITrib><vIPI>50.00</vIPI></IPITrib></IPI><PIS><PISAliq><vPIS>6.50</vPIS></PISAliq></PIS><COFINS><COFINSAliq><vCOFINS>30.00</vCOFINS></COFINSAliq></COFINS>
+<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>1000.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>1.00</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>1.00</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>9.00</vCBS></gCBS></gIBSCBS></IBSCBS></imposto></det>
 <det nItem="2"><prod><xProd>Fermento</xProd><NCM>21021090</NCM><CFOP>5102</CFOP><vProd>200.00</vProd><indTot>0</indTot></prod>
 <imposto><ICMS><ICMSSN102><CSOSN>102</CSOSN></ICMSSN102></ICMS></imposto></det>
-<total><ICMSTot><vBC>1000.00</vBC><vICMS>180.00</vICMS><vST>0.00</vST><vProd>1200.00</vProd><vIPI>50.00</vIPI><vPIS>6.50</vPIS><vCOFINS>30.00</vCOFINS><vNF>1250.00</vNF></ICMSTot></total>
+<total><ICMSTot><vBC>1000.00</vBC><vICMS>180.00</vICMS><vST>0.00</vST><vProd>1200.00</vProd><vIPI>50.00</vIPI><vPIS>6.50</vPIS><vCOFINS>30.00</vCOFINS><vNF>1250.00</vNF></ICMSTot>
+<IBSCBSTot><vBCIBSCBS>1000.00</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSUF>1.00</vIBSUF></gIBSUF><gIBSMun><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>1.00</vIBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gIBS><gCBS><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vCBS>9.00</vCBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gCBS></IBSCBSTot></total>
 </infNFe></NFe><protNFe><infProt><cStat>${o.cStat ?? "100"}</cStat></infProt></protNFe></nfeProc>`;
 
 describe("lerNfe", () => {
@@ -32,6 +34,8 @@ describe("lerNfe", () => {
       produtos: 120000,
       icms: 18000,
       ipi: 5000,
+      ibs: 100,
+      cbs: 900,
     });
     expect(r.nfe.itens).toEqual([
       expect.objectContaining({
@@ -48,6 +52,12 @@ describe("lerNfe", () => {
         quantidade: "40.5000",
         aliqIcms: 1800,
         origem: "0",
+        ibsCbsBase: 100000,
+        pIbsUf: 0.1,
+        pIbsMun: 0,
+        pCbs: 0.9,
+        ibs: 100,
+        cbs: 900,
       }),
       // indTot=0: kept out of the products total.
       expect.objectContaining({
@@ -56,6 +66,8 @@ describe("lerNfe", () => {
         icms: 0,
         valor: 20000,
         incluiTotal: false,
+        ibs: 0,
+        cbs: 0,
       }),
     ]);
   });
@@ -102,6 +114,87 @@ describe("lerNfe", () => {
     ]) {
       expect(() => lerNfe(lixo)).toThrow();
     }
+    expect(Date.now() - inicio).toBeLessThan(1000);
+  });
+});
+
+const chaveCte = "35261199888777000166570010000000451000000457";
+export const xmlCte = (
+  o: { emit?: string; toma?: string; tpCTe?: string; cStat?: string } = {},
+) => `<?xml version="1.0" encoding="UTF-8"?>
+<cteProc xmlns="http://www.portalfiscal.inf.br/cte" versao="4.00"><CTe><infCte Id="CTe${chaveCte}" versao="4.00">
+<ide><cUF>35</cUF><CFOP>5353</CFOP><natOp>Prestação de serviço de transporte</natOp><mod>57</mod><serie>1</serie><nCT>45</nCT><dhEmi>2026-11-12T08:00:00-03:00</dhEmi><tpCTe>${o.tpCTe ?? "0"}</tpCTe>
+${o.toma === "4" ? "<toma4><toma>4</toma><CNPJ>55444333000122</CNPJ><xNome>Terceiro</xNome></toma4>" : `<toma3><toma>${o.toma ?? "3"}</toma></toma3>`}</ide>
+<emit><CNPJ>${o.emit ?? "99888777000166"}</CNPJ><xNome>Transportes &amp; Cia</xNome></emit>
+<rem><CNPJ>00000000000191</CNPJ><xNome>Moinho</xNome></rem>
+<dest><CNPJ>11222333000181</CNPJ><xNome>Padaria</xNome></dest>
+<vPrest><vTPrest>500.00</vTPrest><vRec>500.00</vRec></vPrest>
+<imp><ICMS><ICMS00><CST>00</CST><vBC>500.00</vBC><pICMS>12.00</pICMS><vICMS>60.00</vICMS></ICMS00></ICMS>
+<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>500.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>0.50</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.50</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>4.50</vCBS></gCBS></gIBSCBS></IBSCBS></imp>
+</infCte></CTe><protCTe><infProt><cStat>${o.cStat ?? "100"}</cStat></infProt></protCTe></cteProc>`;
+
+describe("CT-e", () => {
+  test("reads the service as one item; the tomador is the other side", () => {
+    const r = lerNfe(xmlCte());
+    if (r.tipo !== "nfe") throw new Error("tipo");
+    expect(r.nfe).toMatchObject({
+      chave: chaveCte,
+      modelo: "57",
+      numero: "45",
+      emissao: "2026-11-12",
+      emitente: { documento: "99888777000166", nome: "Transportes & Cia" },
+      destinatario: { documento: "11222333000181", nome: "Padaria" },
+      total: 50000,
+      icms: 6000,
+      ibs: 50,
+      cbs: 450,
+    });
+    expect(r.nfe.itens).toEqual([
+      expect.objectContaining({
+        cfop: "5353",
+        cst: "00",
+        valor: 50000,
+        baseIcms: 50000,
+        icms: 6000,
+        pCbs: 0.9,
+        cbs: 450,
+      }),
+    ]);
+    // Tomador: entrada. Transportadora: saída. Remetente only: not ours.
+    expect(ladoDaEmpresa(r.nfe, "11222333000181")).toBe("entrada");
+    expect(ladoDaEmpresa(r.nfe, "99888777000166")).toBe("saida");
+    expect(ladoDaEmpresa(r.nfe, "00000000000191")).toBeNull();
+  });
+
+  test("toma 0 and toma4 pick the right party", () => {
+    const rem = lerNfe(xmlCte({ toma: "0" }));
+    const outro = lerNfe(xmlCte({ toma: "4" }));
+    if (rem.tipo !== "nfe" || outro.tipo !== "nfe") throw new Error("tipo");
+    expect(rem.nfe.destinatario.documento).toBe("00000000000191");
+    expect(outro.nfe.destinatario).toMatchObject({
+      documento: "55444333000122",
+      nome: "Terceiro",
+    });
+  });
+
+  test("rejects unauthorized, anulação and cancellation without SEFAZ", () => {
+    expect(() => lerNfe(xmlCte({ cStat: "101" }))).toThrow(/autorização/);
+    expect(() => lerNfe(xmlCte({ tpCTe: "2" }))).toThrow(/anulação/);
+    expect(() => lerNfe(xmlCte({ toma: "9" }))).toThrow(/tomador/);
+    const ev = (cStat: string) =>
+      `<procEventoCTe><eventoCTe><infEvento><tpEvento>110111</tpEvento><chCTe>${chaveCte}</chCTe></infEvento></eventoCTe><retEventoCTe><infEvento><cStat>${cStat}</cStat></infEvento></retEventoCTe></procEventoCTe>`;
+    expect(lerNfe(ev("135"))).toEqual({
+      tipo: "cancelamento",
+      chave: chaveCte,
+    });
+    expect(() => lerNfe(ev("217"))).toThrow(/SEFAZ/);
+  });
+
+  test("hostile CT-e fails fast", () => {
+    const inicio = Date.now();
+    expect(() =>
+      lerNfe(`<infCte Id="CTe${"1".repeat(44)}">${"<toma4>".repeat(200_000)}`),
+    ).toThrow();
     expect(Date.now() - inicio).toBeLessThan(1000);
   });
 });
