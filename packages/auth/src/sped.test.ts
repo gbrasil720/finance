@@ -334,6 +334,14 @@ describe("EFD-Contribuições", () => {
   });
 });
 
+test("rate of notes imported before pICMS was read comes from base and value", () => {
+  const antiga = doc(9, { itens: [item({ aliqIcms: 0 })] });
+  const r = registros(
+    efdIcmsIpi(empresa, "2026-11", [antiga], linha("icms"), "2026-12-20"),
+  );
+  expect(r.find(([x]) => x === "C190")?.[3]).toBe("18,00");
+});
+
 test("missing company fields", () => {
   const vazia = {
     ...empresa,

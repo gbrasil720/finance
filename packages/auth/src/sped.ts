@@ -219,10 +219,14 @@ const cfopEscrito = (d: DocSped, cfop: string, cnpj: string) =>
 const cstIcms = (i: ItemSped) =>
   `${i.origem || "0"}${/^\d{2}$/.test(i.cst) ? i.cst : "90"}`;
 
+/** pICMS; notes imported before it was read get it from base and value. */
+const aliqDe = (i: ItemSped) =>
+  i.aliqIcms || (i.baseIcms ? Math.round((i.icms * 10000) / i.baseIcms) : 0);
+
 /** ICMS of an entry counts only when it gives credit (Guia Prático, C170). */
 const icmsDoItem = (d: DocSped, i: ItemSped) =>
   d.lado === "saida" || classeCfop(i.cfop, "entrada") !== "outro"
-    ? { base: i.baseIcms, aliq: i.aliqIcms, icms: i.icms }
+    ? { base: i.baseIcms, aliq: aliqDe(i), icms: i.icms }
     : { base: 0, aliq: 0, icms: 0 };
 
 /** Own code for a supplier's item. ponytail: CNPJ root + cProd, no catalog. */
