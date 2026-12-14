@@ -826,3 +826,45 @@ describe("NF-e + CT-e + NFS-e", () => {
     expect(r.find(([x]) => x === "A170")?.[2]).toBe("S170101-S");
   });
 });
+
+describe("CNPJ alfanumérico (NT 2026.001, leiaute 021)", () => {
+  const ALFA = "12ABC34501DE35";
+  const FORN_ALFA = "A1B2C3D4000193";
+  const e = { ...empresa, cnpj: ALFA };
+  const alfa = [
+    doc(1, { emitenteDocumento: ALFA, emissao: "2027-01-10" }),
+    doc(2, {
+      lado: "entrada",
+      emissao: "2027-01-10",
+      emitenteDocumento: FORN_ALFA,
+      destinatarioDocumento: ALFA,
+    }),
+  ];
+
+  test("EFD ICMS/IPI 2027 is leiaute 021 and writes the CNPJ as it is", () => {
+    const regs = confereEstrutura(
+      efdIcmsIpi(e, "2027-01", alfa, linha("icms"), "2027-02-20"),
+    );
+    expect(regs[0]?.slice(0, 2)).toEqual(["0000", "021"]);
+    expect(regs[0]?.[6]).toBe(ALFA);
+    expect(
+      regs.find(([r, , , , doc]) => r === "0150" && doc === FORN_ALFA),
+    ).toBeTruthy();
+    // Supplier item code: CNPJ root + cProd.
+    expect(regs.find(([r]) => r === "C170")?.[2]).toBe("A1B2C3D4-F1");
+  });
+
+  test("EFD-Contribuições header carries the alphanumeric CNPJ", () => {
+    const regs = confereEstrutura(
+      efdContribuicoes(
+        e,
+        "2027-01",
+        alfa,
+        meses[0] as never,
+        linha("pis"),
+        linha("cofins"),
+      ),
+    );
+    expect(regs[0]).toContain(ALFA);
+  });
+});
