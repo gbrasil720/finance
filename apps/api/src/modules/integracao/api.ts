@@ -31,6 +31,24 @@ type Ctx = {
   plano: Situacao;
 };
 
+export const LIMITE_POR_MINUTO = 300;
+const janelas = new Map<string, { inicio: number; n: number }>();
+
+/**
+ * Fixed one-minute window per key.
+ * ponytail: in memory, per process; move to Postgres or Redis when the API
+ * runs on more than one instance.
+ */
+export function dentroDoLimite(chaveId: string, agora = Date.now()) {
+  const j = janelas.get(chaveId);
+  if (!j || agora - j.inicio >= 60_000) {
+    janelas.set(chaveId, { inicio: agora, n: 1 });
+    return true;
+  }
+  j.n++;
+  return j.n <= LIMITE_POR_MINUTO;
+}
+
 /**
  * Public REST API for ERPs, authenticated by a company API key
  * (Authorization: Bearer gf_...). Runs inside the key's company tenant.
@@ -54,6 +72,12 @@ const api = os
       throw new ORPCError("UNAUTHORIZED", { message: "Chave de API inválida" });
     }
     const chave = achada;
+    if (!dentroDoLimite(chave.id)) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        status: 429,
+        message: `Limite de ${LIMITE_POR_MINUTO} requisições por minuto por chave`,
+      });
+    }
     const plano = await planoDaEmpresa(chave.organizationId);
     if (!plano.recursos.includes("api")) {
       throw new ORPCError("FORBIDDEN", {
