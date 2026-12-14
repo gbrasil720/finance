@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { apurar, classeCfop, totaisPorMes, vencimentoPadrao } from "./fiscal";
+import {
+  apurar,
+  apurarReforma,
+  classeCfop,
+  totaisPorMes,
+  vencimentoPadrao,
+} from "./fiscal";
 
 type L = Parameters<typeof totaisPorMes>[0][number];
 const item = (
@@ -28,6 +34,9 @@ test("CFOP classes", () => {
   expect(classeCfop("5102", "entrada")).toBe("credito"); // supplier's sale
   expect(classeCfop("5202", "entrada")).toBe("devolucao"); // our sale returned
   expect(classeCfop("5949", "entrada")).toBe("outro"); // remessa
+  // CT-e: freight taken is a creditable cost; freight issued is revenue.
+  expect(classeCfop("5353", "entrada")).toBe("credito");
+  expect(classeCfop("6352", "saida")).toBe("receita");
   // Sales made outside the supplier's establishment are still purchases.
   for (const c of ["5103", "5104", "6105", "6106"]) {
     expect(classeCfop(c, "entrada")).toBe("credito");
@@ -127,6 +136,45 @@ test("the accountant's class overrides the CFOP", () => {
     { ...item("2026-11", "saida", "5949", 3000, 540), classe: "receita" },
     { ...item("2026-11", "saida", "5102", 1000, 180), classe: null },
   ]);
-  expect(m?.entrada).toEqual({ icms: 360, ipi: 0, base: 2000, devolucao: 0 });
+  expect(m?.entrada).toMatchObject({
+    icms: 360,
+    ipi: 0,
+    base: 2000,
+    devolucao: 0,
+  });
   expect(m?.saida).toMatchObject({ icms: 720, receita: 4000 });
+});
+
+test("CBS/IBS: informative in 2026, debit minus credit carried from 2027", () => {
+  const l = (mes: string, lado: L["lado"], cbs: number, ibs: number): L => ({
+    ...item(mes, lado, "5102", 0),
+    cbs,
+    ibs,
+  });
+  const meses = totaisPorMes([
+    l("2026-11", "saida", 900, 100),
+    l("2026-11", "entrada", 2700, 300),
+    l("2027-01", "entrada", 5000, 0),
+    l("2027-02", "saida", 8000, 0),
+  ]);
+  const nov = apurarReforma(meses, "2026-11");
+  expect(nov.informativo).toBe(true);
+  expect(nov.linhas[0]).toMatchObject({
+    tributo: "cbs",
+    aliquota: 0.9,
+    debito: 900,
+    credito: 2700,
+    aRecolher: 0,
+    saldoCredor: 1800,
+  });
+  // 2026 balances do not carry into 2027; 2027 credit does.
+  const fev = apurarReforma(meses, "2027-02");
+  expect(fev.informativo).toBe(false);
+  expect(fev.linhas[0]).toMatchObject({
+    aliquota: null,
+    debito: 8000,
+    saldoAnterior: 5000,
+    aRecolher: 3000,
+  });
+  expect(apurarReforma(meses, "2027-01").linhas[0]?.saldoAnterior).toBe(0);
 });

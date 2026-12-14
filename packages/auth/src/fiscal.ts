@@ -22,12 +22,16 @@ export type TotaisMes = {
     ipi: number;
     receita: number; // products value of sales (PIS/COFINS base)
     devolucao: number; // returns of purchases: reduce purchase credits
+    ibs: number; // destacado on every issued note (LC 214/2025)
+    cbs: number;
   };
   entrada: {
     icms: number; // creditable: purchases for resale/production and returns
     ipi: number;
     base: number; // products value of creditable purchases
     devolucao: number; // returns of sales: reduce the revenue base
+    ibs: number; // on every received note: broad credit (LC 214, art. 47)
+    cbs: number;
   };
 };
 
@@ -41,12 +45,19 @@ const DEVOLUCAO_SAIDA = new Set(
     " ",
   ),
 );
+// x351–x360: transport services (CT-e). Freight the company takes (tomador)
+// is a cost with ICMS credit (LC 87/96, art. 20); issued, it is revenue.
+// ponytail: freight on use/consumption goods is credited too; split by the
+// CT-e's NF-e keys if the accountant asks.
+const TRANSPORTE = "351 352 353 354 355 356 357 358 359 360";
 const CREDITO = new Set(
-  "101 102 103 104 105 106 111 113 116 117 118 120 121 122 124 125 126 401 403 651 652 653 658 659".split(
+  `101 102 103 104 105 106 111 113 116 117 118 120 121 122 124 125 126 401 403 651 652 653 658 659 ${TRANSPORTE}`.split(
     " ",
   ),
 );
-const RECEITA_EXTRA = new Set("651 652 653 654 655 656 667 932 933".split(" "));
+const RECEITA_EXTRA = new Set(
+  `651 652 653 654 655 656 667 932 933 ${TRANSPORTE}`.split(" "),
+);
 
 export const classesItem = {
   entrada: ["credito", "devolucao", "outro"],
@@ -86,12 +97,17 @@ export function totaisPorMes(
     icms: number;
     ipi: number;
     classe?: ClasseItem | null; // override; null = by CFOP
+    ibs?: number;
+    cbs?: number;
   }[],
 ) {
   const meses = new Map<string, TotaisMes>();
   for (const l of linhas) {
     const m = meses.get(l.mes) ?? vazio(l.mes);
     const classe = l.classe ?? classeCfop(l.cfop, l.lado);
+    // Returns carry their own destaque, so plain sums net out by themselves.
+    m[l.lado].ibs += l.ibs ?? 0;
+    m[l.lado].cbs += l.cbs ?? 0;
     if (l.lado === "saida") {
       m.saida.icms += l.icms;
       m.saida.ipi += l.ipi;
@@ -182,9 +198,59 @@ export function apurar(
 function vazio(mes: string): TotaisMes {
   return {
     mes,
-    saida: { icms: 0, ipi: 0, receita: 0, devolucao: 0 },
-    entrada: { icms: 0, ipi: 0, base: 0, devolucao: 0 },
+    saida: { icms: 0, ipi: 0, receita: 0, devolucao: 0, ibs: 0, cbs: 0 },
+    entrada: { icms: 0, ipi: 0, base: 0, devolucao: 0, ibs: 0, cbs: 0 },
   };
+}
+
+export type LinhaReforma = Omit<LinhaApuracao, "tributo"> & {
+  tributo: "cbs" | "ibs";
+  nome: string;
+  aliquota: number | null; // test rate (percent) in 2026; null afterwards
+};
+
+/**
+ * CBS and IBS (LC 214/2025) from the amounts on the notes: debit on issued
+ * notes, credit on received ones (art. 47, broad credit). 2026 is the test
+ * year (arts. 343 to 348: CBS 0.9%, IBS 0.1%, compensable with PIS/COFINS,
+ * no payment when the accessory obligations are met): the lines are
+ * informative and no guide is launched. From 2027 the same debit minus
+ * credit is due, with the credit balance carried; 2026 balances do not carry.
+ * ponytail: from 2027 payment goes mostly through split payment and the
+ * Comitê Gestor's assessment; launch guides once the rules are out.
+ */
+export function apurarReforma(
+  meses: TotaisMes[],
+  mes: string,
+): { informativo: boolean; linhas: LinhaReforma[] } {
+  const saldo = { cbs: 0, ibs: 0 };
+  let linhas: LinhaReforma[] = [];
+  const ordem = [...meses]
+    .filter((m) => m.mes <= mes)
+    .sort((a, b) => a.mes.localeCompare(b.mes));
+  if (ordem.at(-1)?.mes !== mes) ordem.push(vazio(mes));
+  const teste = (m: string) => m < "2027-01";
+  for (const m of ordem) {
+    linhas = (["cbs", "ibs"] as const).map((t) => {
+      const debito = m.saida[t];
+      const credito = m.entrada[t];
+      const saldoAnterior = saldo[t];
+      const resto = debito - credito - saldoAnterior;
+      const saldoCredor = Math.max(0, -resto);
+      saldo[t] = teste(m.mes) ? 0 : saldoCredor;
+      return {
+        tributo: t,
+        nome: t.toUpperCase(),
+        aliquota: teste(m.mes) ? { cbs: 0.9, ibs: 0.1 }[t] : null,
+        debito,
+        credito,
+        saldoAnterior,
+        aRecolher: Math.max(0, resto),
+        saldoCredor,
+      };
+    });
+  }
+  return { informativo: teste(mes), linhas };
 }
 
 /** Usual due date: day 25 of the next month (DARF); ICMS varies by state. */
