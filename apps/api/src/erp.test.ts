@@ -695,6 +695,33 @@ describe.skipIf(!url)("conectores de ERP", () => {
       sync.concluirBling(await novoLink(), "c0de", await usuarioAdmin()),
     ).rejects.toThrow();
     expect((await bling()).ultimoErro).toBeNull();
+    // A new link while a sync refreshes the tokens: they are still saved
+    // (the old refresh token stops working once Bling rotates it).
+    const lido = await bling();
+    await novoLink();
+    let recusou = false;
+    sync.transporte.http = async (u) => {
+      if (u.endsWith("/oauth/token"))
+        return {
+          status: 200,
+          texto: JSON.stringify({
+            access_token: "renovado",
+            refresh_token: "renovado",
+            expires_in: 21600,
+          }),
+          cookies: [],
+        };
+      if (!recusou) {
+        recusou = true;
+        return { status: 401, texto: "{}", cookies: [] };
+      }
+      return { status: 200, texto: '{"data":[]}', cookies: [] };
+    };
+    await sync.adaptadorDe(lido).testar();
+    expect(sync.decifrarCred(await bling())).toMatchObject({
+      refreshToken: "renovado",
+    });
+
     sync.transporte.http = omie;
   });
 

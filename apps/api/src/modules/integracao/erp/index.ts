@@ -171,10 +171,10 @@ const autorizarBling = admin.handler(async ({ context }) => {
     .set({
       oauthEstado: estado.hash,
       oauthExpiraEm: new Date(Date.now() + VALIDADE_ESTADO),
+      // A new attempt (oauthExpiraEm tells it apart): a callback from an
+      // older link already in flight writes nothing. versao stays: tokens
+      // a sync refreshes meanwhile are still saved.
       criadoPor: context.session.user.id,
-      // A new attempt: a callback from an older link already in flight
-      // writes nothing (concluirBling checks versao).
-      versao: sql`${erpConexao.versao} + 1`,
     })
     .where(eq(erpConexao.id, row.id));
   return { autorizarUrl: blingAutorizacao(c.clientId, estado.estado) };

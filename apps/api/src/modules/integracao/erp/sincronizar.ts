@@ -68,6 +68,19 @@ export const decifrarCred = (
 const MUDOU =
   "A conexão com o ERP mudou durante a sincronização; a próxima usa a nova.";
 
+/**
+ * Only while the Bling link this callback came from is the latest one:
+ * every new link sets a new oauthExpiraEm (versao is the installed
+ * credentials', and also guards against a reconnect).
+ */
+const mesmoLink = (row: Conexao) =>
+  and(
+    mesma(row),
+    row.oauthExpiraEm
+      ? eq(erpConexao.oauthExpiraEm, row.oauthExpiraEm)
+      : isNull(erpConexao.oauthExpiraEm),
+  );
+
 /** Only while the connection is the one this run started with. */
 const mesma = (row: Pick<Conexao, "id" | "versao">) =>
   and(eq(erpConexao.id, row.id), eq(erpConexao.versao, row.versao));
@@ -152,11 +165,11 @@ export async function concluirBling(
     });
   } catch (e) {
     // The card shows why; the redirect only says it failed. Not over a
-    // newer authorization (versao moves with every new link).
+    // newer authorization (oauthExpiraEm moves with every new link).
     await db
       .update(erpConexao)
       .set({ ultimoErro: mensagem(e) })
-      .where(mesma(row));
+      .where(mesmoLink(row));
     throw e;
   }
   await withTenant(row.organizationId, async (tx) => {
@@ -174,7 +187,7 @@ export async function concluirBling(
       })
       // Reconnected, or a new link issued, while the code was being
       // swapped: the newer attempt wins and this one reports nothing.
-      .where(mesma(row))
+      .where(mesmoLink(row))
       .returning({ id: erpConexao.id });
     if (!instalada) {
       throw new ErroErp(
