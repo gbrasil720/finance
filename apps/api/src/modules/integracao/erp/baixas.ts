@@ -129,7 +129,8 @@ async function conciliar(
       if (c.a.procurar && !baixaId) {
         await atualizar(c.org, m.id, {
           status: "estornada",
-          erro: "Não chegou ao ERP",
+          // An uncertain reversal that did land, or a send that never did.
+          erro: m.status === "incerta" ? null : "Não chegou ao ERP",
         });
         continue;
       }
@@ -155,7 +156,14 @@ async function conciliar(
         await atualizar(c.org, m.id, { status: "estornada", erro });
         continue;
       }
-      await atualizar(c.org, m.id, { erro });
+      // No proof of a refusal (5xx, gateway, network): the reversal may have
+      // landed, so the payment is no longer known to be there.
+      const respondeu = e instanceof ErroErp && !e.incerto;
+      await atualizar(
+        c.org,
+        m.id,
+        respondeu ? { erro } : { erro, status: "incerta" },
+      );
       c.avisos.push(`estorno da baixa de ${t.descricao}: ${erro}`);
       await c.log(`erp:${c.erp}:estorno`, false, ext, erro);
       // Do not send a new payment while the old one is still there.
@@ -163,11 +171,18 @@ async function conciliar(
     }
   }
   if (atual?.status === "enviada" && atual.erro) {
-    // Paid again exactly as sent: the refused reversal is moot.
+    // Paid again exactly as sent, and the ERP refused the reversal: the
+    // payment is still there and the reversal is moot. (A reversal without
+    // answer is "incerta" instead, and is looked up below.)
     await atualizar(c.org, atual.id, { erro: null });
   }
   if (!quer || atual?.status === "enviada") return 0;
-  if (atual?.status === "incerta") {
+  // Unknown whether it is in the ERP: an ERP that can be asked is asked
+  // (below), any other needs someone to check.
+  const perguntar =
+    atual?.status === "enviando" ||
+    (atual?.status === "incerta" && !!c.a.procurar);
+  if (atual?.status === "incerta" && !perguntar) {
     c.avisos.push(
       `confira no ERP a baixa de ${t.descricao} de ${atual.pagoEm}`,
     );
@@ -195,7 +210,7 @@ async function conciliar(
         })
         .returning(),
     );
-  } else if (atual.status === "enviando") {
+  } else if (perguntar) {
     // A send from a run that died: ask the ERP before sending again.
     if (c.a.procurar) {
       const achado = await c.a.procurar({

@@ -59,7 +59,11 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     });
   };
   /** A título imported from `erp`, paid in Konto on `pago`. */
-  const titulo = async (erp: string, pago: string | null = "2026-12-10") => {
+  const titulo = async (
+    erp: string,
+    pago: string | null = "2026-12-10",
+    n = 1,
+  ) => {
     const [{ id }] = await call<[{ id: string }]>(mod.appRouter.pagar.criar, {
       descricao: `Insumo ${erp}`,
       valor: 10_000,
@@ -68,7 +72,7 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     // Owner pool: externo_id is written only by the integrations.
     await mod.db
       .update(pagar.titulo)
-      .set({ externoId: `${erp}:1` })
+      .set({ externoId: `${erp}:${n}` })
       .where(mod.eq(pagar.titulo.id, id));
     if (pago) await pagarEm(id, pago);
     return id;
@@ -276,6 +280,51 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
       ["2026-12-10", "estornada"],
       ["2026-12-11", "enviada"],
     ]);
+  });
+
+  test("a reversal without answer is looked up, not taken as moot", async () => {
+    // The ERP cancels it, but the answer is a 504.
+    const canceladas = new Set<string>();
+    const erp = falso({
+      async estornar(b) {
+        canceladas.add(b.codigo);
+        gateway();
+      },
+    });
+    const achar = erp.a.procurar;
+    erp.a.procurar = async (b) =>
+      canceladas.has(b.codigo) ? null : ((await achar?.(b)) ?? null);
+    const id = await titulo("va");
+    await rodar("va", erp.a);
+    await pagarEm(id, null);
+    await rodar("va", erp.a);
+    expect((await marcas(id))[0]).toMatchObject({ status: "incerta" });
+
+    // Paid again exactly as before: the ERP no longer has it, so it goes
+    // again instead of the marker being declared clean.
+    await pagarEm(id, "2026-12-10");
+    const r = await rodar("va", erp.a);
+    expect(r.enviadas).toBe(1);
+    expect(erp.recebidas).toHaveLength(2);
+    expect((await marcas(id))[0]).toMatchObject({
+      status: "enviada",
+      erro: null,
+    });
+
+    // Not cancelled after all: found in the ERP, nothing sent again.
+    const outro = falso({ estornar: async () => gateway() });
+    const id2 = await titulo("vb");
+    await rodar("vb", outro.a);
+    await pagarEm(id2, null);
+    await rodar("vb", outro.a);
+    await pagarEm(id2, "2026-12-10");
+    await rodar("vb", outro.a);
+    expect(outro.recebidas).toHaveLength(1);
+    expect((await marcas(id2))[0]).toMatchObject({
+      status: "enviada",
+      externoId: "B1",
+      erro: null,
+    });
   });
 
   test("pending payments stay with the ERP account they were sent to", async () => {
