@@ -183,6 +183,13 @@
       "when": 1797263117639,
       "tag": "0025_titulo_carimbo",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797263229190,
+      "tag": "0026_item_inclui_total",
+      "breakpoints": true
     }
   ]
 }

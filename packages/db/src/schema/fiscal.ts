@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   date,
   foreignKey,
@@ -78,6 +79,8 @@ export const documentoItem = pgTable(
     cfop: text("cfop").notNull(),
     cst: text("cst").notNull(),
     valor: centavos("valor"),
+    // indTot: false when vProd stays out of the note's products total.
+    incluiTotal: boolean("inclui_total").notNull().default(true),
     baseIcms: centavos("base_icms"),
     icms: centavos("icms"),
     icmsSt: centavos("icms_st"),
