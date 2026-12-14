@@ -1200,6 +1200,112 @@ describe.skipIf(!url)("conectores de ERP", () => {
     });
   });
 
+  test("ERP category and cost centre fill a título once; NF-e XML lands in fiscal", async () => {
+    const { planoDaEmpresa } = await import(
+      "@gestor-financeiro/auth/plano-empresa"
+    );
+    const { dvMod11 } = await import("@gestor-financeiro/auth/sped");
+    const fiscal = await import("@gestor-financeiro/db/schema/fiscal");
+    const p = await planoDaEmpresa(orgA);
+    const plano = { ...p, recursos: [...p.recursos, "fiscal" as const] };
+    await call(mod.appRouter.cadastros.conta.criar, {
+      codigo: "8",
+      nome: "Despesas ERP",
+    });
+    await call(mod.appRouter.cadastros.conta.criar, {
+      codigo: "8.1",
+      nome: "Água e Luz",
+    });
+    await call(mod.appRouter.cadastros.conta.criar, {
+      codigo: "8.2",
+      nome: "Frete",
+    });
+    await call(mod.appRouter.cadastros.conta.criar, {
+      codigo: "8.3",
+      nome: "frete",
+    }).catch(() => {});
+    const base = `352611${"11222333000181"}55001${"000000042"}1${"00000042"}`;
+    const chave = base + dvMod11(base);
+    const xml = `<nfeProc><NFe><infNFe Id="NFe${chave}"><ide><mod>55</mod><serie>1</serie><nNF>42</nNF><dhEmi>2026-11-10T10:00:00-03:00</dhEmi><tpNF>1</tpNF></ide>
+<emit><CNPJ>11222333000181</CNPJ><xNome>Nós</xNome></emit><dest><CNPJ>00000000000191</CNPJ><xNome>Cliente</xNome></dest>
+<det nItem="1"><prod><xProd>Item</xProd><NCM>11010010</NCM><CFOP>5102</CFOP><qCom>1.0000</qCom><vProd>10.00</vProd></prod><imposto><ICMS><ICMS00><CST>00</CST><vBC>10.00</vBC><vICMS>1.80</vICMS></ICMS00></ICMS></imposto></det>
+<total><ICMSTot><vBC>10.00</vBC><vICMS>1.80</vICMS><vProd>10.00</vProd><vNF>10.00</vNF></ICMSTot></total></infNFe></NFe>
+<protNFe><infProt><cStat>100</cStat></infProt></protNFe></nfeProc>`;
+    const titulo = (categoria: string, centroCusto: string) => ({
+      externoId: "bling:cp:9001",
+      natureza: "pagar" as const,
+      descricao: "Conta de luz",
+      valor: 12_000,
+      vencimento: "2026-12-28",
+      situacao: "aberto" as const,
+      categoria,
+      centroCusto,
+    });
+    const gravar = (t: ReturnType<typeof titulo>, notas: string[] = []) =>
+      mod.withTenant(orgA, (tx) =>
+        sync.gravar(
+          { tx, organizationId: orgA, plano },
+          "bling",
+          { pessoas: [], titulos: [t], notas },
+          "B1",
+        ),
+      );
+    const r = await gravar(titulo("agua  e LUZ", "Loja Centro"), [xml, xml]);
+    expect(r).toMatchObject({ titulos: 1, notas: 1, falhas: [] });
+    const ler = async () => {
+      const [t] = await mod.withTenant(orgA, (tx) =>
+        tx
+          .select({
+            conta: cad.conta.codigo,
+            centro: cad.centroCusto.nome,
+            id: pagar.titulo.id,
+          })
+          .from(pagar.titulo)
+          .leftJoin(cad.conta, mod.eq(cad.conta.id, pagar.titulo.contaId))
+          .leftJoin(
+            cad.centroCusto,
+            mod.eq(cad.centroCusto.id, pagar.titulo.centroCustoId),
+          )
+          .where(mod.eq(pagar.titulo.externoId, "bling:cp:9001")),
+      );
+      return t;
+    };
+    expect(await ler()).toMatchObject({ conta: "8.1", centro: "Loja Centro" });
+    // Changed in Konto: the ERP's category no longer overwrites it.
+    const t = await ler();
+    await mod.withTenant(orgA, async (tx) => {
+      const [k] = await tx
+        .select()
+        .from(cad.conta)
+        .where(mod.eq(cad.conta.codigo, "8.2"));
+      await tx
+        .update(pagar.titulo)
+        .set({ contaId: k?.id })
+        .where(mod.eq(pagar.titulo.id, t?.id as string));
+    });
+    // Ambiguous ("Frete" and "frete") or unknown: reported, never guessed.
+    const r2 = await gravar(titulo("Frete", "Loja Centro"));
+    expect(r2.falhas.join()).toMatch(/categoria do ERP sem conta.*Frete/);
+    expect(await ler()).toMatchObject({ conta: "8.2", centro: "Loja Centro" });
+    const [doc] = await mod.withTenant(orgA, (tx) =>
+      tx
+        .select()
+        .from(fiscal.documentoFiscal)
+        .where(mod.eq(fiscal.documentoFiscal.chave, chave)),
+    );
+    expect(doc).toMatchObject({ origem: "bling", lado: "saida", userId: null });
+    // Without the add-on the XML is ignored.
+    const r3 = await mod.withTenant(orgA, (tx) =>
+      sync.gravar(
+        { tx, organizationId: orgA, plano: p },
+        "bling",
+        { pessoas: [], titulos: [], notas: [xml] },
+        "B1",
+      ),
+    );
+    expect(r3.notas).toBe(0);
+  });
+
   test("a number where the ERP should send text does not stop the sync", async () => {
     const { planoDaEmpresa } = await import(
       "@gestor-financeiro/auth/plano-empresa"
