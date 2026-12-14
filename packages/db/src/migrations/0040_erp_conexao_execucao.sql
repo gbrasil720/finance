@@ -1,1 +1,0 @@
-ALTER TABLE "erp_conexao" ADD COLUMN "em_execucao" timestamp with time zone;
