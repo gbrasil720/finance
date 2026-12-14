@@ -64,7 +64,7 @@ const nfse = (
     chave,
     xml: `<NFSe><infNFSe Id="NFS${chave}"><nNFSe>${n}</nNFSe><cLocIncid>3550308</cLocIncid><xLocIncid>São Paulo</xLocIncid><cStat>100</cStat>
 <emit><CNPJ>${o.prest}</CNPJ><xNome>Prestador</xNome></emit><valores><vBC>${o.vServ}</vBC><pAliqAplic>5.00</pAliqAplic><vISSQN>${o.iss}</vISSQN></valores>
-<DPS><infDPS><serie>900</serie><dCompet>${o.mes ?? "2026-10"}-05</dCompet>${o.subst ? `<subst><chSubstda>${o.subst}</chSubstda></subst>` : ""}<prest><CNPJ>${o.prest}</CNPJ></prest><toma><CNPJ>${o.toma}</CNPJ><xNome>Tomador</xNome><end><endNac><cMun>3304557</cMun></endNac><xLgr>Rua C</xLgr></end></toma>
+<DPS><infDPS><serie>900</serie><dhEmi>${o.mes ?? "2026-10"}-08T10:00:00-03:00</dhEmi><dCompet>${o.mes ?? "2026-10"}-05</dCompet>${o.subst ? `<subst><chSubstda>${o.subst}</chSubstda></subst>` : ""}<prest><CNPJ>${o.prest}</CNPJ></prest><toma><CNPJ>${o.toma}</CNPJ><xNome>Tomador</xNome><end><endNac><cMun>3304557</cMun></endNac><xLgr>Rua C</xLgr></end></toma>
 <serv><cServ><cTribNac>170101</cTribNac><xDescServ>Assessoria</xDescServ></cServ></serv>
 <valores><vServPrest><vServ>${o.vServ}</vServ></vServPrest>${o.desc ? `<vDescCondIncond><vDescIncond>${o.desc}</vDescIncond></vDescCondIncond>` : ""}<trib><tribMun><tpRetISSQN>${o.tpRet}</tpRetISSQN></tribMun>
 <tribFed>${o.pis ? `<piscofins><vPis>${o.pis}</vPis><vCofins>${o.cofins}</vCofins><tpRetPisCofins>1</tpRetPisCofins></piscofins>` : ""}<vRetIRRF>1.50</vRetIRRF></tribFed></trib></valores></infDPS></DPS></infNFSe></NFSe>`,
@@ -810,6 +810,11 @@ describe.skipIf(!url)("fiscal", () => {
     confere(rs);
     expect(rs.filter(([r]) => r === "C100")).toHaveLength(2);
     expect(rs.filter(([r]) => r === "A100")).toHaveLength(1);
+    // DT_DOC: the issue date; DT_EXE_SERV: the competência.
+    expect(rs.find(([r]) => r === "A100")?.slice(9, 11)).toEqual([
+      "08112026",
+      "05112026",
+    ]);
     expect(rs.find(([r]) => r === "A170")?.slice(8, 12)).toEqual([
       "01",
       "1000,00",
@@ -846,7 +851,7 @@ describe.skipIf(!url)("fiscal", () => {
       .where(daOrg(frete.chave));
     await mod.db
       .update(documentoFiscal)
-      .set({ participante: null })
+      .set({ participante: null, emitidaEm: null })
       .where(daOrg(servico.chave));
     await expect(baixar("icms-ipi")).rejects.toThrow(
       /Importe de novo o XML destes CT-e para ler o trajeto e o frete: 13/,
@@ -862,6 +867,7 @@ describe.skipIf(!url)("fiscal", () => {
       .from(documentoFiscal)
       .where(daOrg(servico.chave));
     expect(lido?.participante?.codigoMunicipio).toBe("3304557");
+    expect(lido?.emitidaEm).toBe("2026-11-08");
     confere(linhas(await baixar("icms-ipi")));
   });
 

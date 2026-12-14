@@ -317,6 +317,7 @@ async function docsSped(tx: Tx, mes: string, cnpj: string) {
               iss: d.iss,
               pisRetido: d.pisRetido,
               cofinsRetido: d.cofinsRetido,
+              emitida: d.emitidaEm,
             }
           : null,
       itens: itens
@@ -902,6 +903,7 @@ async function importarNfse(
       numero: n.numero,
       // ISS is due by competência (LC 116/03 art. 12): the note's month.
       emissao: n.competencia,
+      emitidaEm: n.emissao,
       lado,
       emitenteDocumento: n.prestador.documento,
       emitenteNome: n.prestador.nome.slice(0, 200),
@@ -932,13 +934,14 @@ async function importarNfse(
     .onConflictDoNothing()
     .returning({ id: documentoFiscal.id });
   if (!doc) {
-    // NFS-e imported before the parties' address was read get it for the
-    // SPED 0150 (COD_MUN), without other changes.
+    // NFS-e imported before the parties' address (SPED 0150 COD_MUN) and
+    // the issue date (A100 DT_DOC) were read get them, without other changes.
     await context.tx
       .update(documentoFiscal)
       .set({
         participante:
           lado === "saida" ? n.tomador.cadastro : n.prestador.cadastro,
+        emitidaEm: n.emissao,
       })
       .where(eq(documentoFiscal.chave, n.chave));
     return { situacao: "duplicada" as const, modelo: "nfse" };
