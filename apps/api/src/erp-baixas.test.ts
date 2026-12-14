@@ -404,6 +404,16 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
       senha: "1",
     });
     expect(comBarra).toBe(sap("SBO_A", "1"));
+    // Host case and an explicit default port: still the same server. The
+    // path keeps its case: /ERP and /erp may be different instances.
+    const totvs = (url: string) =>
+      contaDe({ erp: "totvs", url, usuario: "u", senha: "s" });
+    expect(totvs("https://ERP.Empresa.com.br:443/rest/")).toBe(
+      totvs("https://erp.empresa.com.br/rest"),
+    );
+    expect(totvs("https://erp.empresa.com.br/ERP")).not.toBe(
+      totvs("https://erp.empresa.com.br/erp"),
+    );
   });
 
   test("only títulos this connector imported get a payment back", async () => {

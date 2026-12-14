@@ -101,6 +101,16 @@ export function finalDe(c: Credenciais) {
  * Which ERP account the credentials reach (not which secret): the same
  * account with a rotated secret keeps it, another account does not.
  */
+/**
+ * The same server however it is typed: host in lower case, the default
+ * port dropped (URL does both). The path keeps its case: /ERP and /erp may
+ * be different instances.
+ */
+const servidor = (url: string) => {
+  const u = new URL(url);
+  return `${u.origin}${semBarra(u.pathname)}`;
+};
+
 export function contaDe(c: Credenciais) {
   const id =
     c.erp === "omie"
@@ -108,8 +118,8 @@ export function contaDe(c: Credenciais) {
       : c.erp === "bling"
         ? c.clientId
         : c.erp === "sap"
-          ? `${semBarra(c.url)}|${c.companyDb}`.toLowerCase()
-          : semBarra(c.url).toLowerCase();
+          ? `${servidor(c.url)}|${c.companyDb.toLowerCase()}`
+          : servidor(c.url);
   return createHash("sha256")
     .update(`${c.erp}:${id}`)
     .digest("hex")
