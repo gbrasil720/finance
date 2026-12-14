@@ -7,6 +7,13 @@ import {
 } from "@gestor-financeiro/ui/components/alert-dialog";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { Card } from "@gestor-financeiro/ui/components/card";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@gestor-financeiro/ui/components/dialog";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { Skeleton } from "@gestor-financeiro/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
@@ -15,7 +22,12 @@ import { toast } from "sonner";
 import { client } from "@/utils/orpc";
 import { Retry } from "../company/common";
 import { Integration } from "../company/icons";
-import { type ErpId, type GuiaErp, guiasErp } from "./erp-guias";
+import {
+  type ErpId,
+  type GuiaErp,
+  guiasErp,
+  type ImagemPasso,
+} from "./erp-guias";
 import { CopyValue } from "./guide";
 
 const api = client.integracao.erp;
@@ -61,6 +73,46 @@ function credentials(
   }
 }
 
+/** A real screenshot of the ERP; click to see it at full size. */
+function StepImage({ imagem: m }: { imagem: ImagemPasso }) {
+  return (
+    <Dialog>
+      <figure className="mt-2 grid gap-1.5">
+        <DialogTrigger
+          aria-label={`Ampliar imagem: ${m.legenda}`}
+          className="block cursor-zoom-in overflow-hidden rounded-lg border bg-stone-50 transition-colors hover:border-stone-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+        >
+          <img
+            src={m.src}
+            alt={m.alt}
+            width={m.largura}
+            height={m.altura}
+            loading="lazy"
+            decoding="async"
+            className="mx-auto block h-auto max-h-80 w-auto max-w-full"
+          />
+        </DialogTrigger>
+        <figcaption className="text-xs text-stone-600">{m.legenda}</figcaption>
+      </figure>
+      <DialogContent className="workspace modal w-[min(94vw,1100px)]! gap-4!">
+        <DialogTitle>{m.legenda}</DialogTitle>
+        <img
+          src={m.src}
+          alt={m.alt}
+          width={m.largura}
+          height={m.altura}
+          className="mx-auto block h-auto max-h-[72dvh] w-auto max-w-full rounded-lg border"
+        />
+        <div className="line">
+          <DialogClose render={<Button variant="outline" />}>
+            Fechar
+          </DialogClose>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function Instructions({ guide: g }: { guide: GuiaErp }) {
   return (
     <div className="grid min-w-0 content-start gap-4">
@@ -82,11 +134,7 @@ function Instructions({ guide: g }: { guide: GuiaErp }) {
               {step.texto.map((t) => (
                 <p key={t}>{t}</p>
               ))}
-              {step.print && (
-                <div className="mt-1 rounded-lg border border-dashed border-stone-300 p-3 text-xs text-stone-600">
-                  Espaço para print: {step.print}
-                </div>
-              )}
+              {step.imagem && <StepImage imagem={step.imagem} />}
             </div>
           </li>
         ))}

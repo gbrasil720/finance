@@ -1,7 +1,7 @@
 // Step-by-step guides for connecting each ERP, written for a finance analyst
 // (not a developer) from each vendor's official documentation (see `fontes`).
-// `print` marks where a screenshot of the ERP would help; no screen is
-// invented here.
+// `imagem` is a real screenshot of the ERP (sensitive values blurred), served
+// from public/guias; a step without one shows text only.
 
 export type ErpId = "omie" | "bling" | "totvs" | "sap";
 
@@ -14,6 +14,16 @@ export type CampoErp = {
   ajuda: string;
 };
 
+export type ImagemPasso = {
+  src: string;
+  /** What the screenshot shows, for screen readers. */
+  alt: string;
+  legenda: string;
+  /** Intrinsic size, so the page does not jump while it loads. */
+  largura: number;
+  altura: number;
+};
+
 export type GuiaErp = {
   erp: ErpId;
   nome: string;
@@ -21,7 +31,7 @@ export type GuiaErp = {
   traz: string;
   devolve: string;
   permissao: string;
-  passos: { titulo: string; texto: string[]; print?: string }[];
+  passos: { titulo: string; texto: string[]; imagem?: ImagemPasso }[];
   campos: CampoErp[];
   erros: { erro: string; solucao: string }[];
   fontes: { titulo: string; url: string }[];
@@ -53,7 +63,6 @@ export const guiasErp: GuiaErp[] = [
           "Clique em Resumo do App e depois em Exibir para mostrar as chaves.",
           "Outro caminho: menu Developer, opção Aplicativos.",
         ],
-        print: "Resumo do App no Omie, com o botão Exibir destacado.",
       },
       {
         titulo: "Copie as duas chaves",
@@ -62,8 +71,6 @@ export const guiasErp: GuiaErp[] = [
           "Copie o valor de App Secret e cole no campo App Secret.",
           "Trate o App Secret como uma senha: não envie por e-mail nem por mensagem.",
         ],
-        print:
-          "Resumo do App mostrando App Key e App Secret (com o segredo borrado).",
       },
       {
         titulo: "Conecte",
@@ -142,42 +149,88 @@ export const guiasErp: GuiaErp[] = [
         titulo: "Crie um aplicativo no seu Bling",
         texto: [
           "No Bling, abra a Central de Extensões e clique em Área do Integrador.",
-          "Clique em Criar aplicativo e escolha o uso privado (só para a sua conta).",
+          "Clique em Criar aplicativo, no canto superior direito.",
         ],
-        print: "Área do Integrador com o botão Criar aplicativo.",
+        imagem: {
+          src: "/guias/bling/1-criar-aplicativo.webp",
+          alt: "Área do Integrador do Bling com o botão Criar aplicativo destacado no canto superior direito.",
+          legenda: "Área do Integrador: botão Criar aplicativo.",
+          largura: 1100,
+          altura: 383,
+        },
+      },
+      {
+        titulo: "Escolha API e uso Privado",
+        texto: [
+          "Em Tipo do aplicativo, deixe API selecionado.",
+          "Em Selecione o uso do aplicativo, escolha Privado: o aplicativo só acessa a sua conta do Bling.",
+        ],
+        imagem: {
+          src: "/guias/bling/2-tipo-privado.webp",
+          alt: "Tela Tipo do aplicativo do Bling com a opção API marcada e a opção Privado destacada.",
+          legenda: "Tipo API, uso Privado.",
+          largura: 1100,
+          altura: 739,
+        },
       },
       {
         titulo: "Cole o link de redirecionamento",
         texto: [
-          "No campo Link de redirecionamento do aplicativo, cole exatamente o endereço mostrado no formulário ao lado (botão Copiar).",
-          "É para esse endereço que o Bling devolve você depois de autorizar.",
+          "Em Dados básicos, preencha nome e descrição como quiser (por exemplo, Konto).",
+          "No campo Link de redirecionamento, cole exatamente o endereço mostrado no formulário ao lado (botão Copiar). É para esse endereço que o Bling devolve você depois de autorizar.",
         ],
+        imagem: {
+          src: "/guias/bling/3-link-redirecionamento.webp",
+          alt: "Formulário de dados básicos do aplicativo no Bling com o campo Link de redirecionamento destacado.",
+          legenda: "Campo Link de redirecionamento.",
+          largura: 1100,
+          altura: 254,
+        },
       },
       {
         titulo: "Marque as permissões (escopos)",
         texto: [
-          "Marque pelo menos: Contatos, Contas a pagar e Contas a receber.",
-          "Para o Konto devolver baixas, marque também as permissões de baixa de contas a pagar e a receber.",
-          "Para o Konto desfazer no Bling uma baixa estornada aqui, marque também Borderôs. Sem ela, o Konto avisa e você estorna no Bling.",
-          "Salve o aplicativo.",
+          "Em Escopos, marque Clientes e Fornecedores, Contas a Pagar e Contas a Receber.",
+          "Abra Contas a Pagar e Contas a Receber e marque também Baixar Contas a Pagar e Baixar Contas a Receber: é assim que o Konto devolve as baixas.",
+          "Marque Borderôs e, dentro dele, Exclusão de Borderô: assim o Konto desfaz no Bling uma baixa estornada aqui. Sem ela, o Konto avisa e você estorna no Bling.",
+          "Clique em Adicionar e salve o aplicativo. Se mudar as permissões depois, o Bling cancela a autorização: volte aqui e clique em Autorizar de novo.",
         ],
-        print: "Lista de escopos do aplicativo com os itens marcados.",
+        imagem: {
+          src: "/guias/bling/4-escopos.webp",
+          alt: "Janela Selecione os escopos do Bling com Clientes e Fornecedores e Contas a Pagar marcados, incluindo Baixar Contas a Pagar.",
+          legenda: "Escopos marcados: cadastros, contas e baixas.",
+          largura: 1100,
+          altura: 1060,
+        },
       },
       {
         titulo: "Copie o Client Id e o Client Secret",
         texto: [
-          "Abra a aba Informações do app.",
-          "Copie o Client Id e o Client Secret e cole nos campos ao lado.",
+          "Depois de salvar, abra o aplicativo e vá até Informações do app.",
+          "Copie o Client ID e o Client Secret (ícone de copiar ao lado de cada um) e cole nos campos ao lado.",
+          "Trate o Client Secret como uma senha: não envie por e-mail nem por mensagem.",
         ],
-        print:
-          "Aba Informações do app com Client Id e Client Secret (segredo borrado).",
+        imagem: {
+          src: "/guias/bling/5-client-id-secret.webp",
+          alt: "Seção Informações do app no Bling com os campos Client ID e Client Secret destacados, valores borrados.",
+          legenda: "Client ID e Client Secret (valores borrados).",
+          largura: 1100,
+          altura: 561,
+        },
       },
       {
         titulo: "Autorize o Konto",
         texto: [
-          "Clique em Conectar e depois em Autorizar no Bling. Você vai para a tela do Bling: entre e confirme.",
-          "O Bling devolve você para o Konto com a conexão ativa. A autorização vale por 30 dias e o Konto a renova sozinho enquanto sincroniza.",
+          "Clique em Conectar e depois em Autorizar no Bling. Você vai para a tela do Bling: entre com o seu usuário, confira as permissões listadas e clique em Autorizar.",
+          "O Bling devolve você para o Konto com a conexão ativa. O Konto renova a autorização sozinho enquanto sincroniza.",
         ],
+        imagem: {
+          src: "/guias/bling/6-autorizar.webp",
+          alt: "Tela de autorização do Bling pedindo acesso do aplicativo à conta, com a lista de permissões e o botão Autorizar destacado.",
+          legenda: "Tela de autorização do Bling.",
+          largura: 952,
+          altura: 1306,
+        },
       },
     ],
     campos: [
@@ -348,8 +401,6 @@ export const guiasErp: GuiaErp[] = [
         texto: [
           "É o nome do banco de dados da empresa, o mesmo que aparece na tela de escolha de empresa ao entrar no SAP Business One.",
         ],
-        print:
-          "Tela de escolha de empresa do SAP B1 com a coluna do banco de dados.",
       },
       {
         titulo: "Use um usuário próprio para a integração",
