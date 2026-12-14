@@ -28,7 +28,12 @@ function amount(raw: string) {
     throw new UserError("Informe valores iguais ou maiores que zero.");
   return value;
 }
-function settings(data: Config, mei: boolean, fields: FormData): Config {
+function settings(
+  data: Config,
+  mei: boolean,
+  mes: string,
+  fields: FormData,
+): Config {
   if (mei)
     return {
       ...data,
@@ -44,14 +49,17 @@ function settings(data: Config, mei: boolean, fields: FormData): Config {
     fatorR: fields.has("fatorR"),
     folha12: payroll ? amount(payroll) : null,
     rbt12Ajuste: amount(String(fields.get("rbt12Ajuste"))),
+    // Payroll and adjustment are for the month open on screen (and the next).
+    referencia: mes,
   };
 }
 
 export function DasSettings({
   company,
+  mes,
   write,
   mei,
-}: Pick<Period, "company" | "write"> & { mei: boolean }) {
+}: Pick<Period, "company" | "mes" | "write"> & { mei: boolean }) {
   const [open, show] = useState(false);
   const cache = useQueryClient();
   const { busy, run, feedback } = useAction();
@@ -90,7 +98,7 @@ export function DasSettings({
                 const fields = new FormData(event.currentTarget);
                 run(async () => {
                   const saved = await client.fiscal.salvarConfig(
-                    settings(data, mei, fields),
+                    settings(data, mei, mes, fields),
                   );
                   cache.setQueryData(queryKey, saved);
                   await cache.invalidateQueries({
@@ -178,7 +186,8 @@ export function DasSettings({
                   </Label>
                   <p>
                     Inclua apenas a receita dos últimos 12 meses que ficou fora
-                    das notas importadas.
+                    das notas importadas. Folha e ajuste valem para{" "}
+                    {`${mes.slice(5)}/${mes.slice(0, 4)}`} e o mês seguinte.
                   </p>
                 </>
               )}

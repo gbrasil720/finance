@@ -8,7 +8,12 @@ import { Obligations } from "./obligations";
 import "../fluxo/cash.css";
 import "../orcamento/budget.css";
 
-export type Period = { company: string; mes: string; write: boolean };
+export type Period = {
+  company: string;
+  mes: string;
+  write: boolean;
+  admin?: boolean; // edits the company's DAS setup
+};
 export function FiscalPage(props: Omit<Period, "mes"> & { edit: boolean }) {
   const [view, setView] = useState("Documentos");
   const [mes, setMonth] = useState(() => iso().slice(0, 7));

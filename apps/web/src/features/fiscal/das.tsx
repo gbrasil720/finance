@@ -58,8 +58,12 @@ function Simples({ das }: { das: Extract<Das, { tipo: "simples" }> }) {
             </thead>
             <tbody>
               {das.parcelas.map((p) => (
-                <tr key={p.anexo}>
-                  <th scope="row">Anexo {annexes[p.anexo - 1]}</th>
+                <tr key={p.tipo}>
+                  <th scope="row">
+                    Anexo {annexes[p.anexo - 1]}
+                    <br />
+                    <small>{p.rotulo}</small>
+                  </th>
                   <td>
                     <Money value={p.receita} />
                   </td>
@@ -88,13 +92,22 @@ export function DasPanel({
   das,
   children,
   company,
-  write,
-}: Pick<Period, "company" | "write"> & { das: Das; children: ReactNode }) {
+  mes,
+  admin = false,
+}: Pick<Period, "company" | "mes" | "admin"> & {
+  das: Das;
+  children: ReactNode;
+}) {
   return (
     <Card className="panel min-w-0">
       <div className="cash-line">
         <h2>DAS · {das.tipo === "mei" ? "MEI" : "Simples Nacional"}</h2>
-        <DasSettings company={company} write={write} mei={das.tipo === "mei"} />
+        <DasSettings
+          company={company}
+          mes={mes}
+          write={admin}
+          mei={das.tipo === "mei"}
+        />
       </div>
       {das.tipo === "simples" ? (
         <Simples das={das} />

@@ -143,7 +143,7 @@ function Guide({ line, company, mes, write }: Period & { line: GuideLine }) {
     </>
   );
 }
-export function Assessment({ company, mes, write }: Period) {
+export function Assessment({ company, mes, write, admin }: Period) {
   const { data, isError } = useQuery({
     queryKey: ["fiscal", company, "apuracao", mes],
     queryFn: () => client.fiscal.apuracao({ mes }),
@@ -154,7 +154,7 @@ export function Assessment({ company, mes, write }: Period) {
     const das = data.das;
     if (!das) return <Retry />;
     return (
-      <DasPanel das={das} company={company} write={write}>
+      <DasPanel das={das} company={company} mes={mes} admin={admin}>
         <Guide
           company={company}
           mes={mes}

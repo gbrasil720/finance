@@ -30,6 +30,9 @@ function Page() {
       company={active.id}
       edit={!data.bloqueada && hasPermission(role, { lancamento: ["editar"] })}
       write={!data.bloqueada && hasPermission(role, { lancamento: ["criar"] })}
+      admin={
+        !data.bloqueada && hasPermission(role, { organization: ["update"] })
+      }
     />
   );
 }
