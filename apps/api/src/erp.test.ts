@@ -851,6 +851,29 @@ describe.skipIf(!url)("conectores de ERP", () => {
     }
   });
 
+  test("an old run never frees the lease a newer run holds", async () => {
+    const omieRow = async () =>
+      (
+        await mod.db
+          .select()
+          .from(schema.erpConexao)
+          .where(mod.eq(schema.erpConexao.organizationId, orgA))
+      ).find((r) => r.erp === "omie") as typeof schema.erpConexao.$inferSelect;
+    const id = (await omieRow()).id;
+    // A run whose lease expired (over 2 h), claimed again by a new run.
+    const velho = new Date(Date.now() - 3 * 3_600_000);
+    const novo = new Date();
+    await mod.db
+      .update(schema.erpConexao)
+      .set({ emExecucao: novo })
+      .where(mod.eq(schema.erpConexao.id, id));
+    await sync.sincronizarConexao({ ...(await omieRow()), emExecucao: velho });
+    expect((await omieRow()).emExecucao).toEqual(novo);
+    // Its own lease, it frees.
+    await sync.sincronizarConexao(await omieRow());
+    expect((await omieRow()).emExecucao).toBeNull();
+  });
+
   test("Protheus: a client listed after its supplier keeps the saved cadastro", async () => {
     const { planoDaEmpresa } = await import(
       "@gestor-financeiro/auth/plano-empresa"

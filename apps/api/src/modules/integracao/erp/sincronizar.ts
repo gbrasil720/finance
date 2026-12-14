@@ -220,7 +220,9 @@ export async function sincronizarErps(
     .update(erpConexao)
     .set({
       proximaEm: sql`now() + interval '15 minutes'`,
-      emExecucao: sql`now()`,
+      // Milliseconds, as a JS Date holds it: the run releases its lease by
+      // this exact value.
+      emExecucao: sql`date_trunc('milliseconds', now())`,
     })
     .where(
       inArray(
@@ -257,10 +259,19 @@ export async function sincronizarConexao(
   // The run is over either way; its results only land on the same version
   // (a reconnection meanwhile keeps its own status and schedule).
   const fim = async (extra: Partial<Conexao>, ms: number) => {
+    // Only this run's lease: one that expired and was claimed again by a
+    // newer run stays with that run.
     await db
       .update(erpConexao)
       .set({ emExecucao: null })
-      .where(eq(erpConexao.id, row.id));
+      .where(
+        and(
+          eq(erpConexao.id, row.id),
+          row.emExecucao
+            ? eq(erpConexao.emExecucao, row.emExecucao)
+            : isNull(erpConexao.emExecucao),
+        ),
+      );
     await db
       .update(erpConexao)
       .set({ proximaEm: new Date(Date.now() + ms), ...extra })
