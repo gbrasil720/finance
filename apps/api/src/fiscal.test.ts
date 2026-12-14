@@ -574,7 +574,59 @@ describe.skipIf(!url)("fiscal", () => {
       fatorR: false,
       folha12: null,
       rbt12Ajuste: 50_000_000,
+      referencia: "2026-11",
       atividadeMei: "comercio",
+    });
+    // Fator R only makes sense for the anexos III and V.
+    await expect(
+      c(f.salvarConfig, {
+        anexo: 1,
+        anexoServico: null,
+        fatorR: true,
+        folha12: null,
+        rbt12Ajuste: 0,
+        referencia: null,
+        atividadeMei: "comercio",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // The setup is a company setting: a financeiro member cannot change it.
+    const fin = await mod.signUp(`f${run}@teste.dev`);
+    const { member } = await import("@gestor-financeiro/db/schema/auth");
+    const [u] = await mod.db
+      .select({ id: mod.user.id })
+      .from(mod.user)
+      .where(mod.eq(mod.user.email, `f${run}@teste.dev`));
+    await mod.db.insert(member).values({
+      id: `m${run}`,
+      organizationId: org?.id as string,
+      userId: u?.id as string,
+      role: "financeiro",
+      createdAt: new Date(),
+    });
+    await mod.auth.api.setActiveOrganization({
+      headers: fin,
+      body: { organizationId: org?.id as string },
+    });
+    // The financeiro member reads it (active company set), but cannot save.
+    await mod.call(f.config, {}, { context: await mod.ctx(fin) });
+    await expect(
+      mod.call(
+        f.salvarConfig,
+        {
+          anexo: 2,
+          anexoServico: null,
+          fatorR: false,
+          folha12: null,
+          rbt12Ajuste: 0,
+          referencia: null,
+          atividadeMei: "comercio",
+        },
+        { context: await mod.ctx(fin) },
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await c(f.config, {})).toMatchObject({
+      anexo: 1,
+      referencia: "2026-11",
     });
     await c(f.importar, {
       arquivos: [
@@ -626,6 +678,11 @@ describe.skipIf(!url)("fiscal", () => {
     ).rejects.toThrow(/não apurado/);
     expect((await c<Ap>(f.apuracao, { mes: "2026-11" })).das.guia).toBeTruthy();
 
+    // The adjustment was informed for 11/2026: two months later it is ignored.
+    const jan = await c<Ap>(f.apuracao, { mes: "2027-01" });
+    expect(jan.das).toMatchObject({ rbt12Ajuste: 0 });
+    expect(String(jan.das.avisos)).toMatch(/não valem em 01\/2027/);
+
     // MEI: fixed value by activity, and the year's revenue past the limit.
     await mod.db
       .update(organization)
@@ -638,6 +695,10 @@ describe.skipIf(!url)("fiscal", () => {
       receitaAno: 5_000_000,
       avisos: [],
     });
+    // No minimum wage for the year: the guide is blocked, not guessed.
+    await expect(
+      c(f.lancarGuia, { mes: "2027-01", tributo: "das" }),
+    ).rejects.toThrow(/2027 não cadastrado/);
     // The presumido company has no DAS.
     await expect(
       call(f.lancarGuia, { mes: "2026-11", tributo: "das" }),
