@@ -465,17 +465,21 @@ describe.skipIf(!url)("retenções na fonte", () => {
       retencoes: { tipo: string; valor: number; guiaId: string | null }[];
       origemId: string | null;
     };
-    let itens: Item[] = [];
     let apos: string | undefined;
-    for (;;) {
-      const pagina = await erp<{ itens: Item[]; proximo: string | null }>(
-        api.titulos,
-        { apos, limite: 500 },
-      );
-      if (!pagina.itens.length) break;
-      itens = itens.concat(pagina.itens);
-      apos = pagina.proximo ?? undefined;
-    }
+    // Pulls the feed from the cursor; the last version of each título wins.
+    const puxar = async () => {
+      const vistos = new Map<string, Item & { status: string }>();
+      for (;;) {
+        const pagina = await erp<{
+          itens: (Item & { status: string })[];
+          proximo: string | null;
+        }>(api.titulos, { apos, limite: 500 });
+        if (!pagina.itens.length) return vistos;
+        for (const x of pagina.itens) vistos.set(x.id, x);
+        apos = pagina.proximo ?? undefined;
+      }
+    };
+    const itens = [...(await puxar()).values()];
     const origem = itens.find((x) => x.id === criado.id);
     expect(origem).toMatchObject({
       valor: 2_955_00,
@@ -485,5 +489,26 @@ describe.skipIf(!url)("retenções na fonte", () => {
     });
     const guia = itens.find((x) => x.id === origem?.retencoes[0]?.guiaId);
     expect(guia).toMatchObject({ valor: 45_00, origemId: criado.id });
+
+    // Removing the withholding in the app cancels the guide: the next pull
+    // brings it cancelled, still pointing at its origin.
+    await call(p().atualizar, {
+      id: criado.id,
+      dados: {
+        descricao: nf.descricao,
+        valor: nf.valor,
+        vencimento: nf.vencimento,
+      },
+    });
+    const depois = await puxar();
+    expect(depois.get(guia?.id as string)).toMatchObject({
+      status: "cancelado",
+      origemId: criado.id,
+    });
+    expect(depois.get(criado.id)).toMatchObject({
+      valor: 3_000_00,
+      bruto: 3_000_00,
+      retencoes: [],
+    });
   });
 });
