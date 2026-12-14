@@ -26,3 +26,22 @@ export function operationLabel(op: string) {
   }
   return operations[op] ?? "Outra operação";
 }
+
+/**
+ * Bling's return names the company it connected: the admin may have
+ * switched companies while authorizing. Only companies the user belongs
+ * to are named (the return URL can be forged).
+ */
+export function blingAutorizado(
+  empresa: string | undefined,
+  ativa: string | undefined,
+  empresas: { id: string; name: string }[],
+) {
+  const outra =
+    empresa && empresa !== ativa
+      ? empresas.find((e) => e.id === empresa)
+      : undefined;
+  return outra
+    ? `Bling autorizado na empresa ${outra.name}. Troque para ela para ver a conexão.`
+    : "Bling autorizado.";
+}

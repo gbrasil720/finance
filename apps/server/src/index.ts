@@ -78,8 +78,10 @@ app.get("/api/erp/bling/callback", async (c) => {
     }
     const sessao = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!sessao) throw new ErroErp("Sem sessão", "sessao");
-    await concluirBling(estado, code, sessao.user.id);
+    const empresa = await concluirBling(estado, code, sessao.user.id);
     volta.searchParams.set("bling", "ok");
+    // The company that was connected: the admin may have switched since.
+    volta.searchParams.set("empresa", empresa);
   } catch (e) {
     // A fixed reason, never free text: this URL can be forged and opened by
     // anyone. The real cause, when known, is in the card's último erro.

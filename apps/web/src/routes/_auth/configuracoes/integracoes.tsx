@@ -12,7 +12,7 @@ import { Retry } from "@/features/company/common";
 import { Erps } from "@/features/integracao/erps";
 import { Guide } from "@/features/integracao/guide";
 import { Keys } from "@/features/integracao/keys";
-import { operationLabel } from "@/features/integracao/model";
+import { blingAutorizado, operationLabel } from "@/features/integracao/model";
 import { Webhooks } from "@/features/integracao/webhooks";
 import { client } from "@/utils/orpc";
 
@@ -21,6 +21,7 @@ export const Route = createFileRoute("/_auth/configuracoes/integracoes")({
     erp: z.string().optional().catch(undefined),
     bling: z.enum(["ok", "erro"]).optional().catch(undefined),
     motivo: z.string().optional().catch(undefined),
+    empresa: z.string().optional().catch(undefined),
   }),
   component: Integrations,
 });
@@ -34,20 +35,22 @@ const motivosBling: Record<string, string> = {
 };
 
 function Integrations() {
-  const { active, role } = Route.useRouteContext();
-  const { erp, bling, motivo } = Route.useSearch();
+  const { active, role, companies } = Route.useRouteContext();
+  const { erp, bling, motivo, empresa } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [openBling] = useState(erp === "bling" && !!bling);
   useEffect(() => {
     if (erp !== "bling" || !bling) return;
     if (bling === "ok")
-      toast.success("Bling autorizado.", { id: "bling-callback" });
+      toast.success(blingAutorizado(empresa, active?.id, companies), {
+        id: "bling-callback",
+      });
     else
       toast.error(motivosBling[motivo ?? ""] ?? motivosBling.falha, {
         id: "bling-callback",
       });
     void navigate({ replace: true, search: {} });
-  }, [erp, bling, motivo, navigate]);
+  }, [erp, bling, motivo, empresa, active?.id, companies, navigate]);
   if (!active || !hasPermission(role, { organization: ["update"] }))
     return <p>Apenas administradores gerenciam integrações.</p>;
   return (
