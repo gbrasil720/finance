@@ -6,7 +6,9 @@ import { omie } from "./modules/integracao/erp/omie";
 import { sap } from "./modules/integracao/erp/sap";
 import {
   codigoBaixa,
+  ErroErp,
   type Http,
+  ler,
   MAX_PAGINAS,
   paginar,
 } from "./modules/integracao/erp/tipos";
@@ -272,6 +274,45 @@ describe("Omie", () => {
     ]);
     await expect(omie(cred, limite.http).testar()).rejects.toThrow(/limitou/);
   });
+
+  test("Omie's fault is a refusal; a bare gateway 5xx is uncertain", async () => {
+    const baixa = {
+      codigo: "K0000000000000000001",
+      externoId: "omie:cp:9001",
+      valor: 100,
+      data: "2026-12-18",
+    };
+    const recusa = falso([
+      [
+        () => true,
+        { status: 500, json: { faultstring: "ERROR: Data inválida" } },
+      ],
+    ]);
+    const e1 = await omie(cred, recusa.http)
+      .baixar?.({ ...baixa, natureza: "pagar" })
+      .catch((e) => e);
+    expect(e1).toBeInstanceOf(ErroErp);
+    expect(e1.incerto).toBe(false);
+    const gw = falso([[() => true, { status: 504, texto: "<html>timeout" }]]);
+    const e2 = await omie(cred, gw.http)
+      .baixar?.({ ...baixa, natureza: "pagar" })
+      .catch((e) => e);
+    expect(e2.incerto).toBe(true);
+  });
+});
+
+test("ler: 5xx and 408 do not prove a refusal; 4xx does", () => {
+  const erro = (status: number) => {
+    try {
+      ler({ status, texto: "{}", cookies: [] }, "ERP");
+    } catch (e) {
+      return e as ErroErp;
+    }
+  };
+  for (const s of [500, 502, 503, 504, 408])
+    expect(erro(s)?.incerto).toBe(true);
+  for (const s of [400, 401, 404, 422, 429])
+    expect(erro(s)?.incerto).toBe(false);
 });
 
 describe("Bling", () => {

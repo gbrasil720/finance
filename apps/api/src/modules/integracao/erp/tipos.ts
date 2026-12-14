@@ -82,6 +82,11 @@ export class ErroErp extends Error {
   constructor(
     message: string,
     readonly codigo?: string,
+    /**
+     * The answer does not prove the ERP refused it (5xx, gateway timeout):
+     * the request may have landed, so it is never sent blind again.
+     */
+    readonly incerto = false,
   ) {
     super(message);
   }
@@ -176,5 +181,9 @@ export function ler<T>(
       `O ${nome} não encontrou o recurso (HTTP 404)${detalhe}. Confira o endereço da API.`,
     );
   }
-  throw new ErroErp(`O ${nome} respondeu HTTP ${r.status}${detalhe}`);
+  throw new ErroErp(
+    `O ${nome} respondeu HTTP ${r.status}${detalhe}`,
+    undefined,
+    r.status >= 500 || r.status === 408,
+  );
 }

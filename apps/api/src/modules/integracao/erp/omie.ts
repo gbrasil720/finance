@@ -80,13 +80,25 @@ export function omie(c: CredOmie, http: Http): Adaptador {
         "O Omie recusou a App Key ou o App Secret. Copie os dois de novo no Portal do Desenvolvedor Omie.",
       );
     }
-    return ler<T>(
-      r,
-      "Omie",
-      (b) =>
-        b.faultstring ??
-        (b.omie_fail as { description?: string } | undefined)?.description,
-    );
+    try {
+      return ler<T>(
+        r,
+        "Omie",
+        (b) =>
+          b.faultstring ??
+          (b.omie_fail as { description?: string } | undefined)?.description,
+      );
+    } catch (e) {
+      // A 500 carrying Omie's own fault is its documented "no"; a bare 5xx
+      // (gateway) proves nothing and stays uncertain.
+      if (
+        e instanceof ErroErp &&
+        e.incerto &&
+        /faultstring|omie_fail/.test(falha)
+      )
+        throw new ErroErp(e.message);
+      throw e;
+    }
   }
 
   // Contas come newest-changed first, so a cut at MAX_PAGINAS drops the

@@ -1,0 +1,160 @@
+// Integration test: payments going back to an ERP, against a fake adapter
+// driven test by test. Needs a migrated Postgres.
+import { beforeAll, describe, expect, test } from "vitest";
+import type { Adaptador, Baixa } from "./modules/integracao/erp/tipos";
+import { loadApp } from "./test-helpers";
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
+  let mod: Awaited<ReturnType<typeof loadApp>>;
+  let baixas: typeof import("./modules/integracao/erp/baixas");
+  let tipos: typeof import("./modules/integracao/erp/tipos");
+  let schema: typeof import("@gestor-financeiro/db/schema/integracao");
+  let pagar: typeof import("@gestor-financeiro/db/schema/pagar");
+  const run = `bx${Date.now()}`;
+  let admin: Headers;
+  let org: string;
+
+  beforeAll(async () => {
+    mod = await loadApp(url as string);
+    baixas = await import("./modules/integracao/erp/baixas");
+    tipos = await import("./modules/integracao/erp/tipos");
+    schema = await import("@gestor-financeiro/db/schema/integracao");
+    pagar = await import("@gestor-financeiro/db/schema/pagar");
+    admin = await mod.signUp(`a${run}@teste.dev`);
+    org = (
+      await mod.auth.api.createOrganization({
+        headers: admin,
+        body: {
+          name: run,
+          slug: run,
+          cnpj: "11222333000181",
+          regimeTributario: "simples",
+        },
+      })
+    )?.id as string;
+  });
+
+  const call = async <O = unknown>(fn: unknown, input: unknown) =>
+    mod.call(fn as never, input as never, {
+      context: await mod.ctx(admin),
+    }) as Promise<O>;
+  let conta: string | undefined;
+  /** Pays (or, with null, reverses) the título in Konto. */
+  const pagarEm = async (id: string, dia: string | null) => {
+    if (!dia) return call(mod.appRouter.pagar.estornar, { id });
+    conta ??= (
+      await call<{ id: string }>(mod.appRouter.tesouraria.conta.criar, {
+        nome: "Banco",
+        tipo: "corrente",
+        saldoInicial: 0,
+        dataSaldoInicial: "2026-01-01",
+      })
+    ).id;
+    return call(mod.appRouter.pagar.pagar, {
+      ids: [id],
+      contaFinanceiraId: conta,
+      data: dia,
+    });
+  };
+  /** A título imported from `erp`, paid in Konto on `pago`. */
+  const titulo = async (erp: string, pago: string | null = "2026-12-10") => {
+    const [{ id }] = await call<[{ id: string }]>(mod.appRouter.pagar.criar, {
+      descricao: `Insumo ${erp}`,
+      valor: 10_000,
+      vencimento: "2026-12-10",
+    });
+    // Owner pool: externo_id is written only by the integrations.
+    await mod.db
+      .update(pagar.titulo)
+      .set({ externoId: `${erp}:1` })
+      .where(mod.eq(pagar.titulo.id, id));
+    if (pago) await pagarEm(id, pago);
+    return id;
+  };
+  const marcas = (id: string) =>
+    mod.withTenant(org, (tx) =>
+      tx
+        .select()
+        .from(schema.erpBaixa)
+        .where(mod.eq(schema.erpBaixa.tituloId, id))
+        .orderBy(schema.erpBaixa.createdAt),
+    );
+  const rodar = (
+    erp: string,
+    a: Adaptador,
+    log: Parameters<typeof baixas.devolverBaixas>[3] = async () => {},
+  ) =>
+    baixas.devolverBaixas(
+      { organizationId: org, erp, cursorBaixas: null },
+      a,
+      async () => {},
+      log,
+    );
+  /** An ERP that records what it got and answers from `responde`. */
+  const falso = (extra: Partial<Adaptador> = {}) => {
+    const recebidas: Baixa[] = [];
+    const estornadas: Baixa[] = [];
+    let responde: () => void = () => {};
+    const a: Adaptador = {
+      testar: async () => "ok",
+      importar: async () => ({ pessoas: [], titulos: [], truncados: [] }),
+      async baixar(b) {
+        recebidas.push(b);
+        responde();
+        return { baixaId: `B${recebidas.length}` };
+      },
+      async estornar(b) {
+        estornadas.push(b);
+      },
+      async procurar(b) {
+        const i = recebidas.findIndex((r) => r.codigo === b.codigo);
+        return i < 0 ? null : `B${i + 1}`;
+      },
+      ...extra,
+    };
+    return {
+      a,
+      recebidas,
+      estornadas,
+      responder: (fn: () => void) => {
+        responde = fn;
+      },
+    };
+  };
+  /** What a gateway answers when the ERP behind it may have committed. */
+  const gateway = () =>
+    tipos.ler(
+      { status: 502, texto: "<html>Bad Gateway</html>", cookies: [] },
+      "ERP",
+    );
+
+  test("a gateway error is uncertain: looked up before any second send", async () => {
+    const id = await titulo("g1");
+    const erp = falso();
+    // Lands in the ERP, but the answer is a 502.
+    erp.responder(gateway);
+    const r = await rodar("g1", erp.a);
+    expect(r.enviadas).toBe(0);
+    expect((await marcas(id))[0]).toMatchObject({ status: "enviando" });
+
+    erp.responder(() => {});
+    expect((await rodar("g1", erp.a)).enviadas).toBe(1);
+    expect(erp.recebidas).toHaveLength(1);
+    expect((await marcas(id))[0]).toMatchObject({
+      status: "enviada",
+      externoId: "B1",
+    });
+
+    // An ERP that can neither dedupe nor be asked: checked by hand.
+    const id2 = await titulo("g2");
+    const cego = falso({ procurar: undefined });
+    cego.responder(gateway);
+    await rodar("g2", cego.a);
+    expect((await marcas(id2))[0]).toMatchObject({ status: "incerta" });
+    cego.responder(() => {});
+    await rodar("g2", cego.a);
+    expect(cego.recebidas).toHaveLength(1);
+  });
+});

@@ -227,9 +227,10 @@ async function conciliar(
       return 1;
     }
     const erro = e instanceof Error ? e.message.slice(0, 300) : String(e);
-    // The ERP answered no: safe to retry. No answer at all: only an ERP that
-    // dedupes (or can be asked) may get it again.
-    const respondeu = e instanceof ErroErp;
+    // The ERP answered no: safe to retry. No answer at all, or one that does
+    // not prove a refusal (5xx, gateway): only an ERP that dedupes (or can
+    // be asked) may get it again.
+    const respondeu = e instanceof ErroErp && !e.incerto;
     await atualizar(c.org, m.id, {
       status: respondeu
         ? "falhou"
