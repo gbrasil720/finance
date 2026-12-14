@@ -83,6 +83,11 @@ const camposFiscais = {
     /^[^\s@|]{1,64}@[^\s@|]{1,190}\.[^\s@|]{2,}$/.test(v.trim())
       ? v.trim()
       : null,
+  contadorCodigoMunicipio: (v: string) =>
+    /^\d{7}$/.test(v.trim()) ? v.trim() : null,
+  // COD_CTA: up to 255 characters, no separator.
+  contaContabilReceita: (v: string) => texto(v, 60),
+  contaContabilCompras: (v: string) => texto(v, 60),
 };
 const texto = (v: string, max: number) => {
   const s = v.replace(/[|\p{Cc}]/gu, " ").trim();
@@ -101,6 +106,9 @@ export const nomesCampoFiscal: Record<CampoFiscal, string> = {
   contadorCpf: "CPF do contador",
   contadorCrc: "CRC do contador",
   contadorEmail: "E-mail do contador",
+  contadorCodigoMunicipio: "Município do contador (IBGE)",
+  contaContabilReceita: "Conta contábil de receitas",
+  contaContabilCompras: "Conta contábil de compras",
 };
 
 /**
