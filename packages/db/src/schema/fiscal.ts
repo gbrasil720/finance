@@ -81,6 +81,9 @@ export const documentoItem = pgTable(
     valor: centavos("valor"),
     // indTot: false when vProd stays out of the note's products total.
     incluiTotal: boolean("inclui_total").notNull().default(true),
+    // Set by the accountant (fiscal.reclassificar); null = from the XML/CFOP.
+    classe: text("classe"),
+    incluiTotalAjuste: boolean("inclui_total_ajuste"),
     baseIcms: centavos("base_icms"),
     icms: centavos("icms"),
     icmsSt: centavos("icms_st"),
@@ -95,6 +98,10 @@ export const documentoItem = pgTable(
       name: "documento_item_documento_fk",
     }).onDelete("cascade"),
     index("documento_item_documento_idx").on(t.documentoId),
+    check(
+      "documento_item_classe",
+      sql`${t.classe} in ('credito', 'devolucao', 'receita', 'outro')`,
+    ),
     tenantPolicy(),
   ],
 ).enableRLS();
