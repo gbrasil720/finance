@@ -147,7 +147,9 @@ class Arquivo {
   linhas: string[] = [];
   private bloco = 0;
   add(...campos: (string | number)[]) {
-    this.linhas.push(`|${campos.join("|")}|`);
+    // Every field, not only names: values read from an uploaded XML must not
+    // add separators or lines to the file.
+    this.linhas.push(`|${campos.map((c) => txt(String(c))).join("|")}|`);
     this.bloco++;
   }
   /** Opens a block; empty blocks get IND_MOV = 1 and only their closing. */

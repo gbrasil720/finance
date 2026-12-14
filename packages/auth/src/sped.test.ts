@@ -342,6 +342,23 @@ test("rate of notes imported before pICMS was read comes from base and value", (
   expect(r.find(([x]) => x === "C190")?.[3]).toBe("18,00");
 });
 
+test("values from the XML cannot add fields or lines", () => {
+  const forjada = doc(8, {
+    serie: "1|\r\n|E116|000",
+    itens: [item({ ncm: "1101|X" })],
+  });
+  const texto = efdIcmsIpi(
+    empresa,
+    "2026-11",
+    [forjada],
+    linha("icms"),
+    "2026-12-20",
+  );
+  const r = registros(texto);
+  expect(r.find(([x]) => x === "C100")).toHaveLength(29);
+  expect(r.filter(([x]) => x === "E116")).toHaveLength(1);
+});
+
 test("missing company fields", () => {
   const vazia = {
     ...empresa,
