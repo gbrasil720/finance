@@ -61,7 +61,9 @@ const listar = adminLeitura.handler(async ({ context }) => {
         status: r.status as "pendente" | "conectada" | "erro",
         final: r.final,
         recebeBaixas: baixas,
-        sincronizando: r.status !== "pendente" && r.proximaEm <= new Date(),
+        sincronizando:
+          !!r.emExecucao ||
+          (r.status !== "pendente" && r.proximaEm <= new Date()),
         proximaEm: r.proximaEm,
         ultimaSincronizacao: r.ultimaSincronizacao,
         ultimoResumo: r.ultimoResumo,
@@ -152,7 +154,7 @@ const autorizarBling = admin.handler(async ({ context }) => {
   const estado = novoEstado();
   await context.tx
     .update(erpConexao)
-    .set({ oauthEstado: estado.hash })
+    .set({ oauthEstado: estado.hash, criadoPor: context.session.user.id })
     .where(eq(erpConexao.id, row.id));
   return { autorizarUrl: blingAutorizacao(c.clientId, estado.estado) };
 });

@@ -10,7 +10,7 @@ import {
 import { titulo } from "@gestor-financeiro/db/schema/pagar";
 import { recordAudit, type Tx, withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
-import { and, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { pessoaInput } from "../../cadastros";
 import { temRetencao } from "../../pagar/retencoes";
 import { gravarPessoa, gravarTitulo, tituloInput, titulosDesde } from "../api";
@@ -71,12 +71,20 @@ export const novoEstado = () => {
 export async function concluirBling(
   estado: string,
   code: string,
+  usuario: string,
   http: Http = transporte.http,
 ) {
+  // Bound to the admin who clicked Autorizar: a link forwarded to someone
+  // else's browser cannot attach their Bling account to this company.
   const [row] = await db
     .update(erpConexao)
     .set({ oauthEstado: null })
-    .where(eq(erpConexao.oauthEstado, hash(estado)))
+    .where(
+      and(
+        eq(erpConexao.oauthEstado, hash(estado)),
+        eq(erpConexao.criadoPor, usuario),
+      ),
+    )
     .returning();
   if (row?.erp !== "bling") {
     throw new ErroErp("Autorização expirada. Clique em Autorizar de novo.");
@@ -117,7 +125,10 @@ export async function concluirBling(
 export async function sincronizarErps(http: Http = transporte.http) {
   const devidas = await db
     .update(erpConexao)
-    .set({ proximaEm: sql`now() + interval '15 minutes'` })
+    .set({
+      proximaEm: sql`now() + interval '15 minutes'`,
+      emExecucao: sql`now()`,
+    })
     .where(
       inArray(
         erpConexao.id,
@@ -128,6 +139,10 @@ export async function sincronizarErps(http: Http = transporte.http) {
             and(
               lte(erpConexao.proximaEm, sql`now()`),
               ne(erpConexao.status, "pendente"),
+              or(
+                isNull(erpConexao.emExecucao),
+                lt(erpConexao.emExecucao, sql`now() - interval '2 hours'`),
+              ),
             ),
           )
           .orderBy(erpConexao.proximaEm)
@@ -149,7 +164,11 @@ export async function sincronizarConexao(
   const fim = (extra: Partial<Conexao>, ms: number) =>
     db
       .update(erpConexao)
-      .set({ proximaEm: new Date(Date.now() + ms), ...extra })
+      .set({
+        proximaEm: new Date(Date.now() + ms),
+        emExecucao: null,
+        ...extra,
+      })
       .where(eq(erpConexao.id, row.id));
   if (!plano.recursos.includes("api") || plano.bloqueada) return fim({}, HORA);
   const registrar = (
