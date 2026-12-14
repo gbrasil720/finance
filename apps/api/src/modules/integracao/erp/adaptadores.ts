@@ -41,7 +41,9 @@ const urlServidor = z
   .string()
   .trim()
   .max(300)
-  .refine(urlValida, "Use o endereço https público do servidor");
+  .refine(urlValida, "Use o endereço https público do servidor")
+  // A base address: the adapters append paths, a ?query or #part breaks them.
+  .refine((u) => !/[?#]/.test(u), "Informe só o endereço base, sem ? nem #");
 
 /** What the admin types for each ERP. */
 export const credenciaisInput = z.discriminatedUnion("erp", [
@@ -63,7 +65,11 @@ export const credenciaisInput = z.discriminatedUnion("erp", [
     erp: z.literal("bling"),
     clientId: campo("Informe o Client Id"),
     clientSecret: campo("Informe o Client Secret"),
-    portadorId: codigo,
+    // Sent as a JSON number: past 2^53 it would reach Bling as another id.
+    portadorId: codigo.refine(
+      (v) => v === undefined || Number.isSafeInteger(Number(v)),
+      "Código do portador grande demais",
+    ),
   }),
   z.object({
     erp: z.literal("totvs"),

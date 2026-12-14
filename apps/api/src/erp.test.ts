@@ -1522,5 +1522,29 @@ describe.skipIf(!url)("conectores de ERP", () => {
         senha: "",
       }).success,
     ).toBe(false);
+    // A base address only; a portador id Bling can receive as a number.
+    for (const url of [
+      "https://erp.empresa.com.br/rest?x=1",
+      "https://erp.empresa.com.br/rest#a",
+    ])
+      expect(
+        credenciaisInput.safeParse({
+          erp: "totvs",
+          url,
+          usuario: "admin",
+          senha: "s",
+        }).success,
+      ).toBe(false);
+    const bling = (portadorId?: string) =>
+      credenciaisInput.safeParse({
+        erp: "bling",
+        clientId: "c",
+        clientSecret: "s",
+        portadorId,
+      }).success;
+    expect(bling("9007199254740993")).toBe(false);
+    expect(bling("123")).toBe(true);
+    expect(bling(undefined)).toBe(true);
+    expect(bling("")).toBe(true);
   });
 });

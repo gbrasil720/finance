@@ -229,7 +229,7 @@ export function ler<T>(
   }
   if (r.status === 429) {
     throw new ErroErp(
-      `Limite de requisições do ${nome} atingido. A próxima tentativa é automática em 30 minutos.`,
+      `Limite de requisições do ${nome} atingido. A próxima sincronização tenta de novo.`,
     );
   }
   if (r.status === 404) {
