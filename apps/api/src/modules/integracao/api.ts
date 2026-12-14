@@ -340,8 +340,14 @@ export async function gravarTitulo(
     parcial = false,
     importado,
     descricaoProvisoria = false,
+    soPreencher = false,
   }: {
     parcial?: boolean;
+    /**
+     * Category and cost centre fill an existing título only while empty:
+     * one picked in Konto is never replaced by the ERP's.
+     */
+    soPreencher?: boolean;
     /**
      * The ERP sent a placeholder (Bling's list has no history): it names a
      * new título, and leaves an existing one's description as it is now.
@@ -383,8 +389,10 @@ export async function gravarTitulo(
       competencia: input.competencia !== undefined,
       documento: input.documento !== undefined,
       observacao: input.observacao !== undefined,
-      contaId: input.conta !== undefined,
-      centroCustoId: input.centroCusto !== undefined,
+      contaId: input.conta !== undefined && !(soPreencher && atual.contaId),
+      centroCustoId:
+        input.centroCusto !== undefined &&
+        !(soPreencher && atual.centroCustoId),
       pessoaId: input.pessoa !== undefined,
     };
     const campos = (Object.keys(dados) as (keyof typeof dados)[]).filter(

@@ -32,6 +32,10 @@ export type TituloErp = {
   pessoa?: string;
   documento?: string;
   situacao: "aberto" | "pago" | "cancelado";
+  /** The ERP's category name: matched by name to Konto's plano de contas. */
+  categoria?: string;
+  /** The ERP's cost centre name: created in Konto when missing. */
+  centroCusto?: string;
 };
 
 /**
@@ -82,12 +86,22 @@ export type Importacao = {
   titulos: TituloErp[];
   // Lists cut at MAX_PAGINAS (shown as "último erro").
   truncados: string[];
+  /** Authorized NF-e XML (procNFe) and cancellation events, as issued. */
+  notas?: string[];
+  /** Data left out without failing the sync (a missing scope, say). */
+  avisos?: string[];
+};
+
+/** What a sync asks for besides cadastros and títulos. */
+export type Pedido = {
+  /** The company has the fiscal add-on: bring NF-e XML too. */
+  notas: boolean;
 };
 
 export type Adaptador = {
   /** Checks the credentials with one cheap call; returns a short note. */
   testar(): Promise<string>;
-  importar(): Promise<Importacao>;
+  importar(pedido?: Pedido): Promise<Importacao>;
   /** Absent when the ERP (or this company's setup) takes no payments back. */
   baixar?: (b: Baixa) => Promise<{ baixaId: string | null }>;
   /** Undoes a payment sent before. Absent: the ERP has no API for it. */
