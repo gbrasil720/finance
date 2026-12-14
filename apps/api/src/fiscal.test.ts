@@ -776,6 +776,87 @@ describe.skipIf(!url)("fiscal", () => {
     expect(m200?.[12]).toBe(brl(aRecolher("pis")));
     expect(rc.find(([r]) => r === "M600")?.[12]).toBe(brl(aRecolher("cofins")));
     expect(aRecolher("pis")).toBe(65); // 0,65% of 10.000,00
+
+    // NFS-e: no C100 (services belong in block A, left out), but its revenue
+    // is in M200 through the apuração, and the file still validates.
+    await c(f.importar, {
+      arquivos: [
+        {
+          nome: "s.xml",
+          xml: nfse(90, {
+            prest: CNPJ,
+            toma: "99888777000166",
+            tpRet: "1",
+            vServ: "1000.00",
+            iss: "50.00",
+            mes: "2026-11",
+          }).xml,
+        },
+      ],
+    });
+    const rs = linhas(await baixar("contribuicoes"));
+    confere(rs);
+    expect(rs.filter(([r]) => r === "C100")).toHaveLength(2);
+    expect(rs.find(([r]) => r === "M200")?.[12]).toBe("71,50"); // 0,65% of 11.000
+  });
+
+  test("Simples: NFS-e prestadas are service revenue in the DAS and the RBT12", async () => {
+    const SIMPLES = "11444777000161";
+    const dono = await mod.signUp(`ns${run}@teste.dev`);
+    await mod.auth.api.createOrganization({
+      headers: dono,
+      body: {
+        name: `ns${run}`,
+        slug: `ns${run}`,
+        cnpj: SIMPLES,
+        regimeTributario: "simples",
+      },
+    });
+    const f = mod.appRouter.fiscal;
+    const c = async <O = unknown>(
+      fn: Parameters<typeof mod.call>[0],
+      input: unknown,
+    ) =>
+      mod.call(fn, input as never, {
+        context: await mod.ctx(dono),
+      }) as Promise<O>;
+    await c(f.salvarConfig, {
+      anexo: 1,
+      anexoServico: 3,
+      fatorR: false,
+      folha12: null,
+      rbt12Ajuste: 0,
+      referencia: null,
+      atividadeMei: "comercio",
+    });
+    const base = { mes: "2026-08", iss: "200.00", vServ: "10000.00" };
+    await c(f.importar, {
+      arquivos: [
+        nfse(91, { ...base, prest: SIMPLES, toma: CNPJ, tpRet: "1" }),
+        // Withheld by the company as tomador: due even in the Simples.
+        nfse(92, { ...base, prest: CNPJ, toma: SIMPLES, tpRet: "2" }),
+      ].map((n, i) => ({ nome: `${i}.xml`, xml: n.xml })),
+    });
+    type Ap = {
+      das: {
+        receitaMes: number;
+        rbt12: number;
+        parcelas: { tipo: string; anexo: number }[];
+      };
+      iss: { tributo: string }[];
+    };
+    const ago = await c<Ap>(f.apuracao, { mes: "2026-08" });
+    expect(ago.das.receitaMes).toBe(1_000_000);
+    expect(ago.das.parcelas).toEqual([
+      expect.objectContaining({ tipo: "servico", anexo: 3 }),
+    ]);
+    // Own ISS is inside the DAS; only the withheld one is a guide.
+    expect(ago.iss.map((l) => l.tributo)).toEqual(["iss_retido"]);
+    // RBT12 of September counts August's services, annualized as the only
+    // month of activity (LC 123 art. 18 §2º): 10.000 × 12.
+    expect((await c<Ap>(f.apuracao, { mes: "2026-09" })).das.rbt12).toBe(
+      12_000_000,
+    );
   });
 
   test("Simples and MEI: the DAS of the month, launched once", async () => {
