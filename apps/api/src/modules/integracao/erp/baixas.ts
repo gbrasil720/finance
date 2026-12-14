@@ -39,8 +39,12 @@ type Ctx = {
   ) => Promise<unknown>;
 };
 
-/** What Konto says now: paid on which day, for which gross amount. */
-async function estado(org: string, conta: string, ids: string[]) {
+/**
+ * What Konto says now: paid on which day, for which gross amount. Only
+ * títulos this connector imported: an id that merely looks like the ERP's
+ * (typed in the app, sent through the API) never gets a payment there.
+ */
+async function estado(org: string, erp: string, conta: string, ids: string[]) {
   if (!ids.length) return [];
   return withTenant(org, async (tx) => {
     const rows = await tx
@@ -54,7 +58,7 @@ async function estado(org: string, conta: string, ids: string[]) {
         bruto: sql<string>`${brutoSql}`,
       })
       .from(titulo)
-      .where(inArray(titulo.id, ids));
+      .where(and(inArray(titulo.id, ids), eq(titulo.erpOrigem, erp)));
     const marcas = await tx
       .select()
       .from(erpBaixa)
@@ -362,6 +366,7 @@ export async function devolverBaixas(
   );
   for (const t of await estado(
     org,
+    conexao.erp,
     conexao.conta,
     pendentes.map((p) => p.id),
   )) {
@@ -374,7 +379,7 @@ export async function devolverBaixas(
     const ids = pagina.itens
       .filter((t) => t.externoId?.startsWith(`${conexao.erp}:`))
       .map((t) => t.id);
-    for (const t of await estado(org, conexao.conta, ids)) {
+    for (const t of await estado(org, conexao.erp, conexao.conta, ids)) {
       if (!(await seguir())) return { enviadas, avisos };
       enviadas += await um(t);
     }

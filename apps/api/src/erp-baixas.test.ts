@@ -72,7 +72,7 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     // Owner pool: externo_id is written only by the integrations.
     await mod.db
       .update(pagar.titulo)
-      .set({ externoId: `${erp}:${n}` })
+      .set({ externoId: `${erp}:${n}`, erpOrigem: erp })
       .where(mod.eq(pagar.titulo.id, id));
     if (pago) await pagarEm(id, pago);
     return id;
@@ -404,6 +404,29 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
       senha: "1",
     });
     expect(comBarra).toBe(sap("SBO_A", "1"));
+  });
+
+  test("only títulos this connector imported get a payment back", async () => {
+    // Same-looking ids that the connector did not import: one from before
+    // the API refused the prefix, one imported by another connector.
+    const solto = await titulo("o1");
+    const alheio = await titulo("o1", "2026-12-10", 2);
+    await mod.db
+      .update(pagar.titulo)
+      .set({ erpOrigem: null })
+      .where(mod.eq(pagar.titulo.id, solto));
+    await mod.db
+      .update(pagar.titulo)
+      .set({ erpOrigem: "outro" })
+      .where(mod.eq(pagar.titulo.id, alheio));
+    const proprio = await titulo("o1", "2026-12-10", 3);
+    const erp = falso();
+    const r = await rodar("o1", erp.a);
+    expect(r.enviadas).toBe(1);
+    expect(erp.recebidas.map((b) => b.externoId)).toEqual(["o1:3"]);
+    expect(await marcas(solto)).toEqual([]);
+    expect(await marcas(alheio)).toEqual([]);
+    expect((await marcas(proprio))[0]).toMatchObject({ status: "enviada" });
   });
 
   test("no payment starts once the connection changed", async () => {
