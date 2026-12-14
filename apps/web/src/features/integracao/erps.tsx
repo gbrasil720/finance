@@ -120,6 +120,18 @@ function Instructions({ guide: g }: { guide: GuiaErp }) {
         <h4 className="font-medium">Como conectar o {g.nome}</h4>
         <p>{g.permissao}</p>
       </div>
+      {g.beta && (
+        <div className="grid gap-1 rounded-lg border bg-stone-50 p-3 text-sm">
+          <p>
+            <strong>Beta</strong> · Integração validada pela documentação
+            oficial; a primeira conexão é acompanhada pelo time Konto.
+          </p>
+          <p>
+            O envio de baixas começa desligado: confira a primeira importação e
+            ligue o envio no card da conexão.
+          </p>
+        </div>
+      )}
       <ol className="grid gap-4">
         {g.passos.map((step, i) => (
           <li
@@ -193,6 +205,7 @@ function ErpCard({
   const { erp } = g;
   const [open, setOpen] = useState(initialOpen);
   const [confirm, setConfirm] = useState(false);
+  const [ligar, setLigar] = useState(false);
   const [busy, setBusy] = useState(false);
   const [authorization, setAuthorization] = useState<string | null>(null);
   // Pending after it once synced: Bling revoked the authorization.
@@ -224,6 +237,11 @@ function ErpCard({
           <span className={`rounded-full px-2.5 py-1 text-xs ${color}`}>
             {label}
           </span>
+          {g.beta && (
+            <span className="rounded-full border border-stone-300 px-2.5 py-1 text-xs text-stone-700">
+              Beta
+            </span>
+          )}
         </div>
         <Button
           variant="outline"
@@ -238,7 +256,11 @@ function ErpCard({
         <div className="grid gap-1">
           <p>
             Credencial <code>…{c.final}</code> ·{" "}
-            {c.recebeBaixas ? "Recebe baixas" : "Não recebe baixas"}
+            {c.recebeBaixas
+              ? "Recebe baixas"
+              : c.baixasAguardando
+                ? "Envio de baixas desligado"
+                : "Não recebe baixas"}
           </p>
           <p>
             Última sincronização:{" "}
@@ -250,6 +272,67 @@ function ErpCard({
             <span role="status" className="text-sm font-medium">
               Sincronizando…
             </span>
+          )}
+          {c.baixasAguardando && (
+            <div className="mt-2 grid gap-3 rounded-lg border bg-stone-50 p-3 text-sm">
+              <div className="grid gap-1">
+                <strong>Confira a importação antes de enviar baixas</strong>
+                <p>
+                  {c.ultimaSincronizacao
+                    ? `Por enquanto o Konto só importa do ${g.nome}. Confira os cadastros e títulos importados (${c.ultimoResumo ?? "resumo acima"}). Quando estiverem certos, ligue o envio: pagamentos e recebimentos registrados no Konto passam a virar baixa no ${g.nome}.`
+                    : `Por enquanto o Konto só importa do ${g.nome}. A primeira sincronização começa em até 1 minuto; depois confira o que veio e ligue o envio de baixas.`}
+                </p>
+              </div>
+              {c.ultimaSincronizacao && (
+                <div>
+                  <Button disabled={busy} onClick={() => setLigar(true)}>
+                    Ligar envio de baixas
+                  </Button>
+                </div>
+              )}
+              <AlertDialog
+                open={ligar}
+                onOpenChange={(v) => {
+                  if (!busy) setLigar(v);
+                }}
+              >
+                <AlertDialogContent className="workspace modal [overflow-wrap:anywhere]">
+                  <AlertDialogTitle>
+                    Ligar envio de baixas para o {g.nome}?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Os pagamentos e recebimentos registrados no Konto desde a
+                    conexão viram baixa no {g.nome} na próxima sincronização, em
+                    até 1 minuto. Confira antes os títulos importados. A ação
+                    fica registrada na auditoria.
+                  </AlertDialogDescription>
+                  <div className="line">
+                    <AlertDialogClose
+                      disabled={busy}
+                      render={<Button variant="outline" />}
+                    >
+                      Cancelar
+                    </AlertDialogClose>
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          await api.ligarBaixas({
+                            erp: erp as "totvs" | "sap",
+                          });
+                          setLigar(false);
+                          toast.success(
+                            `Envio de baixas ligado. A próxima sincronização envia as baixas ao ${g.nome}.`,
+                          );
+                        })
+                      }
+                    >
+                      Ligar envio
+                    </Button>
+                  </div>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
           )}
           {c.ultimoErro && (
             <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800">

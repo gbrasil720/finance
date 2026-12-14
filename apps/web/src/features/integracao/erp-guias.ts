@@ -31,6 +31,8 @@ export type GuiaErp = {
   traz: string;
   devolve: string;
   permissao: string;
+  /** Checked against the official docs only: shown as Beta, import-only at first. */
+  beta?: boolean;
   passos: { titulo: string; texto: string[]; imagem?: ImagemPasso }[];
   campos: CampoErp[];
   erros: { erro: string; solucao: string }[];
@@ -292,6 +294,7 @@ export const guiasErp: GuiaErp[] = [
   },
   {
     erp: "totvs",
+    beta: true,
     nome: "TOTVS Protheus",
     resumo:
       "O Konto lê o Protheus pela API REST do seu próprio servidor, com um usuário do Protheus.",
@@ -379,6 +382,7 @@ export const guiasErp: GuiaErp[] = [
   },
   {
     erp: "sap",
+    beta: true,
     nome: "SAP Business One",
     resumo:
       "O Konto conversa com o Service Layer do seu SAP Business One, com o mesmo login que você usa no SAP.",

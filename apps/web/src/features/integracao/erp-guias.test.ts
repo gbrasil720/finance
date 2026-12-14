@@ -17,3 +17,12 @@ it("toda imagem do guia existe em public e é descrita", () => {
     expect(m.legenda).not.toBe("");
   }
 });
+
+it("só Protheus e SAP aparecem como beta", () => {
+  expect(
+    guiasErp
+      .filter((g) => g.beta)
+      .map((g) => g.erp)
+      .sort(),
+  ).toEqual(["sap", "totvs"]);
+});
