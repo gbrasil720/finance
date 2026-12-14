@@ -169,6 +169,46 @@ describe.skipIf(!url)("assinatura", () => {
     expect(await call(a.status, {})).toMatchObject({ status: "cancelada" });
   });
 
+  test("fiscal add-on: own subscription, kept until the paid month ends", async () => {
+    const a = mod.appRouter.assinatura;
+    type St = {
+      recursos: string[];
+      fiscal: { ativo: boolean; ate: Date | null };
+    };
+    const plano = { id: `subs_${run}c` };
+    const fiscal = { id: `subs_${run}f` };
+    expect(await evento(10, "subscription.completed", "essencial", plano)).toBe(
+      "ativa",
+    );
+    expect((await call<St>(a.status, {})).recursos).not.toContain("fiscal");
+    await expect(call(a.assinarFiscal, {})).rejects.toThrow(
+      /Add-on indisponível/,
+    );
+
+    expect(await evento(11, "subscription.completed", "fiscal", fiscal)).toBe(
+      "fiscal",
+    );
+    const ativo = await call<St>(a.status, {});
+    expect(ativo.recursos).toContain("fiscal");
+    expect(ativo.fiscal.ativo).toBe(true);
+    // The plan itself is untouched by the add-on's events.
+    expect(ativo).toMatchObject({ plano: "essencial", status: "ativa" });
+
+    expect(
+      await evento(12, "subscription.cancelled", "fiscal", {
+        ...fiscal,
+        cancelPolicy: "NEXT_CYCLE",
+      }),
+    ).toBe("fiscal-cancelado");
+    const cancelado = await call<St>(a.status, {});
+    expect(cancelado.fiscal.ativo).toBe(false);
+    expect(cancelado.recursos).toContain("fiscal");
+    // A replayed completion of the cancelled add-on does not bring it back.
+    expect(await evento(13, "subscription.completed", "fiscal", fiscal)).toBe(
+      "ignorado",
+    );
+  });
+
   test("paid month ends on the same day next month", () => {
     expect(pay.fimDoMes(new Date("2026-01-31T12:00:00Z")).toISOString()).toBe(
       "2026-02-28T12:00:00.000Z",
