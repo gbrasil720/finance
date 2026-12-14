@@ -54,6 +54,7 @@ async function estado(org: string, erp: string, conta: string, ids: string[]) {
         natureza: titulo.natureza,
         descricao: titulo.descricao,
         pagoEm: titulo.pagoEm,
+        erpConta: titulo.erpConta,
         // The ERP has the título at its gross value: withholdings go back in.
         bruto: sql<string>`${brutoSql}`,
       })
@@ -70,8 +71,11 @@ async function estado(org: string, erp: string, conta: string, ids: string[]) {
       ...t,
       bruto: Number(t.bruto),
       marcas: vivas.filter((m) => m.tituloId === t.id && m.conta === conta),
-      // Sent to another account of this ERP (credentials replaced).
-      deOutraConta: vivas.some((m) => m.tituloId === t.id && m.conta !== conta),
+      // Imported from, or sent to, another account of this ERP (credentials
+      // replaced): its id means another document in this one.
+      deOutraConta:
+        t.erpConta !== conta ||
+        vivas.some((m) => m.tituloId === t.id && m.conta !== conta),
     }));
   });
 }
@@ -98,9 +102,12 @@ async function conciliar(
   const base = { externoId: ext, natureza: t.natureza };
   const quer = t.pagoEm ? { pagoEm: t.pagoEm, valor: t.bruto } : null;
   if (t.deOutraConta) {
-    // Its payment lives in the account the company connected before:
-    // nothing is sent to, or undone in, the account connected now.
-    c.avisos.push(`${t.descricao} tem baixa em outra conta do ERP: confira lá`);
+    // It belongs to the account the company connected before: nothing is
+    // sent to, or undone in, the account connected now.
+    if (t.pagoEm || t.marcas.length)
+      c.avisos.push(
+        `${t.descricao} é de outra conta do ERP: confira a baixa lá`,
+      );
     return 0;
   }
   let atual: Marca | undefined;

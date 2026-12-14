@@ -72,7 +72,7 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     // Owner pool: externo_id is written only by the integrations.
     await mod.db
       .update(pagar.titulo)
-      .set({ externoId: `${erp}:${n}`, erpOrigem: erp })
+      .set({ externoId: `${erp}:${n}`, erpOrigem: erp, erpConta: "A" })
       .where(mod.eq(pagar.titulo.id, id));
     if (pago) await pagarEm(id, pago);
     return id;
@@ -427,6 +427,17 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     expect(await marcas(solto)).toEqual([]);
     expect(await marcas(alheio)).toEqual([]);
     expect((await marcas(proprio))[0]).toMatchObject({ status: "enviada" });
+  });
+
+  test("a título of another ERP account never gets a payment there", async () => {
+    // Imported from account A and paid in Konto, never sent: the company
+    // now connects account B, where the same id is another document.
+    const id = await titulo("oc");
+    const contaB = falso();
+    const r = await rodar("oc", contaB.a, undefined, null, "B");
+    expect(contaB.recebidas).toEqual([]);
+    expect(await marcas(id)).toEqual([]);
+    expect(r.avisos.join()).toMatch(/outra conta do ERP/);
   });
 
   test("no payment starts once the connection changed", async () => {
