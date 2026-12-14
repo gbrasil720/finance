@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
+    "demo": "vite --config vite.demo.ts --mode demo",
     "build": "vite build",
     "serve": "vite preview",
     "start": "vite",
