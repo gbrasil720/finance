@@ -58,6 +58,39 @@ export type Retencao = Required<RetencaoInput> & {
   acumular: boolean;
 };
 
+/**
+ * IRRF on income paid to a pessoa física: the monthly progressive table
+ * (Lei 11.482/2007, art. 1º, XII, from Lei 15.191/2025, since 05/2025), less
+ * the reduction of Lei 9.250/1995, art. 3º-A (Lei 15.270/2025, since
+ * 01/2026): none due up to R$ 5.000,00, then R$ 978,62 − 0,133145 × income
+ * up to R$ 7.350,00. Base and result in centavos.
+ * ponytail: each payment on its own, with no deductions (dependentes, INSS,
+ * desconto simplificado de R$ 607,20) and not added to the person's other
+ * income of the month; the accountant adjusts when those apply.
+ */
+const faixasIrpf = [
+  // [up to, rate in hundredths of a percent, amount to deduct]
+  [242880, 0, 0],
+  [282665, 750, 18216],
+  [375105, 1500, 39416],
+  [466468, 2250, 67549],
+  [Number.POSITIVE_INFINITY, 2750, 90873],
+] as const;
+
+export function irrfPf(base: number) {
+  const [, aliq, deduzir] = faixasIrpf.find(([ate]) => base <= ate) ?? [
+    0, 0, 0,
+  ];
+  const imposto = Math.max(0, valorRetido(base, aliq) - deduzir);
+  const reducao =
+    base <= 500000
+      ? imposto
+      : base <= 735000
+        ? Math.max(0, 97862 - Math.round(0.133145 * base))
+        : 0;
+  return imposto - Math.min(imposto, reducao);
+}
+
 /** base × rate, rounded half up to the centavo, in integers only. */
 export function valorRetido(base: number, aliquota: number) {
   return Math.floor((base * aliquota + 5000) / 10000);
@@ -65,11 +98,18 @@ export function valorRetido(base: number, aliquota: number) {
 
 /**
  * Withholdings on a gross amount and what is left to pay the supplier.
+ * To a pessoa física (`pf`), IRRF follows the progressive table (irrfPf);
+ * the rate stays only as informed.
  * Throws on a repeated tax, a base above the gross amount or nothing left.
  * CSRF up to R$ 10 and INSS under R$ 10 are waived; IRRF is always withheld
  * (the payer answers for what it fails to withhold).
  */
-export function calcularRetencoes(bruto: number, itens: RetencaoInput[]) {
+export function calcularRetencoes(
+  bruto: number,
+  itens: RetencaoInput[],
+  // Paid to a pessoa física: IRRF by the progressive table, not the rate.
+  { pf = false }: { pf?: boolean } = {},
+) {
   const vistos = new Set<TributoRetencao>();
   const retencoes: Retencao[] = itens.map((i) => {
     if (vistos.has(i.tributo))
@@ -80,7 +120,8 @@ export function calcularRetencoes(bruto: number, itens: RetencaoInput[]) {
       throw new Error(
         `Base de ${nomesRetencao[i.tributo]} maior que o valor bruto`,
       );
-    const calculado = valorRetido(base, i.aliquota);
+    const calculado =
+      pf && i.tributo === "irrf" ? irrfPf(base) : valorRetido(base, i.aliquota);
     const dispensada =
       (i.tributo === "csrf" && calculado <= DISPENSA_CSRF) ||
       (i.tributo === "inss" && calculado < MINIMO_GUIA);
