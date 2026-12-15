@@ -264,6 +264,10 @@ for (const [width, height] of [
       page.getByRole("heading", { name: "Visão geral" }),
     ).toBeVisible();
     await expect(page.getByText("R$ 20.000,00").first()).toBeVisible();
+    // The company carries the legal name (SPED reads it), not the trade name.
+    await expect(page.locator("section.overview > small")).toHaveText(
+      "Alfa Comercio Ltda",
+    );
     await shot(page, width, "12-painel");
 
     // The bills became the company's forecast.
@@ -327,12 +331,30 @@ test("without a CNPJ, from the example, and skipping to the panel", async ({
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await expect(page.getByText("Cadastro sem CNPJ")).toBeVisible();
   await expect(page.getByText("Nome do negócio")).toBeVisible();
+  // Activating fails once after the company is created: the retry must not
+  // create a second one.
+  let criacoes = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/organization/create"))
+      criacoes++;
+  });
+  let falhar = true;
+  await page.route("**/organization/set-active", (route) => {
+    if (!falhar) return route.continue();
+    falhar = false;
+    return route.fulfill({ status: 500, body: "{}" });
+  });
+  await page.getByRole("button", { name: "Confirmar" }).click();
+  await expect(
+    page.getByText(/Não foi possível criar a empresa/),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Confirmar" }).click();
 
   // Created: back to the balance, and the panel is now one click away.
   await expect(
     page.getByRole("heading", { name: "Quanto você tem em caixa?" }),
   ).toBeVisible();
+  expect(criacoes).toBe(1);
   await page.getByRole("button", { name: "R$ 5 mil" }).click();
   // No size or CNAE: the person picks the band.
   await expect(

@@ -80,7 +80,8 @@ export function Company({ create = false }: { create?: boolean }) {
       .consultarCnpj({ cnpj })
       .then((data) => {
         if (!current) return;
-        setName((n) => n || data.nomeFantasia || data.razaoSocial);
+        // The legal name: the SPED files read it.
+        setName((n) => n || data.razaoSocial || data.nomeFantasia);
         setRegime((r) => r || data.regimeSugerido || "");
         setStatus("Confira os dados antes de continuar.");
       })

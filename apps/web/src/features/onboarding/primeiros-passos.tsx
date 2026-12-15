@@ -106,6 +106,8 @@ export function PrimeirosPassos() {
   const focar = useRef<string | null>(null);
   const chegou = useRef<"linha" | "edicao" | "faixa" | null>(null);
   const montado = useRef(false);
+  /** The company the Empresa step created, if a later call failed. */
+  const criada = useRef<string | null>(null);
 
   useEffect(() => salvar(chave, s), [chave, s]);
   // The company exists: its draft (saved above) takes over the person's.
@@ -304,7 +306,8 @@ export function PrimeirosPassos() {
     const d = s.dados;
     if (!d) return;
     action.run(async () => {
-      const nome = (d.nomeFantasia || d.razaoSocial).trim();
+      // The legal name: SPED (0000 NOME) and the public API read org.name.
+      const nome = (d.razaoSocial || d.nomeFantasia).trim();
       const fiscal = {
         uf: d.uf,
         cep: d.cep,
@@ -313,7 +316,8 @@ export function PrimeirosPassos() {
         bairro: d.bairro,
         codigoMunicipio: d.codigoMunicipio,
       };
-      const nova = unwrap(
+      // A retry after a failure past this point reuses the same company.
+      criada.current ??= unwrap(
         await org.create({
           name: nome,
           slug: `${slugify(nome) || "empresa"}-${crypto.randomUUID().slice(0, 6)}`,
@@ -321,7 +325,8 @@ export function PrimeirosPassos() {
           ...(d.regime ? { regimeTributario: d.regime } : {}),
           ...Object.fromEntries(Object.entries(fiscal).filter(([, v]) => v)),
         }),
-      );
+      ).id;
+      const nova = { id: criada.current };
       unwrap(await org.setActive({ organizationId: nova.id }));
       // Size and CNAE pre-select the band, unless bills were set already.
       const j = faixaSugerida(d);
