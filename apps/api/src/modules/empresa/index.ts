@@ -73,9 +73,14 @@ const titulo = (v: string | null) =>
         .replace(/ (D[aeo]s?|E) /g, (c) => c.toLowerCase())
     : null;
 
-/** The lookup as the first steps show it, every field optional. */
+/**
+ * The lookup as the first steps show it, every field optional. Null when the
+ * answer is not an object at all (an array, a string).
+ */
 export function dadosCnpj(cnpj: string, bruto: unknown) {
-  const d = respostaBrasilApi.parse(bruto ?? {});
+  const lido = respostaBrasilApi.safeParse(bruto);
+  if (!lido.success) return null;
+  const d = lido.data;
   const porte = d.porte?.toUpperCase() ?? "";
   const ibge = d.codigo_municipio_ibge ? String(d.codigo_municipio_ibge) : "";
   const uf = d.uf?.toUpperCase() ?? "";
@@ -139,14 +144,16 @@ const consultarCnpj = protectedProcedure
     if (res?.status === 404) {
       throw new ORPCError("NOT_FOUND", { message: "CNPJ não encontrado" });
     }
-    const bruto = res?.ok ? await res.json().catch(() => null) : null;
-    if (!bruto || typeof bruto !== "object") {
+    const dados = res?.ok
+      ? dadosCnpj(cnpj, await res.json().catch(() => null))
+      : null;
+    if (!dados) {
       // Timeout, outage or garbage: the person fills the data by hand.
       throw new ORPCError("SERVICE_UNAVAILABLE", {
         message: "Consulta indisponível",
       });
     }
-    return dadosCnpj(cnpj, bruto);
+    return dados;
   });
 
 const auditoria = can({ auditoria: ["ver"] })

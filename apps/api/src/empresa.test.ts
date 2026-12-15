@@ -123,6 +123,12 @@ describe.skipIf(!url)("empresa", () => {
     await expect(consultar("11222333000181")).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
     });
+    for (const lixo of [[alfa], "texto", null]) {
+      responde(lixo);
+      await expect(consultar("11222333000181")).rejects.toMatchObject({
+        code: "SERVICE_UNAVAILABLE",
+      });
+    }
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("timeout"));
     await expect(consultar("11222333000181")).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
