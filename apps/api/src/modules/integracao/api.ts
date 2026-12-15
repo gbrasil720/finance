@@ -481,7 +481,13 @@ export async function gravarTitulo(
 
 export const apiPublica = {
   empresa: api
-    .route({ method: "GET", path: "/empresa", summary: "Empresa da chave" })
+    .route({
+      method: "GET",
+      path: "/empresa",
+      summary: "Empresa da chave",
+      description:
+        "Nome, CNPJ, plano e se o acesso está bloqueado. `cnpj` vem null enquanto a empresa não informou o CNPJ (cadastro sem CNPJ, completado depois em Dados da empresa).",
+    })
     .handler(async ({ context }) => {
       const [org] = await db
         .select({ nome: organization.name, cnpj: organization.cnpj })
