@@ -68,6 +68,11 @@ export function Guide() {
           retenções só pode ser alterado ou cancelado no app: o PUT e o DELETE
           respondem 409.
         </p>
+        <p>
+          <code>GET /empresa</code> traz <code>nome</code>, <code>cnpj</code>,{" "}
+          <code>plano</code> e <code>bloqueada</code>. O <code>cnpj</code> vem{" "}
+          <code>null</code> enquanto a empresa não informou o CNPJ.
+        </p>
       </div>
       <div className="grid min-w-0 gap-2 border-t pt-4">
         <h3 className="font-medium">Como receber webhooks</h3>

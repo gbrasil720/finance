@@ -43,8 +43,8 @@ export const authClient = createAuthClient({
       schema: {
         organization: {
           additionalFields: {
-            cnpj: { type: "string", required: true },
-            regimeTributario: { type: "string", required: true },
+            cnpj: { type: "string", required: false },
+            regimeTributario: { type: "string", required: false },
             uf: { type: "string", required: false },
             inscricaoEstadual: { type: "string", required: false },
             codigoMunicipio: { type: "string", required: false },

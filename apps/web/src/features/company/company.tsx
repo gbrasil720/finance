@@ -25,13 +25,14 @@ import {
 } from "./common";
 import { workspace } from "./shell";
 
-function mask(s: string) {
+/** 00.000.000/0000-00, as typed. */
+export function mask(s: string) {
   return Array.from(
     s,
     (digit, i) => (({ 2: ".", 5: ".", 8: "/", 12: "-" })[i] ?? "") + digit,
   ).join("");
 }
-function slugify(s: string) {
+export function slugify(s: string) {
   return s
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
@@ -66,7 +67,10 @@ export function Company({ create = false }: { create?: boolean }) {
       </Label>
     );
   }
-  const valid = isValidCnpj(cnpj);
+  // Blank only for a company still without one; once set, they stay.
+  const exigeCnpj = create || !!initial?.cnpj;
+  const exigeRegime = create || !!initial?.regimeTributario;
+  const valid = isValidCnpj(cnpj) || (!exigeCnpj && !cnpj);
   const action = useAction();
   useEffect(() => {
     if (!create || !valid) return;
@@ -76,7 +80,8 @@ export function Company({ create = false }: { create?: boolean }) {
       .consultarCnpj({ cnpj })
       .then((data) => {
         if (!current) return;
-        setName((n) => n || data.nomeFantasia || data.razaoSocial);
+        // The legal name: the SPED files read it.
+        setName((n) => n || data.razaoSocial || data.nomeFantasia);
         setRegime((r) => r || data.regimeSugerido || "");
         setStatus("Confira os dados antes de continuar.");
       })
@@ -137,7 +142,7 @@ export function Company({ create = false }: { create?: boolean }) {
             <Label>
               CNPJ
               <Input
-                required
+                required={exigeCnpj}
                 autoCapitalize="characters"
                 spellCheck={false}
                 aria-invalid={cnpj.length === 14 && !valid}
@@ -189,7 +194,7 @@ export function Company({ create = false }: { create?: boolean }) {
             <Label>
               Regime tributário
               <Select
-                required
+                required={exigeRegime}
                 value={regime}
                 onValueChange={setRegime}
                 disabled={!edit || action.busy}
@@ -250,7 +255,7 @@ export function Company({ create = false }: { create?: boolean }) {
             {edit && (
               <Button
                 type="submit"
-                disabled={!valid || !name.trim() || !regime}
+                disabled={!valid || !name.trim() || (exigeRegime && !regime)}
               >
                 {action.busy
                   ? "Salvando…"

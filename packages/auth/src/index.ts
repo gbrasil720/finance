@@ -32,13 +32,17 @@ function checkEmpresa(data: Record<string, unknown>) {
     });
   }
   const out: Record<string, string | null> = { ...fiscal.valores };
-  if (data.cnpj !== undefined) {
+  // "" or null: a business without CNPJ (it can be added later).
+  if (data.cnpj === "" || data.cnpj === null) out.cnpj = null;
+  else if (data.cnpj !== undefined) {
     if (typeof data.cnpj !== "string" || !isValidCnpj(data.cnpj)) {
       throw new APIError("BAD_REQUEST", { message: "CNPJ inválido" });
     }
     out.cnpj = normalizeCnpj(data.cnpj);
   }
-  if (
+  if (data.regimeTributario === "" || data.regimeTributario === null)
+    out.regimeTributario = null;
+  else if (
     data.regimeTributario !== undefined &&
     !regimesTributarios.includes(data.regimeTributario as never)
   ) {
@@ -216,8 +220,8 @@ export function createAuth() {
         schema: {
           organization: {
             additionalFields: {
-              cnpj: { type: "string", required: true },
-              regimeTributario: { type: "string", required: true },
+              cnpj: { type: "string", required: false },
+              regimeTributario: { type: "string", required: false },
               uf: { type: "string", required: false },
               inscricaoEstadual: { type: "string", required: false },
               codigoMunicipio: { type: "string", required: false },
@@ -264,9 +268,31 @@ export function createAuth() {
           beforeCreateOrganization: async ({ organization }) => ({
             data: { ...organization, ...checkEmpresa(organization) },
           }),
-          beforeUpdateOrganization: async ({ organization }) => ({
-            data: { ...organization, ...checkEmpresa(organization) },
-          }),
+          beforeUpdateOrganization: async ({ organization, member }) => {
+            const data = checkEmpresa(organization);
+            // Blank only fills in later: a CNPJ or regime once set stays
+            // (the ERP import and the tax files depend on them).
+            if (data.cnpj === null || data.regimeTributario === null) {
+              const [atual] = await db
+                .select({
+                  cnpj: schema.organization.cnpj,
+                  regime: schema.organization.regimeTributario,
+                })
+                .from(schema.organization)
+                .where(eq(schema.organization.id, member.organizationId));
+              if (data.cnpj === null && atual?.cnpj)
+                throw new APIError("BAD_REQUEST", {
+                  message:
+                    "Informe um CNPJ válido: ele não pode ficar em branco.",
+                });
+              if (data.regimeTributario === null && atual?.regime)
+                throw new APIError("BAD_REQUEST", {
+                  message:
+                    "Escolha o regime tributário: ele não pode ficar em branco.",
+                });
+            }
+            return { data: { ...organization, ...data } };
+          },
           afterCreateOrganization: async ({ organization, user }) => {
             await audit({
               organizationId: organization.id,

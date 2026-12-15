@@ -1,21 +1,32 @@
 // End to end against a running app (server + web + database), not the demo
-// build: sign up, create the company, go through the first steps, land on
-// the panel with the simulation saved.
-//   E2E_APP_URL=http://localhost:3191 E2E_SERVER_LOG=/path/server.log \
+// build: sign up, create the company in the first steps (CNPJ lookup or no
+// CNPJ), go through them, land on the panel with the simulation saved.
+//   E2E_APP_URL=http://localhost:3193 E2E_SERVER_LOG=/path/server.log \
+//   E2E_BRASILAPI_PORT=3194 \
 //   pnpm exec playwright test e2e/primeiros-passos.spec.ts --config e2e/live.config.ts
-// The server must run without RESEND_API_KEY: it then logs the e-mail link.
+// The server must run without RESEND_API_KEY (it then logs the e-mail link)
+// and with BRASILAPI_URL=http://127.0.0.1:$E2E_BRASILAPI_PORT: this spec
+// serves the lookup itself (brasilapi-mock.ts), never the real BrasilAPI.
 // E2E_SHOTS=dir also saves a screenshot of every screen.
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { brasilApiMock } from "./brasilapi-mock";
 
 const app = process.env.E2E_APP_URL;
 const log = process.env.E2E_SERVER_LOG;
 const shots = process.env.E2E_SHOTS;
+const mockPort = Number(process.env.E2E_BRASILAPI_PORT);
 
-async function shot(page: Page, width: number, name: string) {
+let mock: Awaited<ReturnType<typeof brasilApiMock>> | undefined;
+test.beforeAll(async () => {
+  if (mockPort) mock = await brasilApiMock(mockPort);
+});
+test.afterAll(() => mock?.close());
+
+async function shot(page: Page, width: number, name: string, settle = 900) {
   if (!shots) return;
   // Let entrances, the curve and counters settle.
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(settle);
   await page.screenshot({ path: `${shots}/${width}-${name}.png` });
 }
 
@@ -31,8 +42,8 @@ async function verificationLink(email: string) {
   throw new Error(`No verification link for ${email}`);
 }
 
-/** Signs up through the UI, confirms the e-mail and creates Alfa Comércio. */
-async function newCompany(page: Page, prefix: string) {
+/** Signs up through the UI and confirms the e-mail: no company yet. */
+async function newAccount(page: Page, prefix: string) {
   const email = `${prefix}-${Date.now()}@teste.dev`;
 
   await page.goto(`${app}/login`);
@@ -43,20 +54,20 @@ async function newCompany(page: Page, prefix: string) {
   await page.getByRole("button", { name: "Criar conta", exact: true }).click();
   await expect(page.getByText("Confirme seu e-mail")).toBeVisible();
   await page.goto(await verificationLink(email));
-  if (!page.url().includes("/onboarding/empresa")) {
+  if (!page.url().includes("/primeiros-passos")) {
     await page.goto(`${app}/login`);
     await page.getByLabel("E-mail").fill(email);
     await page.getByLabel("Senha", { exact: true }).fill("senha-forte-123");
     await page.getByRole("button", { name: "Entrar", exact: true }).click();
   }
-
-  await expect(page).toHaveURL(/\/onboarding\/empresa/);
-  await page.getByLabel("CNPJ").fill("11222333000181");
-  await page.getByLabel("Nome da empresa").fill("Alfa Comércio");
-  await page.getByLabel("Identificador da empresa").fill(`alfa-${Date.now()}`);
-  await page.getByRole("combobox", { name: "Regime tributário" }).click();
-  await page.getByRole("option", { name: "Simples Nacional" }).click();
-  await page.getByRole("button", { name: "Criar empresa" }).click();
+  // No company yet: straight to the first steps, which create it.
+  await expect(page).toHaveURL(/\/primeiros-passos/);
+  await expect(
+    page.getByRole("heading", { name: "Veja quando o caixa aperta." }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Cadastre sua empresa e projete os próximos 30 dias."),
+  ).toBeVisible();
 }
 
 for (const [width, height] of [
@@ -67,24 +78,81 @@ for (const [width, height] of [
   test(`account, company, first steps and panel at ${width}`, async ({
     page,
   }) => {
-    test.skip(!app || !log, "needs E2E_APP_URL and E2E_SERVER_LOG");
-    test.setTimeout(90_000);
+    test.skip(
+      !app || !log || !mockPort,
+      "needs E2E_APP_URL, E2E_SERVER_LOG and E2E_BRASILAPI_PORT",
+    );
+    test.setTimeout(120_000);
     await page.setViewportSize({ width, height });
     // The widest run also covers reduced motion: every state lands at once.
-    if (width === 2000) await page.emulateMedia({ reducedMotion: "reduce" });
-    await newCompany(page, `onb${width}`);
-
-    // A new company starts with its first steps.
-    await expect(page).toHaveURL(/\/primeiros-passos/);
-    await expect(
-      page.getByRole("heading", { name: /Em 1 minuto, veja quando/ }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Alfa Comércio já está no Konto."),
-    ).toBeVisible();
+    const calmo = width === 2000;
+    if (calmo) await page.emulateMedia({ reducedMotion: "reduce" });
+    await newAccount(page, `onb${width}`);
     await shot(page, width, "00-boas-vindas");
+    // No company, nothing to skip to.
+    await expect(
+      page.getByRole("button", { name: "Pular e ir ao painel" }),
+    ).toHaveCount(0);
 
+    // Empresa: a wrong check digit, then the lookup down, then found.
     await page.getByRole("button", { name: "Começar" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Qual é o CNPJ da sua empresa?" }),
+    ).toBeVisible();
+    await expect(page.getByText("1 de 5")).toBeVisible();
+    await shot(page, width, "cnpj-vazio");
+    const cnpj = page.getByLabel("CNPJ");
+    await cnpj.fill("12345678000196");
+    await expect(cnpj).toHaveValue("12.345.678/0001-96");
+    await page.getByRole("button", { name: "Buscar empresa" }).click();
+    await expect(
+      page.getByText("CNPJ inválido. Confira os 14 dígitos."),
+    ).toBeVisible();
+    await expect(cnpj).toBeFocused();
+    await cnpj.fill("11.222.333/0001-81");
+    await page.getByRole("button", { name: "Buscar empresa" }).click();
+    await expect(page.getByText(/A consulta demorou demais/)).toBeVisible({
+      timeout: 15_000,
+    });
+    await shot(page, width, "cnpj-erro");
+    await expect(
+      page.getByRole("button", { name: "Preencher à mão" }),
+    ).toBeVisible();
+
+    await cnpj.fill("12.345.678/0001-95");
+    const inicio = Date.now();
+    await page.getByRole("button", { name: "Buscar empresa" }).click();
+    if (!calmo) {
+      await expect(
+        page.getByRole("heading", { name: "Buscando sua empresa…" }),
+      ).toBeVisible();
+      await shot(page, width, "cnpj-busca", 500);
+    }
+    await expect(
+      page.getByRole("heading", { name: "Confira os dados." }),
+    ).toBeVisible();
+    // The trace runs 900 ms even when the answer is faster.
+    if (!calmo) expect(Date.now() - inicio).toBeGreaterThanOrEqual(900);
+    await expect(page.getByText("Pequeno porte")).toBeVisible();
+    await expect(page.getByText("4712-1/00")).toBeVisible();
+    await expect(
+      page.getByText("Rua das Velas, 42 · Centro · Santos, SP · 11010-000"),
+    ).toBeVisible();
+    await expect(page.getByText("12/03/2018")).toBeVisible();
+    await expect(page.getByText(/vamos sugerir uma faixa/)).toBeVisible();
+    await shot(page, width, "cnpj-encontrado");
+    await page.getByRole("button", { name: "Editar dados" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Edite os dados." }),
+    ).toBeVisible();
+    await page.getByLabel("Nome fantasia").fill("Alfa Comércio");
+    await shot(page, width, "cnpj-edicao");
+    await page.getByRole("button", { name: "Revisar dados" }).click();
+    await expect(
+      page.getByText("Alfa Comércio", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Confirmar" }).click();
+
     await expect(
       page.getByRole("heading", { name: "Quanto você tem em caixa?" }),
     ).toBeVisible();
@@ -98,6 +166,13 @@ for (const [width, height] of [
     await expect(
       page.getByRole("heading", { name: "Quanto a empresa fatura por mês?" }),
     ).toBeVisible();
+    // Small retail: the band comes suggested, and says so.
+    await expect(
+      page.getByText(/Sugerimos a faixa pelo porte e pelo CNAE/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "R$ 30 a 100 mil" }),
+    ).toHaveAttribute("aria-pressed", "true");
     await shot(page, width, "02-porte");
     await page.getByRole("button", { name: "R$ 30 a 100 mil" }).click();
     await expect(page.getByText("≈ R$ 15.000 · dia 5")).toBeVisible();
@@ -166,6 +241,19 @@ for (const [width, height] of [
         () => document.documentElement.scrollHeight <= innerHeight + 1,
       ),
     ).toBe(true);
+    if (width > 960) {
+      // The bottom bar ends before the lighthouse (lamp at x 1298 of 1600
+      // in the art), leaving it free.
+      const { fim, farol } = await page.evaluate(() => {
+        const arte = document.querySelector(".coast")?.getBoundingClientRect();
+        const barra = document.querySelector("#terms")?.getBoundingClientRect();
+        return {
+          fim: barra?.right ?? 0,
+          farol: (arte?.left ?? 0) + ((arte?.width ?? 0) * 1298) / 1600,
+        };
+      });
+      expect(fim).toBeLessThan(farol - 30);
+    }
     await shot(page, width, "09-plano");
     if (width < 961) {
       await page.getByRole("button", { name: "Mostrar Essencial" }).click();
@@ -189,6 +277,10 @@ for (const [width, height] of [
       page.getByRole("heading", { name: "Visão geral" }),
     ).toBeVisible();
     await expect(page.getByText("R$ 20.000,00").first()).toBeVisible();
+    // The company carries the legal name (SPED reads it), not the trade name.
+    await expect(page.locator("section.overview > small")).toHaveText(
+      "Alfa Comercio Ltda",
+    );
     await shot(page, width, "12-painel");
 
     // The bills became the company's forecast.
@@ -202,15 +294,18 @@ for (const [width, height] of [
   });
 }
 
-test("the example saves nothing, and skipping goes straight to the panel", async ({
+test("without a CNPJ, from the example, and skipping to the panel", async ({
   page,
 }) => {
-  test.skip(!app || !log, "needs E2E_APP_URL and E2E_SERVER_LOG");
-  test.setTimeout(60_000);
+  test.skip(
+    !app || !log || !mockPort,
+    "needs E2E_APP_URL, E2E_SERVER_LOG and E2E_BRASILAPI_PORT",
+  );
+  test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await newCompany(page, "onbskip");
-  await expect(page).toHaveURL(/\/primeiros-passos/);
+  await newAccount(page, "onbsem");
 
+  // The example needs no company...
   await page.getByRole("button", { name: "Usar exemplo" }).click();
   await expect(
     page.getByRole("heading", { name: "O caixa aperta em 05/01." }),
@@ -219,16 +314,80 @@ test("the example saves nothing, and skipping goes straight to the panel", async
   await expect(page.locator("#amount")).toHaveText("R$ 10.400,00");
   // No consent to give: example values are never saved.
   await expect(page.getByRole("radio")).toHaveCount(0);
+  // ...but one's own values start with it.
   await page.getByRole("button", { name: "Usar meus valores" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Qual é o CNPJ da sua empresa?" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Saldo" })).toBeDisabled();
+
+  // An unfit status warns and still lets one go on.
+  await page.getByLabel("CNPJ").fill("12.345.678/0002-76");
+  await page.getByRole("button", { name: "Buscar empresa" }).click();
+  await expect(
+    page.getByText(/A situação cadastral exige atenção/),
+  ).toBeVisible();
+  await expect(page.getByText("Inapta")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirmar" })).toBeEnabled();
+  await page.getByRole("button", { name: "Voltar" }).click();
+
+  await page.getByRole("button", { name: "Não tenho CNPJ" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Como chama seu negócio?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Como chama seu negócio?" }),
+  ).toBeVisible();
+  await page.getByLabel("Seu nome ou o do negócio").fill("Ana Martins");
+  await shot(page, 1440, "cnpj-sem");
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(page.getByText("Cadastro sem CNPJ")).toBeVisible();
+  await expect(page.getByText("Nome do negócio")).toBeVisible();
+  // Activating fails once after the company is created: the retry must not
+  // create a second one.
+  let criacoes = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/organization/create"))
+      criacoes++;
+  });
+  let falhar = true;
+  await page.route("**/organization/set-active", (route) => {
+    if (!falhar) return route.continue();
+    falhar = false;
+    return route.fulfill({ status: 500, body: "{}" });
+  });
+  await page.getByRole("button", { name: "Confirmar" }).click();
+  await expect(
+    page.getByText(/Não foi possível criar a empresa/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Confirmar" }).click();
+
+  // Created: back to the balance, and the panel is now one click away.
   await expect(
     page.getByRole("heading", { name: "Quanto você tem em caixa?" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Contas" })).toBeDisabled();
-
+  expect(criacoes).toBe(1);
+  await page.getByRole("button", { name: "R$ 5 mil" }).click();
+  // No size or CNAE: the person picks the band.
+  await expect(
+    page.getByText(/Escolha uma faixa para estimar as contas/),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Empresa" })).toBeDisabled();
   await page.getByRole("button", { name: "Voltar" }).click();
+  await page.getByRole("button", { name: "Voltar" }).click();
+  await expect(
+    page.getByText(
+      "Ana Martins já está no Konto. Projete os próximos 30 dias.",
+    ),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Pular e ir ao painel" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
   await expect(page.getByText("R$ 0,00").first()).toBeVisible();
   await page.goto(`${app}/primeiros-passos`);
   await expect(page).toHaveURL(/\/dashboard/);
+
+  // The company exists without a CNPJ, and its data still saves.
+  await page.goto(`${app}/configuracoes/empresa`);
+  await expect(page.getByLabel("Nome da empresa")).toHaveValue("Ana Martins");
 });

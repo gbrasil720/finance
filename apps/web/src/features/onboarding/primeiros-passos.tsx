@@ -7,7 +7,7 @@ import {
   projetar,
   sugerido,
 } from "@gestor-financeiro/auth/primeiros-passos";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   type ComponentType,
   Fragment,
@@ -19,7 +19,8 @@ import {
   useState,
 } from "react";
 import { client } from "@/utils/orpc";
-import { useAction } from "../company/common";
+import { org, unwrap, useAction } from "../company/common";
+import { slugify } from "../company/company";
 import {
   Bank,
   CashFlow,
@@ -34,6 +35,7 @@ import {
 } from "../company/icons";
 import { workspace } from "../company/shell";
 import { Arrow, Back, Check, Chevron, Marca } from "./comum";
+import { EtapaEmpresa } from "./empresa";
 import { Lake } from "./lake";
 import { arrive, depart } from "./motion";
 import { Planos } from "./planos";
@@ -45,11 +47,13 @@ import {
   etapas,
   hojeBR,
   type Linha,
+  passo,
   type Rascunho,
   salvar,
   type Tela,
 } from "./rascunho";
 import { Scene } from "./scene";
+import { faixaSugerida } from "./sugestao";
 import "./onboarding.css";
 
 const iconeDe: Record<Categoria, ComponentType> = {
@@ -60,8 +64,8 @@ const iconeDe: Record<Categoria, ComponentType> = {
   "Cliente recorrente": Receivable,
   Energia: Statement,
 };
-const simbolos = [Bank, Records, CashFlow, Subscription];
-const nomesEtapa = ["Saldo", "Contas", "Projeção", "Plano"];
+const simbolos = [CompanyIcon, Bank, Records, CashFlow, Subscription];
+const nomesEtapa = ["Empresa", "Saldo", "Contas", "Projeção", "Plano"];
 
 /** The ready-made example: values chosen so the cash dips and recovers. */
 const exemploLinhas: Linha[] = [
@@ -82,11 +86,15 @@ const previa = ({ valor, dia, manual }: Linha) =>
 const diaValido = (d: number) => Number.isInteger(d) && d >= 1 && d <= 31;
 
 export function PrimeirosPassos() {
-  const { active } = workspace.useRouteContext();
+  const { active, user } = workspace.useRouteContext();
   const orgId = active?.id ?? "";
-  const empresa = active?.name ?? "Sua empresa";
+  const empresa = active?.name ?? "sua empresa";
+  // Until the company step creates the company, the draft is the person's.
+  const pessoal = `u:${user.id}`;
+  const chave = orgId || pessoal;
   const navigate = useNavigate();
-  const [s, setS] = useState(() => carregar(orgId));
+  const router = useRouter();
+  const [s, setS] = useState(() => carregar(chave));
   const set = (patch: Partial<Rascunho>) => setS((r) => ({ ...r, ...patch }));
   const [erro, setErro] = useState("");
   const [editando, setEditando] = useState<number | null>(null);
@@ -98,8 +106,14 @@ export function PrimeirosPassos() {
   const focar = useRef<string | null>(null);
   const chegou = useRef<"linha" | "edicao" | "faixa" | null>(null);
   const montado = useRef(false);
+  /** The company the Empresa step created, if a later call failed. */
+  const criada = useRef<string | null>(null);
 
-  useEffect(() => salvar(orgId, s), [orgId, s]);
+  useEffect(() => salvar(chave, s), [chave, s]);
+  // The company exists: its draft (saved above) takes over the person's.
+  useEffect(() => {
+    if (orgId) descartar(pessoal);
+  }, [orgId, pessoal]);
   useEffect(() => {
     // Turning reduced motion on mid-animation jumps to the end state.
     const m = matchMedia("(prefers-reduced-motion: reduce)");
@@ -115,7 +129,7 @@ export function PrimeirosPassos() {
     [s.saldo, s.linhas, hoje, s.dias],
   );
   const low = p.primeiroNegativo;
-  const etapa = etapas.indexOf(s.tela as (typeof etapas)[number]);
+  const etapa = passo(s.tela);
   const data = (i: number) => dataCurta(hoje, i);
 
   // Steps slide in from the side they were reached from.
@@ -190,7 +204,7 @@ export function PrimeirosPassos() {
   }
   /** `conferir`: run the current step's checks before moving forward. */
   function go(tela: Tela, conferir = true) {
-    const alvo = etapas.indexOf(tela as (typeof etapas)[number]);
+    const alvo = passo(tela);
     if (conferir && alvo > etapa && etapa >= 0 && !valido()) return;
     dir.current = alvo > etapa || s.tela === "boas-vindas" ? 1 : -1;
     if (etapa >= 0 && etapa < 3 && alvo >= 0 && alvo < 3 && alvo !== etapa)
@@ -205,7 +219,7 @@ export function PrimeirosPassos() {
     }));
     scrollTo(0, 0);
   }
-  const proxima = () => go(etapas[Math.min(3, etapa + 1)] ?? "planos");
+  const proxima = () => go(etapas[Math.min(4, etapa + 2)] ?? "planos");
 
   function exemplo() {
     setS((r) => ({
@@ -238,13 +252,15 @@ export function PrimeirosPassos() {
       exemplo: false,
       max: 0,
     }));
-    go("saldo");
+    go(orgId ? "saldo" : "empresa");
   }
 
   function concluir(
     situacao: "concluido" | "pulado",
     plano: Rascunho["plano"],
   ) {
+    // From the example, before any company: create it first.
+    if (!orgId) return go("empresa");
     action.run(async () => {
       const valores =
         situacao === "concluido" && s.usar && !s.exemplo && s.informado
@@ -285,11 +301,61 @@ export function PrimeirosPassos() {
     }, "Não foi possível salvar. Tente de novo.");
   }
 
+  /** Creates the company from the company step, then moves on to the balance. */
+  function criarEmpresa() {
+    const d = s.dados;
+    if (!d) return;
+    action.run(async () => {
+      // The legal name: SPED (0000 NOME) and the public API read org.name.
+      const nome = (d.razaoSocial || d.nomeFantasia).trim();
+      const fiscal = {
+        uf: d.uf,
+        cep: d.cep,
+        endereco: d.logradouro,
+        numero: d.numero,
+        bairro: d.bairro,
+        codigoMunicipio: d.codigoMunicipio,
+      };
+      // A retry after a failure past this point reuses the same company.
+      criada.current ??= unwrap(
+        await org.create({
+          name: nome,
+          slug: `${slugify(nome) || "empresa"}-${crypto.randomUUID().slice(0, 6)}`,
+          ...(s.cnpj ? { cnpj: s.cnpj } : {}),
+          ...(d.regime ? { regimeTributario: d.regime } : {}),
+          ...Object.fromEntries(Object.entries(fiscal).filter(([, v]) => v)),
+        }),
+      ).id;
+      const nova = { id: criada.current };
+      unwrap(await org.setActive({ organizationId: nova.id }));
+      // Size and CNAE pre-select the band, unless bills were set already.
+      const j = faixaSugerida(d);
+      const semear = j !== null && !s.semeado && !s.exemplo;
+      const next: Rascunho = {
+        ...s,
+        tela: s.exemplo ? "projecao" : "saldo",
+        ...(semear && {
+          faixa: j,
+          semeado: true,
+          sugerida: true,
+          linhas: iniciais.map((nome) => linhaSugerida(j, nome)),
+        }),
+      };
+      // Saved under the company before the route reloads with it.
+      salvar(nova.id, next);
+      setS(next);
+      dir.current = 1;
+      scrollTo(0, 0);
+      await router.invalidate();
+    }, "Não foi possível criar a empresa. Confira os dados e tente de novo.");
+  }
+
   function escolherFaixa(j: number) {
     setS((r) => ({
       ...r,
       faixa: j,
       semeado: true,
+      sugerida: false,
       linhas:
         !r.semeado && !r.linhas.length
           ? iniciais.map((nome) => linhaSugerida(j, nome))
@@ -337,12 +403,12 @@ export function PrimeirosPassos() {
       <div className="onb">
         <Abertura
           pausa={s.tela === "pausa"}
-          empresa={empresa}
-          comecar={() => go("saldo")}
+          empresa={orgId ? empresa : null}
+          comecar={() => go(orgId ? "saldo" : "empresa")}
           retomar={() => go(s.retomar)}
           exemplo={exemplo}
           pular={() => concluir("pulado", null)}
-          painel={() => navigate({ to: "/dashboard" })}
+          painel={orgId ? () => navigate({ to: "/dashboard" }) : null}
           busy={action.busy}
           feedback={action.feedback}
         />
@@ -378,7 +444,7 @@ export function PrimeirosPassos() {
     <button
       type="button"
       className="link"
-      onClick={() => go(etapa ? etapas[etapa - 1] : "boas-vindas")}
+      onClick={() => go(etapa ? (etapas[etapa] ?? "saldo") : "boas-vindas")}
     >
       <Back />
       Voltar
@@ -403,12 +469,14 @@ export function PrimeirosPassos() {
       <div
         id="canvas"
         data-stage={etapa}
-        className={etapa === 0 && !s.informado ? "empty" : undefined}
+        className={
+          etapa < 0 || (etapa === 0 && !s.informado) ? "empty" : undefined
+        }
         style={
           {
-            "--shift": `${[0, 2, -3][etapa]}%`,
-            "--lift": `${[0, -2, 2][etapa]}%`,
-            "--zoom": [1, 1.08, 1.13][etapa],
+            "--shift": `${[0, 2, -3][etapa] ?? 0}%`,
+            "--lift": `${[0, -2, 2][etapa] ?? 0}%`,
+            "--zoom": [1, 1.08, 1.13][etapa] ?? 1,
           } as React.CSSProperties
         }
       >
@@ -437,18 +505,25 @@ export function PrimeirosPassos() {
           <nav id="nav" aria-label="Etapas">
             {nomesEtapa.map((nome, i) => {
               const Icone = simbolos[i] as ComponentType;
+              const n = i - 1;
               return (
                 <Fragment key={nome}>
                   {i > 0 && (
-                    <i className={i - 1 < etapa ? "filled" : undefined} />
+                    <i className={n - 1 < etapa ? "filled" : undefined} />
                   )}
                   <button
                     type="button"
                     title={nome}
                     aria-label={nome}
-                    aria-current={i === etapa ? "step" : undefined}
-                    disabled={i > s.max}
-                    className={i < etapa ? "done" : undefined}
+                    aria-current={n === etapa ? "step" : undefined}
+                    // Once created, the company is edited in its settings;
+                    // without one, only the example walks ahead of it.
+                    disabled={
+                      n < 0 ? !!orgId : n > s.max || (!orgId && !s.exemplo)
+                    }
+                    className={
+                      n < etapa || (n < 0 && orgId) ? "done" : undefined
+                    }
                     onClick={() => go(etapas[i] ?? "saldo")}
                   >
                     <Icone />
@@ -456,7 +531,7 @@ export function PrimeirosPassos() {
                 </Fragment>
               );
             })}
-            <small>{etapa + 1} de 4</small>
+            <small>{etapa + 2} de 5</small>
           </nav>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter submits the step, as in a form */}
           <div
@@ -464,6 +539,7 @@ export function PrimeirosPassos() {
             ref={work}
             onKeyDown={(e) => {
               if (
+                etapa >= 0 &&
                 e.key === "Enter" &&
                 (e.target as HTMLElement).tagName === "INPUT"
               ) {
@@ -472,6 +548,17 @@ export function PrimeirosPassos() {
               }
             }}
           >
+            {etapa < 0 && (
+              <EtapaEmpresa
+                cnpj={s.cnpj}
+                dados={s.dados}
+                mudar={(cnpj, dados) => set({ cnpj, dados })}
+                confirmar={criarEmpresa}
+                voltar={() => go("boas-vindas")}
+                busy={action.busy}
+                feedback={action.feedback}
+              />
+            )}
             {etapa === 0 && (
               <>
                 <h1>
@@ -512,8 +599,10 @@ export function PrimeirosPassos() {
                   Quanto a empresa <em>fatura por mês?</em>
                 </h1>
                 <p>
-                  Escolha uma faixa para estimar as contas. Você pode ajustar os
-                  valores e os dias depois.
+                  {s.sugerida
+                    ? "Sugerimos a faixa pelo porte e pelo CNAE. Confirme ou escolha outra."
+                    : "Escolha uma faixa para estimar as contas."}{" "}
+                  Você pode ajustar os valores e os dias depois.
                 </p>
                 <div id="sizes" className="picks">
                   {faixas.map((f, i) => (
@@ -700,26 +789,30 @@ export function PrimeirosPassos() {
                 )}
               </>
             )}
-            <div id="err" role="alert">
-              {erro}
-            </div>
-            {etapa === 2 && action.feedback}
-            <div className="actions">
-              {voltar}
-              {cta}
-              {etapa < 2 ? (
-                usarExemplo
-              ) : (
-                <button
-                  type="button"
-                  className="link"
-                  disabled={action.busy}
-                  onClick={() => concluir("concluido", null)}
-                >
-                  Ir ao painel
-                </button>
-              )}
-            </div>
+            {etapa >= 0 && (
+              <>
+                <div id="err" role="alert">
+                  {erro}
+                </div>
+                {etapa === 2 && action.feedback}
+                <div className="actions">
+                  {voltar}
+                  {cta}
+                  {etapa < 2 ? (
+                    usarExemplo
+                  ) : (
+                    <button
+                      type="button"
+                      className="link"
+                      disabled={action.busy}
+                      onClick={() => concluir("concluido", null)}
+                    >
+                      Ir ao painel
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -827,12 +920,13 @@ function Abertura({
   feedback,
 }: {
   pausa: boolean;
-  empresa: string;
+  /** Null until the company exists. */
+  empresa: string | null;
   comecar: () => void;
   retomar: () => void;
   exemplo: () => void;
   pular: () => void;
-  painel: () => void;
+  painel: (() => void) | null;
   busy: boolean;
   feedback: ReactNode;
 }) {
@@ -855,28 +949,32 @@ function Abertura({
               <button type="button" className="primary" onClick={retomar}>
                 Retomar simulação
               </button>
-              <button type="button" className="link" onClick={painel}>
-                Ir ao painel
-              </button>
+              {painel && (
+                <button type="button" className="link" onClick={painel}>
+                  Ir ao painel
+                </button>
+              )}
             </div>
           </>
         ) : (
           <>
             <h1>
-              Em 1 minuto, veja quando <em>o caixa aperta.</em>
+              Veja quando <em>o caixa aperta.</em>
             </h1>
             <p>
-              {empresa} já está no Konto. Vamos projetar os próximos 30 dias?
+              {empresa
+                ? `${empresa} já está no Konto. Projete os próximos 30 dias.`
+                : "Cadastre sua empresa e projete os próximos 30 dias."}
             </p>
             <div className="journey">
               <span>
-                <Bank />
-                Informe o saldo
+                <CompanyIcon />
+                Sua empresa
               </span>
               <Arrow />
               <span>
                 <Records />
-                Inclua as contas
+                Saldo e contas
               </span>
               <Arrow />
               <span>
@@ -894,17 +992,20 @@ function Abertura({
                 Usar exemplo
               </button>
             </div>
-            <div className="skip">
-              <button
-                type="button"
-                className="link"
-                disabled={busy}
-                onClick={pular}
-              >
-                Pular e ir ao painel
-              </button>
-              {feedback}
-            </div>
+            {/* Without a company there is no panel to skip to. */}
+            {empresa && (
+              <div className="skip">
+                <button
+                  type="button"
+                  className="link"
+                  disabled={busy}
+                  onClick={pular}
+                >
+                  Pular e ir ao painel
+                </button>
+                {feedback}
+              </div>
+            )}
           </>
         )}
       </div>

@@ -19,11 +19,12 @@ export const Route = createFileRoute("/_auth")({
     }
     if (
       !active &&
-      !["/onboarding/empresa", "/configuracoes/seguranca"].includes(
+      !["/primeiros-passos", "/configuracoes/seguranca"].includes(
         location.pathname,
       )
     )
-      throw redirect({ to: "/onboarding/empresa" });
+      // No company yet: the first steps start by creating it.
+      throw redirect({ to: "/primeiros-passos" });
     const member = active ? unwrap(await org.getActiveMember()) : null;
     return { user: session.user, active, companies, role: member?.role ?? "" };
   },

@@ -369,6 +369,27 @@ const guiasDe = (tx: Tx, mes: string) =>
     .innerJoin(titulo, eq(titulo.id, guiaFiscal.tituloId))
     .where(eq(guiaFiscal.competencia, mes));
 
+/**
+ * The company row for the tax files, which all need its CNPJ and its tax
+ * regime (a company may start without either; see the first steps).
+ */
+async function empresaFiscal(organizationId: string) {
+  const [org] = await db
+    .select()
+    .from(organization)
+    .where(eq(organization.id, organizationId));
+  const { cnpj, regimeTributario, ...resto } = achou(org);
+  if (!regimeTributario)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Informe o regime tributário em Dados da empresa.",
+    });
+  if (!cnpj)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Informe o CNPJ em Dados da empresa para gerar este arquivo.",
+    });
+  return { ...resto, cnpj, regime: regimeTributario as RegimeTributario };
+}
+
 /** The company, documents and apuração behind a SPED file, and its checks. */
 async function spedDo(
   context: {
@@ -379,17 +400,14 @@ async function spedDo(
   mes: string,
   arquivo: ArquivoSped,
 ) {
-  const regime = context.empresa.regime;
+  const org = await empresaFiscal(context.organizationId);
+  const regime = org.regime;
   if (regime !== "presumido" && regime !== "real") {
     throw new ORPCError("BAD_REQUEST", {
       message: "Simples e MEI não entregam estes arquivos (DAS/PGDAS)",
     });
   }
-  const [org] = await db
-    .select()
-    .from(organization)
-    .where(eq(organization.id, context.organizationId));
-  const empresa = { ...achou(org), nome: achou(org).name, regime };
+  const empresa = { ...org, nome: org.name, regime };
   const docs = await docsSped(context.tx, mes, empresa.cnpj);
   const { totais, linhas } = await totaisEApuracao(context, mes);
   const linha = (t: Tributo) => {
@@ -1149,6 +1167,8 @@ async function reinfDo(
   context: { tx: Tx; organizationId: string; empresa: { regime: string } },
   { mes, ambiente, recibos }: z.infer<typeof reinfInput>,
 ) {
+  // A missing regime would otherwise read as "simples" (classTrib).
+  const empresa = await empresaFiscal(context.organizationId);
   const { tx } = context;
   const ini = `${mes}-01`;
   const fim = fimDoMes(mes);
@@ -1238,14 +1258,6 @@ async function reinfDo(
     valor: s.valor,
   }));
 
-  const [org] = await db
-    .select()
-    .from(organization)
-    .where(eq(organization.id, context.organizationId));
-  const empresa = {
-    ...achou(org),
-    regime: context.empresa.regime as RegimeTributario,
-  };
   return {
     cnpj: empresa.cnpj,
     ...gerarReinf({

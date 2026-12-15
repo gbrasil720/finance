@@ -323,6 +323,13 @@
       "when": 1797356459219,
       "tag": "0045_onboarding_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797372131634,
+      "tag": "0046_empresa_sem_cnpj",
+      "breakpoints": true
     }
   ]
 }

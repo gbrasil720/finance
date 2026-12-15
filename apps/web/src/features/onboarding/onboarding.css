@@ -990,7 +990,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 24px;
+  gap: 16px;
   padding: 4px 20px;
   border-radius: 12px;
   background: var(--paper);
@@ -1241,7 +1241,7 @@
 .onb h2 {
   font-weight: 700;
 }
-.onb svg:not(.scene, .curve) {
+.onb svg:not(.scene, .curve, .search) {
   width: 18px;
   height: 18px;
 }
@@ -1426,25 +1426,194 @@
   cursor: pointer;
 }
 
+/* Empresa ---------------------------------------------------------------
+   The company step: CNPJ lookup, review, edit. Timings in RATIONALE.md. */
+.onb #company {
+  overflow-wrap: anywhere;
+}
+.onb #company input,
+.onb #company select {
+  margin: 5px 0 0;
+}
+.onb #company select {
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: white;
+}
+.onb #company label,
+.onb #company dt {
+  font-size: 14px;
+  font-weight: 500;
+  color: #455968;
+}
+.onb #company .formGrid,
+.onb #details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+.onb #company .wide {
+  grid-column: 1 / -1;
+}
+.onb #details {
+  border-block: 1px solid var(--rule);
+  padding: 16px 0;
+  margin: 0;
+}
+.onb #details dd {
+  margin: 3px 0 0;
+  font-size: 16px;
+}
+.onb #company .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+.onb #company .note {
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 12px 0;
+}
+.onb #company .warn {
+  color: #9b3518;
+}
+.onb #company #doc {
+  font:
+    28px Georgia,
+    serif;
+  padding: 14px;
+}
+.onb #company .search {
+  width: 100%;
+  display: block;
+  margin: 24px 0;
+}
+.onb #company .wave {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .onb #company .search .curve {
+    stroke-dasharray: 1;
+    animation: onb-trace 900ms var(--settle) both;
+  }
+  .onb #company .search .wave {
+    opacity: 0.48;
+    stroke-dasharray: 0.15 1;
+    animation: onb-travel 2400ms linear 900ms infinite both;
+  }
+  .onb #company .search circle:first-of-type {
+    transform-origin: 320px 36px;
+    animation: onb-beacon 2200ms ease-in-out infinite;
+  }
+  @media (max-width: 960px) {
+    .onb #canvas:has(#company.lookupExit.success) #frame {
+      animation: onb-company-fade 160ms ease-out reverse both;
+    }
+  }
+  .onb #company.lookupExit {
+    animation: onb-company-fade 160ms ease-out reverse both;
+  }
+  .onb #company.arrival {
+    animation: onb-company-fade 220ms var(--settle) both;
+  }
+  .onb #company.arrival #details > div {
+    animation: onb-field-in 240ms var(--settle) var(--delay) both;
+  }
+}
+@keyframes onb-trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes onb-travel {
+  from {
+    stroke-dashoffset: 0.15;
+  }
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes onb-beacon {
+  0%,
+  100% {
+    transform: scale(0.72);
+    opacity: 0.12;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.26;
+  }
+}
+@keyframes onb-company-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes onb-field-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (max-width: 960px) {
+  .onb #canvas[data-stage="-1"]:has(#details, #edit) #frame {
+    display: none;
+  }
+  .onb #canvas[data-stage="-1"] #work h1 {
+    font-size: 34px;
+    margin: 14px 0;
+  }
+  .onb #company .formGrid,
+  .onb #details {
+    gap: 10px;
+  }
+  .onb #company .actions button {
+    padding: 10px;
+  }
+}
+
 /* Arte do paywall ------------------------------------------------------
-   Posição da ilustração (public/onboarding/fiorde-paywall.svg). O designer
-   vai recalcular: ajuste só as variáveis abaixo. Valores portados do
-   protótipo como estão. */
+   Posição da ilustração (public/onboarding/fiorde-paywall.svg), com os
+   valores medidos pelo designer (RATIONALE, "Farol · fundo dos planos"):
+   o farol e as casas aparecem sem rolagem em 390, 1440 e 2000. Ajuste só
+   as variáveis abaixo. */
 .onb #pricing {
   --coast-width: 100%;
   --coast-left: 0%;
   --coast-shift: 0%;
-  --coast-bottom: 0%;
+  --coast-bottom: -5vw;
   --coast-backdrop: none;
+  overflow: clip;
 }
 @media (max-width: 960px) {
   .onb #pricing {
-    --coast-width: max(100%, 900px);
-    --coast-left: 78%;
-    --coast-shift: -80%;
-    --coast-bottom: 8%;
-    /* The sea under the art, so short phones never show a paper strip. */
-    --coast-backdrop: linear-gradient(var(--paper) 90%, var(--ink) 90%);
+    --coast-width: 110%;
+    --coast-left: 50%;
+    --coast-shift: -50%;
+    --coast-bottom: 0%;
+    --coast-backdrop: none;
+    padding-bottom: 80px;
+  }
+  /* Tighter cards free both edges of the cove. */
+  .onb .tier,
+  .onb .tier.best {
+    padding: 18px 18px 14px;
+  }
+  .onb .tier li {
+    margin-bottom: 5px;
+  }
+  .onb .tier button {
+    margin-top: 12px;
   }
 }
 .onb #pricing {
@@ -1460,5 +1629,17 @@
   transform: translateX(var(--coast-shift));
   z-index: -1;
   pointer-events: none;
+}
+/* Enters with the art's own motion (mountains, windows, glints). */
+@media (prefers-reduced-motion: no-preference) {
+  .onb #pricing .coast {
+    animation: onb-coast-in 900ms var(--settle) both;
+  }
+}
+@keyframes onb-coast-in {
+  from {
+    opacity: 0.35;
+    translate: 0 12px;
+  }
 }
 /* ---------------------------------------------------------------------- */
