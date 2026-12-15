@@ -65,8 +65,12 @@ export function SourceFilter({
     );
   }
   return (
-    <fieldset className="flex min-w-0 flex-wrap items-center gap-2">
-      <legend className="sr-only">Filtrar por origem</legend>
+    // A div, not a fieldset: the workspace stacks fieldsets in a column.
+    <div
+      role="group"
+      aria-label="Filtrar por origem"
+      className="flex min-w-0 flex-wrap items-center gap-2"
+    >
       <span className="text-muted-foreground text-sm">Origem</span>
       {option("all", "Todas", items.length)}
       {(Object.keys(labels) as Source[]).map((key) => {
@@ -76,6 +80,6 @@ export function SourceFilter({
       {value !== "all" && !counts.has(value) && (
         <span className="text-sm">Sem resultados de {labels[value]}</span>
       )}
-    </fieldset>
+    </div>
   );
 }
