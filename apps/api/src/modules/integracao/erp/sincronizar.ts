@@ -549,6 +549,7 @@ export async function gravar(
           pagoEm: titulo.pagoEm,
           canceladoEm: titulo.canceladoEm,
           erpConta: titulo.erpConta,
+          centroCustoId: titulo.centroCustoId,
         })
         .from(titulo)
         .where(
@@ -574,7 +575,22 @@ export async function gravar(
         )
     ).map((r) => r.id),
   );
-  const { contas, centros, semCategoria } = await classificacao(c, titulos);
+  // Only títulos about to be written are classified: a skipped one (paid,
+  // cancelled, another account, cost centre already chosen) must not bring
+  // back a cost centre the company deleted.
+  const { contas, centros, semCategoria } = await classificacao(
+    c,
+    titulos.filter((t) => {
+      const local = locais.get(t.externoId);
+      return (
+        t.situacao === "aberto" &&
+        !(local?.erpConta && local.erpConta !== conta) &&
+        !(local && (local.pagoEm || local.canceladoEm)) &&
+        !(local && comRetencao.has(local.id))
+      );
+    }),
+    (t) => !locais.get(t.externoId)?.centroCustoId,
+  );
   let gravados = 0;
   let cancelados = 0;
   let deOutraConta = 0;
@@ -755,6 +771,7 @@ const normal = (s?: string) =>
 async function classificacao(
   { tx, organizationId }: Escrita,
   titulos: TituloErp[],
+  semCentro: (t: TituloErp) => boolean,
 ) {
   const porNome = new Map<string, string[]>();
   for (const k of await tx
@@ -777,7 +794,7 @@ async function classificacao(
   }
 
   const nomes = new Map<string, string>();
-  for (const t of titulos) {
+  for (const t of titulos.filter(semCentro)) {
     const nome = t.centroCusto?.replace(/\s+/g, " ").trim().slice(0, 200);
     if (nome) nomes.set(normal(nome), nome);
   }

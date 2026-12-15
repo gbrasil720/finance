@@ -1342,6 +1342,19 @@ describe.skipIf(!url)("conectores de ERP", () => {
       ),
     );
     expect(r4).toMatchObject({ notas: 0, outroCnpj: 1, falhas: [] });
+    // A título that is not written creates no cost centre.
+    await gravar({
+      ...titulo("Frete", "Centro Fantasma"),
+      externoId: "bling:cp:9002",
+      situacao: "pago",
+    } as never);
+    const fantasma = await mod.withTenant(orgA, (tx) =>
+      tx
+        .select()
+        .from(cad.centroCusto)
+        .where(mod.eq(cad.centroCusto.nome, "Centro Fantasma")),
+    );
+    expect(fantasma).toHaveLength(0);
   });
 
   test("filling category or the real history keeps an approval; a new amount voids it", async () => {
