@@ -227,6 +227,99 @@ describe.skipIf(!url)("repetição", () => {
     expect(erroPublico(e).status).toBe(503);
   });
 
+  describe("Better Auth", () => {
+    /** /api/auth/* as app.ts serves it. */
+    const rota = async (caminho: string, body?: object) => {
+      const { comFalhaDoBanco } = await import("@gestor-financeiro/db");
+      const h = new Headers(headers);
+      h.set("origin", "http://localhost:3001");
+      h.set("content-type", "application/json");
+      const req = new Request(`http://localhost:3000/api/auth/${caminho}`, {
+        method: body ? "POST" : "GET",
+        headers: h,
+        body: body && JSON.stringify(body),
+      });
+      return comFalhaDoBanco(req.method === "POST", () =>
+        mod.auth.handler(req),
+      );
+    };
+    const criarEmpresa = (nome: string) =>
+      rota("organization/create", { name: nome, slug: nome });
+    /** Runs fn on a database reached through handler; what it threw. */
+    const via = async (
+      handler: (s: net.Socket) => void,
+      fn: () => Promise<unknown>,
+    ) => {
+      const { comDb } = await import("@gestor-financeiro/db");
+      const servidor = net.createServer(handler);
+      await new Promise<void>((r) => servidor.listen(0, "127.0.0.1", r));
+      const u = new URL(url as string);
+      u.hostname = "127.0.0.1";
+      u.port = String((servidor.address() as net.AddressInfo).port);
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        return await comDb(u.toString(), fn).then(
+          (r) => r,
+          (e: unknown) => e,
+        );
+      } finally {
+        log.mockRestore();
+        servidor.close();
+      }
+    };
+    const caido = (s: net.Socket) => s.destroy();
+
+    test("a POST that lost the database after a query is uncertain", async () => {
+      // Forwards to Postgres, and drops the connection that sends the insert.
+      const alvo = new URL(url as string);
+      let derrubou = false;
+      const e = await via(
+        (c) => {
+          const s = net.connect(Number(alvo.port || 5432), alvo.hostname);
+          c.on("data", (d) => {
+            if (d.includes('insert into "organization"')) {
+              derrubou = true;
+              c.destroy();
+            } else s.write(d);
+          });
+          s.on("data", (d) => c.write(d));
+          for (const x of [c, s]) x.on("error", () => {});
+          c.on("close", () => s.destroy());
+          s.on("close", () => c.destroy());
+        },
+        () => criarEmpresa(`${run}-incerta`),
+      );
+      expect(derrubou).toBe(true);
+      const { ResultadoIncerto } = await import("@gestor-financeiro/db/erros");
+      expect(e).toBeInstanceOf(ResultadoIncerto);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { erroPublico } = await import("./index");
+      const r = erroPublico(e);
+      expect(r.status).toBe(500);
+      expect(r.message).toMatch(/^Não sabemos se a operação foi concluída/);
+    });
+
+    test("one that never reached the database is a 503, not a 401", async () => {
+      const e = await via(caido, () => criarEmpresa(`${run}-nunca`));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { erroPublico } = await import("./index");
+      expect(erroPublico(e).status).toBe(503);
+    });
+
+    test("a read is a 503 whenever it lost the database", async () => {
+      const e = await via(caido, () => rota("get-session"));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { erroPublico } = await import("./index");
+      expect(erroPublico(e).status).toBe(503);
+    });
+
+    test("its own answers pass through", async () => {
+      // The slug of the company made in beforeAll: taken.
+      expect((await criarEmpresa(run)).status).toBe(400);
+      expect((await rota("get-session")).status).toBe(200);
+    });
+  });
+
   test("a pool we closed ourselves is quiet; a real drop is logged", async () => {
     const { comDb, db } = await import("@gestor-financeiro/db");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
