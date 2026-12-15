@@ -332,6 +332,9 @@ export async function gravarPessoa(
  * connectors): an update only sets, and only compares, the fields the ERP
  * sent; what the company filled in Konto (category, cost centre, notes) stays.
  */
+/** Fields whose change keeps the approval: they do not change the payment. */
+const semReaprovar = new Set<string>(["descricao", "contaId", "centroCustoId"]);
+
 export async function gravarTitulo(
   c: Escrita,
   input: z.infer<typeof tituloInput> & { externoId: string },
@@ -412,9 +415,11 @@ export async function gravarTitulo(
     // The ERP sends the gross amount and knows no guides.
     if (await temRetencao(c.tx, atual.id))
       throw new ORPCError("CONFLICT", { message: comRetencoes });
-    // Like an edit in the app, any real change voids the approval (the
-    // supplier or boleto could be swapped); an identical resend does not.
-    const reaprovar = campos.some((k) => dados[k] !== atual[k]);
+    const mudou = campos.filter((k) => dados[k] !== atual[k]);
+    // A change that could swap what gets paid (amount, due date, supplier,
+    // document) voids the approval; classification and the label do not:
+    // a sync filling the category or Bling's real history keeps it.
+    const reaprovar = mudou.some((k) => !semReaprovar.has(k));
     if (
       importado &&
       (atual.erpOrigem !== importado.erp || atual.erpConta !== importado.conta)
@@ -427,10 +432,14 @@ export async function gravarTitulo(
         .set({ erpOrigem: importado.erp, erpConta: importado.conta })
         .where(eq(titulo.id, atual.id));
     }
-    if (!reaprovar) return saida(atual);
+    if (!mudou.length) return saida(atual);
     const [row] = await c.tx
       .update(titulo)
-      .set({ ...novos, requerAprovacao, aprovadoEm: null, aprovadoPor: null })
+      .set(
+        reaprovar
+          ? { ...novos, requerAprovacao, aprovadoEm: null, aprovadoPor: null }
+          : novos,
+      )
       .where(eq(titulo.id, atual.id))
       .returning();
     await auditar(c, "editar", atual.id, {

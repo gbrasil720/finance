@@ -1325,6 +1325,72 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect(r3.notas).toBe(0);
   });
 
+  test("filling category or the real history keeps an approval; a new amount voids it", async () => {
+    const { planoDaEmpresa } = await import(
+      "@gestor-financeiro/auth/plano-empresa"
+    );
+    const plano = await planoDaEmpresa(orgA);
+    await call(mod.appRouter.cadastros.conta.criar, {
+      codigo: "9",
+      nome: "Aprovação ERP",
+    });
+    await call(mod.appRouter.cadastros.conta.criar, {
+      codigo: "9.1",
+      nome: "Gás de cozinha",
+    });
+    const gravar = (t: Record<string, unknown>) =>
+      mod.withTenant(orgA, (tx) =>
+        sync.gravar(
+          { tx, organizationId: orgA, plano },
+          "bling",
+          {
+            pessoas: [],
+            titulos: [
+              {
+                externoId: "bling:cp:9100",
+                natureza: "pagar",
+                descricao: "Conta a pagar Bling 9100",
+                descricaoProvisoria: true,
+                valor: 8_000,
+                vencimento: "2026-12-29",
+                situacao: "aberto",
+                ...t,
+              } as never,
+            ],
+          },
+          "B1",
+        ),
+      );
+    const ler = async () =>
+      (
+        await mod.withTenant(orgA, (tx) =>
+          tx
+            .select()
+            .from(pagar.titulo)
+            .where(mod.eq(pagar.titulo.externoId, "bling:cp:9100")),
+        )
+      )[0];
+    await gravar({});
+    const aprovadoEm = new Date();
+    await mod.withTenant(orgA, (tx) =>
+      tx
+        .update(pagar.titulo)
+        .set({ aprovadoEm })
+        .where(mod.eq(pagar.titulo.externoId, "bling:cp:9100")),
+    );
+    await gravar({
+      descricao: "Gás da cozinha",
+      descricaoProvisoria: false,
+      categoria: "gas de cozinha",
+    });
+    const t = await ler();
+    expect(t?.descricao).toBe("Gás da cozinha");
+    expect(t?.contaId).not.toBeNull();
+    expect(t?.aprovadoEm).toEqual(aprovadoEm);
+    await gravar({ valor: 9_000 });
+    expect((await ler())?.aprovadoEm).toBeNull();
+  });
+
   test("a number where the ERP should send text does not stop the sync", async () => {
     const { planoDaEmpresa } = await import(
       "@gestor-financeiro/auth/plano-empresa"
