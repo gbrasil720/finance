@@ -8,7 +8,11 @@ export const Route = createFileRoute("/_auth")({
   beforeLoad: async ({ location }) => {
     const { data: session, error } = await authClient.getSession();
     if (error) throw error;
-    if (!session) throw redirect({ to: "/login" });
+    // Back here after signing in.
+    if (!session)
+      throw redirect({
+        href: `/login?redirect=${encodeURIComponent(location.href)}`,
+      });
     const companies = unwrap(await org.list());
     let active = companies.find(
       (c) => c.id === session.session.activeOrganizationId,

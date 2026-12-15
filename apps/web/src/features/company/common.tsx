@@ -5,6 +5,7 @@ import { ORPCError } from "@orpc/client";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { authClient } from "@/features/auth/lib/auth-client";
+import { mensagemTransitoria, sessaoExpirada } from "@/utils/erros";
 import "../landing/landing.css";
 import "./workspace.css";
 export const org = authClient.organization;
@@ -67,9 +68,8 @@ export class UserError extends Error {}
 
 export function friendlyError(error: unknown): string | undefined {
   if (error instanceof UserError) return error.message;
-  if (error instanceof TypeError) {
-    return "Sem conexão com o servidor. Verifique sua internet e tente de novo.";
-  }
+  const transitoria = mensagemTransitoria(error);
+  if (transitoria) return transitoria;
   const e = (error ?? {}) as {
     code?: string;
     status?: number;
@@ -114,6 +114,7 @@ export function useAction() {
     try {
       await fn();
     } catch (error) {
+      if (sessaoExpirada(error)) entrarDeNovo();
       // Specific reason when we know it; the caller's message otherwise.
       const known = friendlyError(error);
       fail(known && known !== GENERIC ? known : message);
@@ -168,7 +169,17 @@ export async function activate(organizationId: string) {
   unwrap(await org.setActive({ organizationId }));
   location.assign("/dashboard");
 }
+/** Where to go after signing in: a page of this app, never another site. */
 export function destination() {
   const path = new URLSearchParams(location.search).get("redirect") ?? "";
-  return /^\/convite\/[\w-]+$/.test(path) ? path : "/dashboard";
+  return /^\/(?!login)[\w-]+(\/[\w-]+)*\/?(\?[\w=&%.-]*)?$/.test(path)
+    ? path
+    : "/dashboard";
+}
+/** The session ended mid-use: sign in again, then back to this page. */
+export function entrarDeNovo() {
+  if (location.pathname === "/login") return;
+  location.assign(
+    `/login?redirect=${encodeURIComponent(location.pathname + location.search)}`,
+  );
 }
