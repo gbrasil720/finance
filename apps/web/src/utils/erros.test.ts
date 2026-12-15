@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/client";
 import { describe, expect, test } from "vitest";
 import {
   ErroHttp,
+  esperaConsulta,
   FORA_DO_AR,
   INDISPONIVEL,
   mensagemTransitoria,
@@ -39,6 +40,24 @@ describe("retry", () => {
     ]) {
       expect(repetirConsulta(0, e), String(e)).toBe(false);
     }
+  });
+});
+
+describe("espera", () => {
+  test("a 503 waits what it asked for, at most 10 s", () => {
+    expect(esperaConsulta(0, new ErroHttp(503, 5))).toBe(5_000);
+    expect(esperaConsulta(1, new ErroHttp(503, 120))).toBe(10_000);
+    const nosso = new ORPCError("SERVICE_UNAVAILABLE", {
+      data: { retryAfter: 5 },
+    });
+    expect(esperaConsulta(0, nosso)).toBe(5_000);
+  });
+
+  test("otherwise react-query's backoff", () => {
+    expect(esperaConsulta(0, new ErroHttp(502))).toBe(1_000);
+    expect(esperaConsulta(1, new ORPCError("SERVICE_UNAVAILABLE"))).toBe(2_000);
+    expect(esperaConsulta(1, new TypeError("Failed to fetch"))).toBe(2_000);
+    expect(esperaConsulta(9, new ErroHttp(502))).toBe(30_000);
   });
 });
 

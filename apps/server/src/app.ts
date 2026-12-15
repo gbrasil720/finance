@@ -1,9 +1,10 @@
 import { createContext } from "@gestor-financeiro/api/context";
-import { erroPublico } from "@gestor-financeiro/api/index";
+import { ESPERA_503, erroPublico } from "@gestor-financeiro/api/index";
 import { concluirBling } from "@gestor-financeiro/api/modules/integracao/erp/sincronizar";
 import { ErroErp } from "@gestor-financeiro/api/modules/integracao/erp/tipos";
 import { appRouter, publicRouter } from "@gestor-financeiro/api/routers/index";
 import { auth } from "@gestor-financeiro/auth";
+import { comFalhaDoBanco } from "@gestor-financeiro/db";
 import { env } from "@gestor-financeiro/env/server";
 import {
   aplicarEvento,
@@ -28,7 +29,7 @@ app.use(logger());
 app.use(async (c, next) => {
   await next();
   if (c.res.status === 503 && !c.res.headers.has("Retry-After")) {
-    c.res.headers.set("Retry-After", "5");
+    c.res.headers.set("Retry-After", String(ESPERA_503));
   }
 });
 // Outside oRPC (the session lookup, Better Auth, webhooks): the same split
@@ -48,7 +49,12 @@ app.use(
   }),
 );
 
-app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+// The database failing under Better Auth is a 503, not its 401 or bare 500;
+// a POST (sign-up, a new company, an invitation…) that lost it after a query
+// is uncertain instead: trying again could create it twice.
+app.on(["POST", "GET"], "/api/auth/*", (c) =>
+  comFalhaDoBanco(c.req.method === "POST", () => auth.handler(c.req.raw)),
+);
 
 // Events are a few KB; the body is read before the signature can be checked.
 app.post(

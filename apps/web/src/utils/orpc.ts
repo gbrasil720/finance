@@ -6,13 +6,20 @@ import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { entrarDeNovo, friendlyError } from "@/features/company/common";
-import { ErroHttp, repetirConsulta, sessaoExpirada } from "@/utils/erros";
+import {
+  ErroHttp,
+  esperaConsulta,
+  repetirConsulta,
+  sessaoExpirada,
+} from "@/utils/erros";
 
 export function createQueryClient() {
   const client: QueryClient = new QueryClient({
     // Only reads repeat by themselves, and only on a transient failure;
     // a mutation is retried by the person, never twice behind their back.
-    defaultOptions: { queries: { retry: repetirConsulta } },
+    defaultOptions: {
+      queries: { retry: repetirConsulta, retryDelay: esperaConsulta },
+    },
     queryCache: new QueryCache({
       onError: (error) => {
         if (sessaoExpirada(error)) return entrarDeNovo();
@@ -83,7 +90,8 @@ export const link = new RPCLink({
     // A gateway's error page (Cloudflare 502/503/504), not our JSON.
     if (!res.ok && !res.headers.get("content-type")?.includes("json")) {
       await res.body?.cancel();
-      throw new ErroHttp(res.status);
+      const espera = Number(res.headers.get("retry-after"));
+      throw new ErroHttp(res.status, espera > 0 ? espera : undefined);
     }
     return res;
   },
