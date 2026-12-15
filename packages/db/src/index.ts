@@ -70,9 +70,10 @@ export async function comFalhaDoBanco(
   try {
     r = await consultas.run(marca, fn);
   } catch (e) {
-    throw transitorio(e) ? falhou(e) : e;
+    throw transitorio(e) || marca.falha ? falhou(marca.falha ?? e) : e;
   }
-  if (!r.ok && marca.falha) throw falhou(marca.falha);
+  // A redirect (OAuth callback) carries the session cookie: keep it.
+  if (r.status >= 400 && marca.falha) throw falhou(marca.falha);
   return r;
 }
 
