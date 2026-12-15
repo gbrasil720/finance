@@ -170,7 +170,7 @@ const consultarCnpj = protectedProcedure
     if (!dados) {
       // Timeout, outage or garbage: the person fills the data by hand.
       throw new ORPCError("SERVICE_UNAVAILABLE", {
-        message: "Consulta indisponível",
+        message: "A BrasilAPI não respondeu à consulta do CNPJ.",
       });
     }
     return dados;

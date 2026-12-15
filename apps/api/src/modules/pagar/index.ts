@@ -367,6 +367,9 @@ function titulos(natureza: Natureza) {
 
   /** Batch settlement: each título becomes a saída (pagar) or entrada (receber). */
   const baixar = lancar
+    // Rows locked in a batch can deadlock with another batch: only the
+    // database is touched, so the whole settlement runs again.
+    .meta({ repetivel: true })
     .input(z.object({ ids, contaFinanceiraId: z.uuid(), data: dia }))
     .handler(async ({ context, input }) => {
       const contaPg = await contaAtiva(
@@ -479,6 +482,7 @@ function titulos(natureza: Natureza) {
 }
 
 const aprovarTitulos = aprovar
+  .meta({ repetivel: true })
   .input(z.object({ ids }))
   .handler(async ({ context, input }) => {
     const rows = await travar(context.tx, "pagar", input.ids);

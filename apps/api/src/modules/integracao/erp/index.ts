@@ -1,4 +1,5 @@
 import { db } from "@gestor-financeiro/db";
+import { falhaDeRede } from "@gestor-financeiro/db/erros";
 import { erpBaixa, erpConexao } from "@gestor-financeiro/db/schema/integracao";
 import { withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
@@ -27,6 +28,7 @@ import {
   novoEstado,
   VALIDADE_ESTADO,
 } from "./sincronizar";
+import { ErroErp } from "./tipos";
 
 // Connecting an ERP lets it write company data: admins only, with audit.
 const admin = can({ organization: ["update"] }).use(exige("api"));
@@ -116,6 +118,13 @@ const conectar = orgSemTransacao
           credenciais: cifrarCred(org, input),
         } as never).testar();
       } catch (e) {
+        // Down or unreachable proves nothing about the credentials.
+        if (e instanceof ErroErp ? e.incerto : falhaDeRede(e)) {
+          throw new ORPCError("SERVICE_UNAVAILABLE", {
+            message: `O ${nomesErp[input.erp]} não respondeu. Tente conectar de novo em alguns minutos.`,
+            cause: e,
+          });
+        }
         throw new ORPCError("BAD_REQUEST", { message: mensagem(e) });
       }
     }

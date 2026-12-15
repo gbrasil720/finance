@@ -3,28 +3,43 @@ import { env } from "@gestor-financeiro/env/web";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
-import { QueryCache, QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { friendlyError } from "@/features/company/common";
+import { entrarDeNovo, friendlyError } from "@/features/company/common";
+import { ErroHttp, repetirConsulta, sessaoExpirada } from "@/utils/erros";
 
 export function createQueryClient() {
-  return new QueryClient({
+  const client: QueryClient = new QueryClient({
+    // Only reads repeat by themselves, and only on a transient failure;
+    // a mutation is retried by the person, never twice behind their back.
+    defaultOptions: { queries: { retry: repetirConsulta } },
     queryCache: new QueryCache({
-      onError: (error, query) => {
-        toast.error(
-          friendlyError(error) ?? "Não foi possível carregar os dados.",
-          {
-            action: {
-              label: "Tentar novamente",
-              onClick: () => {
-                query.invalidate();
-              },
+      onError: (error) => {
+        if (sessaoExpirada(error)) return entrarDeNovo();
+        const mensagem =
+          friendlyError(error) ?? "Não foi possível carregar os dados.";
+        // One toast per message: ten queries failing together show one.
+        toast.error(mensagem, {
+          id: mensagem,
+          action: {
+            label: "Tentar novamente",
+            // The toast stands for every query that failed with it.
+            onClick: () => {
+              client.refetchQueries({
+                predicate: (q) => q.state.status === "error",
+              });
             },
           },
-        );
+        });
+      },
+    }),
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        if (sessaoExpirada(error)) entrarDeNovo();
       },
     }),
   });
+  return client;
 }
 
 export const queryClient = createQueryClient();
@@ -60,11 +75,17 @@ function getServerUrl(url: string) {
 }
 export const link = new RPCLink({
   url: `${getServerUrl(env.VITE_SERVER_URL)}/rpc`,
-  fetch(url, options) {
-    return fetch(url, {
+  async fetch(url, options) {
+    const res = await fetch(url, {
       ...options,
       credentials: "include",
     });
+    // A gateway's error page (Cloudflare 502/503/504), not our JSON.
+    if (!res.ok && !res.headers.get("content-type")?.includes("json")) {
+      await res.body?.cancel();
+      throw new ErroHttp(res.status);
+    }
+    return res;
   },
 });
 

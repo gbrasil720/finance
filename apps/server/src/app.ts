@@ -1,4 +1,5 @@
 import { createContext } from "@gestor-financeiro/api/context";
+import { erroPublico } from "@gestor-financeiro/api/index";
 import { concluirBling } from "@gestor-financeiro/api/modules/integracao/erp/sincronizar";
 import { ErroErp } from "@gestor-financeiro/api/modules/integracao/erp/tipos";
 import { appRouter, publicRouter } from "@gestor-financeiro/api/routers/index";
@@ -17,11 +18,26 @@ import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
 
 const app = new Hono();
 
 app.use(logger());
+// A 503 is worth retrying: say when.
+app.use(async (c, next) => {
+  await next();
+  if (c.res.status === 503 && !c.res.headers.has("Retry-After")) {
+    c.res.headers.set("Retry-After", "5");
+  }
+});
+// Outside oRPC (the session lookup, Better Auth, webhooks): the same split
+// as erroPublico, as JSON.
+app.onError((e, c) => {
+  if (e instanceof HTTPException) return e.getResponse();
+  const { status, message } = erroPublico(e);
+  return c.json({ message }, status as 500);
+});
 app.use(
   "/*",
   cors({

@@ -44,6 +44,8 @@ async function abacatepay<T>(path: string, body: unknown): Promise<T> {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
+    // Runs inside the request's transaction: never hold it for long.
+    signal: AbortSignal.timeout(15_000),
   });
   const json = (await res.json().catch(() => ({}))) as {
     data?: T;
