@@ -64,8 +64,14 @@ const cnaeFormatado = (n: number | null | undefined) => {
   const s = n ? String(n).padStart(7, "0") : "";
   return /^\d{7}$/.test(s) ? `${s.slice(0, 4)}-${s[4]}/${s.slice(5)}` : null;
 };
+/** "RUA DAS VELAS" → "Rua das Velas", for places the Receita writes in caps. */
 const titulo = (v: string | null) =>
-  v ? v.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase()) : null;
+  v
+    ? v
+        .toLowerCase()
+        .replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase())
+        .replace(/ (D[aeo]s?|E) /g, (c) => c.toLowerCase())
+    : null;
 
 /** The lookup as the first steps show it, every field optional. */
 export function dadosCnpj(cnpj: string, bruto: unknown) {

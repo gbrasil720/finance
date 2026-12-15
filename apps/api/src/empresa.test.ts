@@ -63,7 +63,7 @@ describe.skipIf(!url)("empresa", () => {
       cnae: "4712-1/00",
       atividade: alfa.cnae_fiscal_descricao,
       endereco: {
-        logradouro: "Rua Das Velas",
+        logradouro: "Rua das Velas",
         numero: "42",
         bairro: "Centro",
         municipio: "Santos",
@@ -161,7 +161,7 @@ describe.skipIf(!url)("empresa", () => {
       regimeTributario: "simples",
       uf: "SP",
       cep: "11010000",
-      endereco: "Rua Das Velas",
+      endereco: "Rua das Velas",
       codigoMunicipio: "3548500",
     });
 
