@@ -7,11 +7,39 @@ import type { ExecutionContext } from "hono";
 import app from "./app";
 
 // Cloudflare Workers entry (wrangler.jsonc). The Node server is index.ts.
-type Bindings = { HYPERDRIVE: { connectionString: string } };
+type Bindings = {
+  HYPERDRIVE: { connectionString: string };
+  LIMITE_AUTH: { limit(o: { key: string }): Promise<{ success: boolean }> };
+};
+
+// Better Auth's limiter keeps counts in memory, which is per isolate here:
+// password and code guessing are limited per client IP at the edge instead.
+const tentativas =
+  /^\/api\/auth\/(sign-in|sign-up|two-factor|forget-password|reset-password|request-password-reset|send-verification-email)/;
 
 export default {
-  fetch: (req: Request, b: Bindings, ctx: ExecutionContext) =>
-    comDb(b.HYPERDRIVE.connectionString, async () => app.fetch(req, b, ctx)),
+  async fetch(
+    req: Request,
+    b: Bindings,
+    ctx: ExecutionContext,
+  ): Promise<Response> {
+    const { pathname } = new URL(req.url);
+    if (req.method === "POST" && tentativas.test(pathname)) {
+      const ip = req.headers.get("cf-connecting-ip") ?? "";
+      const { success } = await b.LIMITE_AUTH.limit({
+        key: `${ip}:${pathname}`,
+      });
+      if (!success) {
+        return Response.json(
+          { message: "Muitas tentativas. Aguarde um minuto." },
+          { status: 429 },
+        );
+      }
+    }
+    return comDb(b.HYPERDRIVE.connectionString, async () =>
+      app.fetch(req, b, ctx),
+    );
+  },
 
   // Every minute (the Node server polls every 30 s).
   scheduled(

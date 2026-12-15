@@ -4,13 +4,25 @@
   "name": "konto",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
+  // Strictly public: a webhook or ERP URL cannot reach this account's own
+  // zones past their front door.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Only the workers.dev URL: a preview URL would run on production data.
+  "preview_urls": false,
   "assets": {
     "directory": "../web/dist",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/rpc/*", "/api-reference/*"]
   },
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "1cf97c4996894933876a3b596c2a0e48" }],
+  // 10 sign-in/sign-up/2FA/reset attempts a minute per IP and endpoint.
+  "ratelimits": [
+    {
+      "name": "LIMITE_AUTH",
+      "namespace_id": "1001",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true },
   "vars": {
