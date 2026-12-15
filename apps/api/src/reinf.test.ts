@@ -600,6 +600,32 @@ describe.skipIf(!url)("EFD-Reinf", () => {
     ).toEqual([{ descricao: "Autônomo julho", antes: null, depois: "13002" }]);
   });
 
+  test("a company without regime or CNPJ is asked for them, not guessed", async () => {
+    const sem = await mod.signUp(`s${run}@teste.dev`);
+    const org = await mod.auth.api.createOrganization({
+      headers: sem,
+      body: { name: `s-${run}`, slug: `s-${run}` } as never,
+    });
+    const pedir = /Informe o regime tributário em Dados da empresa/;
+    await expect(call(f().reinf, { mes: "2027-03" }, sem)).rejects.toThrow(
+      pedir,
+    );
+    await expect(
+      call(f().sped, { mes: "2027-03", arquivo: "contribuicoes" }, sem),
+    ).rejects.toThrow(pedir);
+    // A regime alone is not enough: the files carry the CNPJ.
+    await mod.auth.api.updateOrganization({
+      headers: sem,
+      body: {
+        organizationId: org?.id,
+        data: { regimeTributario: "presumido" },
+      },
+    });
+    await expect(call(f().reinf, { mes: "2027-03" }, sem)).rejects.toThrow(
+      /Informe o CNPJ em Dados da empresa/,
+    );
+  });
+
   test("another company sees none of it", async () => {
     const res = await call<Resumo>(f().reinf, { mes: "2027-03" }, outra);
     expect(res).toEqual({
