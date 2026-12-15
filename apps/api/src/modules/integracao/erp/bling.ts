@@ -33,6 +33,8 @@ import {
   type Http,
   idNoErp,
   ler,
+  MAX_NFE,
+  motivo,
   type Pedido,
   paginar,
   type TituloErp,
@@ -285,11 +287,18 @@ export function bling(
         )
       ).map((c) => [String(c.id), (c.descricao ?? "").trim()]),
     );
+    let falhas = 0;
     for (const t of abertos.slice(0, MAX_DETALHES)) {
       const [, tipo, id] = t.externoId.split(":");
+      // One conta that fails (404, 429, 5xx) is skipped, not the sync. A
+      // missing scope stops the loop: every other conta would fail too.
       const r = await get<{
         data?: { historico?: string; categoria?: { id?: number } };
-      }>(`/contas/${tipo === "cp" ? "pagar" : "receber"}/${id}`);
+      }>(`/contas/${tipo === "cp" ? "pagar" : "receber"}/${id}`).catch((e) => {
+        if (e instanceof ErroErp && e.codigo === "escopo") throw e;
+        falhas++;
+        return null;
+      });
       const historico = r?.data?.historico?.trim();
       if (historico) {
         t.descricao = historico.slice(0, 200);
@@ -298,6 +307,10 @@ export function bling(
       const cat = r?.data?.categoria?.id;
       if (cat) t.categoria = categorias.get(String(cat)) || undefined;
     }
+    if (falhas)
+      avisos.push(
+        `${falhas} conta(s) do Bling sem detalhe (categoria e histórico) nesta sincronização`,
+      );
     if (abertos.length > MAX_DETALHES)
       avisos.push(
         `Categorias lidas de ${MAX_DETALHES} de ${abertos.length} contas em aberto; as demais vêm nas próximas sincronizações`,
@@ -330,6 +343,8 @@ export function bling(
     const notas: string[] = [];
     const canceladas: string[] = [];
     let semXml = 0;
+    let falhas = 0;
+    let baixadas = 0;
     for (const n of lista) {
       const chave = String(n.chaveAcesso ?? "");
       if (n.situacao === 2) {
@@ -338,11 +353,23 @@ export function bling(
       }
       if (n.situacao !== 5 && n.situacao !== 6) continue;
       if (pedido.chaves?.has(chave)) continue;
-      const r = await get<{ data?: { xml?: string } }>(`/nfe/${n.id}`);
-      const xml = await conteudo(r?.data?.xml);
-      if (xml) notas.push(xml);
-      else semXml++;
+      if (baixadas++ >= MAX_NFE) continue;
+      try {
+        const r = await get<{ data?: { xml?: string } }>(`/nfe/${n.id}`);
+        const xml = await conteudo(r?.data?.xml);
+        if (xml) notas.push(xml);
+        else semXml++;
+      } catch (e) {
+        if (e instanceof ErroErp && e.codigo === "escopo") throw e;
+        falhas++;
+      }
     }
+    if (baixadas > MAX_NFE)
+      avisos.push(
+        `NF-e lidas: ${MAX_NFE} de ${baixadas}; as demais vêm nas próximas sincronizações`,
+      );
+    if (falhas)
+      avisos.push(`${falhas} NF-e do Bling não lida(s) nesta sincronização`);
     if (semXml)
       avisos.push(
         `${semXml} ${semXml === 1 ? "NF-e veio" : "NF-e vieram"} do Bling sem XML: importe pelo módulo Fiscal`,
@@ -437,21 +464,25 @@ export function bling(
         ...pagar.map(tituloDe("pagar")),
         ...receber.map(tituloDe("receber")),
       ];
-      // Optional data: a missing scope is a warning, never a failed sync.
-      const opcional = async (fn: () => Promise<void>) => {
+      // Optional data: any failure (missing scope, 5xx) is a warning;
+      // contacts and títulos are always written.
+      const opcional = async (nome: string, fn: () => Promise<void>) => {
         try {
           await fn();
         } catch (e) {
-          if (!(e instanceof ErroErp && e.codigo === "escopo")) throw e;
-          avisos.push(e.message);
+          avisos.push(
+            e instanceof ErroErp && e.codigo === "escopo"
+              ? e.message
+              : `${nome} não lidas: ${motivo(e)}`,
+          );
         }
       };
       let notas: string[] = [];
       let canceladas: string[] = [];
       if (pedido) {
-        await opcional(() => detalhar(titulos, pedido, avisos));
+        await opcional("Categorias", () => detalhar(titulos, pedido, avisos));
         if (pedido.notas)
-          await opcional(async () => {
+          await opcional("Notas fiscais", async () => {
             ({ notas, canceladas } = await nfes(pedido, truncados, avisos));
           });
       }

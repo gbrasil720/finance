@@ -25,6 +25,8 @@ import {
   type Http,
   idNoErp,
   ler,
+  MAX_NFE,
+  motivo,
   type Pedido,
   type PessoaErp,
   paginar,
@@ -217,7 +219,7 @@ export function omie(c: CredOmie, http: Http): Adaptador {
    * NF-e issued in the last DIAS_NFE days: XML of those Konto lacks,
    * cancelled ones by key.
    */
-  async function nfes(pedido: Pedido, truncados: string[]) {
+  async function nfes(pedido: Pedido, truncados: string[], avisos: string[]) {
     const hoje = new Date();
     const de = new Date(hoje.getTime() - DIAS_NFE * 86_400_000);
     const br = (d: Date) => diaBr(d.toISOString().slice(0, 10));
@@ -230,6 +232,8 @@ export function omie(c: CredOmie, http: Http): Adaptador {
     );
     const notas: string[] = [];
     const canceladas: string[] = [];
+    let falhas = 0;
+    let baixadas = 0;
     for (const n of lista) {
       const chave = String(n.compl?.cChaveNFe ?? "");
       if (n.ide?.dCan?.trim()) {
@@ -237,14 +241,25 @@ export function omie(c: CredOmie, http: Http): Adaptador {
         continue;
       }
       if (!n.compl?.nIdNF || pedido.chaves?.has(chave)) continue;
+      if (baixadas++ >= MAX_NFE) continue;
+      // One note that fails is skipped, not the sync.
       const r = await chamar<{ cXmlNfe?: string }>(
         "produtos/dfedocs",
         "ObterNfe",
         { nIdNfe: n.compl.nIdNF },
-      );
+      ).catch(() => {
+        falhas++;
+        return null;
+      });
       const xml = r?.cXmlNfe?.trim();
       if (xml?.startsWith("<")) notas.push(xml);
     }
+    if (baixadas > MAX_NFE)
+      avisos.push(
+        `NF-e lidas: ${MAX_NFE} de ${baixadas}; as demais vêm nas próximas sincronizações`,
+      );
+    if (falhas)
+      avisos.push(`${falhas} NF-e do Omie não lida(s) nesta sincronização`);
     return { notas, canceladas };
   }
 
@@ -266,8 +281,7 @@ export function omie(c: CredOmie, http: Http): Adaptador {
         try {
           return await fn();
         } catch (e) {
-          if (!(e instanceof ErroErp)) throw e;
-          avisos.push(`${nome} não lidas: ${e.message}`);
+          avisos.push(`${nome} não lidas: ${motivo(e)}`);
           return undefined;
         }
       };
@@ -292,7 +306,7 @@ export function omie(c: CredOmie, http: Http): Adaptador {
           })
         : undefined;
       const notas = pedido?.notas
-        ? await opcional("Notas fiscais", () => nfes(pedido, truncados))
+        ? await opcional("Notas fiscais", () => nfes(pedido, truncados, avisos))
         : undefined;
       const pagar = await listar<ContaOmie>(
         "financas/contapagar",

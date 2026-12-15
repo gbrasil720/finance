@@ -144,6 +144,14 @@ export const semBarra = (url: string) => url.replace(/\/+$/, "");
 
 // Lists stop here: a sync never pages forever through a huge account.
 export const MAX_PAGINAS = 50;
+// ponytail: NF-e XML downloads per sync (one request each), so a busy
+// quarter never outlasts the lease; the rest come in the next syncs, as
+// notes Konto already has are skipped.
+export const MAX_NFE = 100;
+
+/** Optional data's error as a warning line: never fails the sync. */
+export const motivo = (e: unknown) =>
+  e instanceof ErroErp ? e.message : "falha de comunicação";
 
 /** 20 characters (Omie's codigo_baixa_integracao), stable per marker. */
 export const codigoBaixa = (marcaId: string) =>
