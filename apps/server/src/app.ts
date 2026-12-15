@@ -1,5 +1,5 @@
 import { createContext } from "@gestor-financeiro/api/context";
-import { erroPublico } from "@gestor-financeiro/api/index";
+import { ESPERA_503, erroPublico } from "@gestor-financeiro/api/index";
 import { concluirBling } from "@gestor-financeiro/api/modules/integracao/erp/sincronizar";
 import { ErroErp } from "@gestor-financeiro/api/modules/integracao/erp/tipos";
 import { appRouter, publicRouter } from "@gestor-financeiro/api/routers/index";
@@ -29,7 +29,7 @@ app.use(logger());
 app.use(async (c, next) => {
   await next();
   if (c.res.status === 503 && !c.res.headers.has("Retry-After")) {
-    c.res.headers.set("Retry-After", "5");
+    c.res.headers.set("Retry-After", String(ESPERA_503));
   }
 });
 // Outside oRPC (the session lookup, Better Auth, webhooks): the same split

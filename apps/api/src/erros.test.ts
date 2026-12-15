@@ -72,6 +72,8 @@ describe("resposta", async () => {
     expect(e.status).toBe(503);
     expect(e.code).toBe("SERVICE_UNAVAILABLE");
     expect(e.message).toMatch(/Tente de novo/);
+    // What the browser waits before trying again, as in Retry-After.
+    expect(e.data).toEqual({ retryAfter: 5 });
   });
 
   test("an unexpected one is a 500 with a reference, nothing internal", () => {

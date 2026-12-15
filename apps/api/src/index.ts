@@ -30,6 +30,9 @@ const referencia = () =>
  * hiccup as 503, to try again; anything else unexpected as a 500 with a
  * reference and nothing internal.
  */
+/** Seconds a 503 asks the client to wait: Retry-After, and data.retryAfter. */
+export const ESPERA_503 = 5;
+
 export function erroPublico(e: unknown) {
   if (!(e instanceof ORPCError)) {
     if (transitorio(e)) {
@@ -37,6 +40,8 @@ export function erroPublico(e: unknown) {
       return new ORPCError("SERVICE_UNAVAILABLE", {
         message:
           "O servidor está instável agora. Tente de novo em alguns segundos.",
+        // The browser's oRPC error has no headers to read Retry-After from.
+        data: { retryAfter: ESPERA_503 },
         cause: e,
       });
     }
