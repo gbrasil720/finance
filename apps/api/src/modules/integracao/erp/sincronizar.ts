@@ -320,7 +320,8 @@ export async function sincronizarConexao(
       return await fim({}, HORA);
     }
     const a = adaptadorDe(row, http);
-    const notas = plano.recursos.includes("fiscal");
+    // No CNPJ on the company: every XML would be refused, so none is asked.
+    const notas = plano.recursos.includes("fiscal") && !!(await cnpjDe(org));
     const dados = await a.importar({
       notas,
       ...(await jaTemos(org, row.erp, notas)),
@@ -365,6 +366,7 @@ export async function sincronizarConexao(
       `${r.titulos} títulos`,
       r.cancelados ? `${r.cancelados} cancelados` : "",
       r.notas ? `${r.notas} notas` : "",
+      r.outroCnpj ? `${r.outroCnpj} NF-e de outro CNPJ ignoradas` : "",
       b.enviadas ? `${b.enviadas} baixas enviadas` : "",
     ]
       .filter(Boolean)
@@ -667,14 +669,13 @@ export async function gravar(
     falhas.push(
       `${semCategoria.length} ${semCategoria.length === 1 ? "categoria do ERP sem conta" : "categorias do ERP sem conta"} de mesmo nome no plano de contas (ex.: ${semCategoria[0]}): títulos ficaram sem categoria`,
     );
-  const notas =
-    (await gravarNotas(c, erp, dados.notas ?? [], falhas)) +
-    (await cancelarNotas(c, erp, dados.canceladas ?? []));
+  const nf = await gravarNotas(c, erp, dados.notas ?? [], falhas);
   return {
     pessoas: gravadas.size,
     titulos: gravados,
     cancelados,
-    notas,
+    notas: nf.n + (await cancelarNotas(c, erp, dados.canceladas ?? [])),
+    outroCnpj: nf.outroCnpj,
     falhas,
   };
 }
@@ -814,15 +815,13 @@ async function gravarNotas(
   xmls: string[],
   falhas: string[],
 ) {
-  if (!xmls.length || !c.plano.recursos.includes("fiscal")) return 0;
-  // The company row is not a tenant table: read with the owner pool.
-  const [org] = await db
-    .select({ cnpj: organization.cnpj })
-    .from(organization)
-    .where(eq(organization.id, c.organizationId));
-  if (!org?.cnpj) return 0;
-  const empresa = { cnpj: org.cnpj };
   let n = 0;
+  let outroCnpj = 0;
+  if (!xmls.length || !c.plano.recursos.includes("fiscal"))
+    return { n, outroCnpj };
+  const cnpj = await cnpjDe(c.organizationId);
+  if (!cnpj) return { n, outroCnpj };
+  const empresa = { cnpj };
   // Cancellation events after the notes they cancel.
   const ordem = [...xmls].sort(
     (a, b) =>
@@ -835,12 +834,23 @@ async function gravarNotas(
       );
       if (r.situacao === "importada" || r.situacao === "cancelada") n++;
     } catch (e) {
-      falhas.push(
-        `NF-e: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200),
-      );
+      const msg = e instanceof Error ? e.message : String(e);
+      // Another CNPJ (a branch, say) comes back every sync: counted in the
+      // summary, never a failure that keeps the connection in error.
+      if (/não é desta empresa/.test(msg)) outroCnpj++;
+      else falhas.push(`NF-e: ${msg}`.slice(0, 200));
     }
   }
-  return n;
+  return { n, outroCnpj };
+}
+
+/** The company row is not a tenant table: read with the owner pool. */
+async function cnpjDe(org: string) {
+  const [o] = await db
+    .select({ cnpj: organization.cnpj })
+    .from(organization)
+    .where(eq(organization.id, org));
+  return o?.cnpj ?? null;
 }
 
 export { nomesErp };

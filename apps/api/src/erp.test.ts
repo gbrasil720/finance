@@ -1323,6 +1323,25 @@ describe.skipIf(!url)("conectores de ERP", () => {
       ),
     );
     expect(r3.notas).toBe(0);
+    // Another company's note: counted, never a failure.
+    const r4 = await mod.withTenant(orgA, (tx) =>
+      sync.gravar(
+        { tx, organizationId: orgA, plano },
+        "bling",
+        {
+          pessoas: [],
+          titulos: [],
+          notas: [
+            xml.replace(
+              "<CNPJ>11222333000181</CNPJ>",
+              "<CNPJ>00000000000272</CNPJ>",
+            ),
+          ],
+        },
+        "B1",
+      ),
+    );
+    expect(r4).toMatchObject({ notas: 0, outroCnpj: 1, falhas: [] });
   });
 
   test("filling category or the real history keeps an approval; a new amount voids it", async () => {
