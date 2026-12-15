@@ -10,6 +10,12 @@ import { toast } from "sonner";
 import { client } from "@/utils/orpc";
 import { friendlyError, Retry } from "../company/common";
 import { Modal } from "../company/modal";
+import {
+  fonteDe,
+  SourceBadge,
+  type SourceChoice,
+  SourceFilter,
+} from "../company/source-badge";
 import { Money } from "../tesouraria/shared";
 import { Importer } from "./importer";
 import type { Period } from "./page";
@@ -269,13 +275,18 @@ export function Notes({
   write,
   edit,
 }: Period & { edit: boolean }) {
+  const [source, setSource] = useState<SourceChoice>("all");
   const [filter, setFilter] = useState("todas");
   const [note, select] = useState<Note>();
   const { data, isError } = useQuery({
     queryKey: ["fiscal", company, "notas", mes],
     queryFn: () => client.fiscal.listar({ mes }),
   });
-  const visible = data?.filter((n) => filter === "todas" || n.lado === filter);
+  const bySide =
+    data?.filter((n) => filter === "todas" || n.lado === filter) ?? [];
+  const visible = bySide.filter(
+    (n) => source === "all" || fonteDe(n) === source,
+  );
   return (
     <>
       {write && <Importer company={company} />}
@@ -323,7 +334,8 @@ export function Notes({
                 ))}
               </div>
             </div>
-            {visible?.length ? (
+            <SourceFilter items={bySide} value={source} onChange={setSource} />
+            {visible.length ? (
               <div className="divide-y">
                 {visible.map((n) => (
                   <Button
@@ -379,6 +391,7 @@ export function Notes({
                         </>
                       )}
                     </span>
+                    <SourceBadge item={n} />
                     {n.canceladaEm && (
                       <span className="rounded-full bg-stone-100 px-2 py-1 text-xs">
                         Cancelada
