@@ -62,13 +62,14 @@ export const transitorio = (e: unknown) =>
   (pg.test(codigoPg(e) ?? "") || falhaDeRede(e));
 
 /**
- * The connection dropped while a transaction that wrote was committing:
+ * The connection dropped while a write was under way (a transaction that
+ * wrote, while committing; a Better Auth route, after a query answered):
  * it may or may not be in the database. Never "try again": the person
  * checks first, or the write could land twice.
  */
 export class ResultadoIncerto extends Error {
   constructor(cause: unknown) {
-    super("A transação com escrita caiu no commit: resultado incerto", {
+    super("A escrita perdeu a conexão: resultado incerto", {
       cause,
     });
   }
