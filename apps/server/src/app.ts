@@ -4,6 +4,7 @@ import { concluirBling } from "@gestor-financeiro/api/modules/integracao/erp/sin
 import { ErroErp } from "@gestor-financeiro/api/modules/integracao/erp/tipos";
 import { appRouter, publicRouter } from "@gestor-financeiro/api/routers/index";
 import { auth } from "@gestor-financeiro/auth";
+import { comFalhaDoBanco } from "@gestor-financeiro/db";
 import { env } from "@gestor-financeiro/env/server";
 import {
   aplicarEvento,
@@ -48,7 +49,12 @@ app.use(
   }),
 );
 
-app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+// The database failing under Better Auth is a 503, not its 401 or bare 500;
+// a POST (sign-up, a new company, an invitation…) that lost it after a query
+// is uncertain instead: trying again could create it twice.
+app.on(["POST", "GET"], "/api/auth/*", (c) =>
+  comFalhaDoBanco(c.req.method === "POST", () => auth.handler(c.req.raw)),
+);
 
 // Events are a few KB; the body is read before the signature can be checked.
 app.post(
