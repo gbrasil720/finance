@@ -25,13 +25,14 @@ import {
 } from "./common";
 import { workspace } from "./shell";
 
-function mask(s: string) {
+/** 00.000.000/0000-00, as typed. */
+export function mask(s: string) {
   return Array.from(
     s,
     (digit, i) => (({ 2: ".", 5: ".", 8: "/", 12: "-" })[i] ?? "") + digit,
   ).join("");
 }
-function slugify(s: string) {
+export function slugify(s: string) {
   return s
     .normalize("NFD")
     .replace(/\p{M}/gu, "")

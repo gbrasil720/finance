@@ -1241,7 +1241,7 @@
 .onb h2 {
   font-weight: 700;
 }
-.onb svg:not(.scene, .curve) {
+.onb svg:not(.scene, .curve, .search) {
   width: 18px;
   height: 18px;
 }
@@ -1424,6 +1424,162 @@
   color: white;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* Empresa ---------------------------------------------------------------
+   The company step: CNPJ lookup, review, edit. Timings in RATIONALE.md. */
+.onb #company {
+  overflow-wrap: anywhere;
+}
+.onb #company input,
+.onb #company select {
+  margin: 5px 0 0;
+}
+.onb #company select {
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: white;
+}
+.onb #company label,
+.onb #company dt {
+  font-size: 14px;
+  font-weight: 500;
+  color: #455968;
+}
+.onb #company .formGrid,
+.onb #details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+.onb #company .wide {
+  grid-column: 1 / -1;
+}
+.onb #details {
+  border-block: 1px solid var(--rule);
+  padding: 16px 0;
+  margin: 0;
+}
+.onb #details dd {
+  margin: 3px 0 0;
+  font-size: 16px;
+}
+.onb #company .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+.onb #company .note {
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 12px 0;
+}
+.onb #company .warn {
+  color: #9b3518;
+}
+.onb #company #doc {
+  font:
+    28px Georgia,
+    serif;
+  padding: 14px;
+}
+.onb #company .search {
+  width: 100%;
+  display: block;
+  margin: 24px 0;
+}
+.onb #company .wave {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .onb #company .search .curve {
+    stroke-dasharray: 1;
+    animation: onb-trace 900ms var(--settle) both;
+  }
+  .onb #company .search .wave {
+    opacity: 0.48;
+    stroke-dasharray: 0.15 1;
+    animation: onb-travel 2400ms linear 900ms infinite both;
+  }
+  .onb #company .search circle:first-of-type {
+    transform-origin: 320px 36px;
+    animation: onb-beacon 2200ms ease-in-out infinite;
+  }
+  @media (max-width: 960px) {
+    .onb #canvas:has(#company.lookupExit.success) #frame {
+      animation: onb-company-fade 160ms ease-out reverse both;
+    }
+  }
+  .onb #company.lookupExit {
+    animation: onb-company-fade 160ms ease-out reverse both;
+  }
+  .onb #company.arrival {
+    animation: onb-company-fade 220ms var(--settle) both;
+  }
+  .onb #company.arrival #details > div {
+    animation: onb-field-in 240ms var(--settle) var(--delay) both;
+  }
+}
+@keyframes onb-trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes onb-travel {
+  from {
+    stroke-dashoffset: 0.15;
+  }
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes onb-beacon {
+  0%,
+  100% {
+    transform: scale(0.72);
+    opacity: 0.12;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.26;
+  }
+}
+@keyframes onb-company-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes onb-field-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (max-width: 960px) {
+  .onb #canvas[data-stage="-1"]:has(#details, #edit) #frame {
+    display: none;
+  }
+  .onb #canvas[data-stage="-1"] #work h1 {
+    font-size: 34px;
+    margin: 14px 0;
+  }
+  .onb #company .formGrid,
+  .onb #details {
+    gap: 10px;
+  }
+  .onb #company .actions button {
+    padding: 10px;
+  }
 }
 
 /* Arte do paywall ------------------------------------------------------

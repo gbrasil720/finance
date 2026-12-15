@@ -10,22 +10,77 @@ import {
 
 export type Tela =
   | "boas-vindas"
+  | "empresa"
   | "saldo"
   | "contas"
   | "projecao"
   | "planos"
   | "pausa";
-/** The stepper's four steps, in order. */
-export const etapas = ["saldo", "contas", "projecao", "planos"] as const;
+/** The stepper's five steps, in order. */
+export const etapas = [
+  "empresa",
+  "saldo",
+  "contas",
+  "projecao",
+  "planos",
+] as const;
+/** Position after the company step: empresa −1, saldo 0 … planos 3; −2 off the stepper. */
+export const passo = (t: Tela) =>
+  etapas.indexOf(t as (typeof etapas)[number]) - 1;
+
+/** The company as looked up or typed, before it is created. "" = unknown. */
+export type DadosEmpresa = {
+  razaoSocial: string;
+  nomeFantasia: string;
+  regime: string;
+  porte: string;
+  cnae: string;
+  atividade: string;
+  logradouro: string;
+  numero: string;
+  bairro: string;
+  municipio: string;
+  uf: string;
+  cep: string;
+  codigoMunicipio: string;
+  /** yyyy-mm-dd */
+  abertura: string;
+  situacao: string;
+};
 
 /** A bill in the simulation; `manual` once the person typed its value or day. */
 export type Linha = ContaPrevista & { manual: boolean };
+
+export const semDados = (): DadosEmpresa => ({
+  razaoSocial: "",
+  nomeFantasia: "",
+  regime: "",
+  porte: "",
+  cnae: "",
+  atividade: "",
+  logradouro: "",
+  numero: "",
+  bairro: "",
+  municipio: "",
+  uf: "",
+  cep: "",
+  codigoMunicipio: "",
+  abertura: "",
+  situacao: "",
+});
 
 /** Everything typed so far, kept in this browser to resume where one left. */
 export type Rascunho = {
   tela: Tela;
   retomar: Tela;
+  /** Furthest step reached, counted as `passo`. */
   max: number;
+  /** CNPJ digits typed in the company step ("" = none). */
+  cnpj: string;
+  /** The company to create, once looked up or typed. */
+  dados: DadosEmpresa | null;
+  /** The band was picked from the company's size and CNAE, not by the person. */
+  sugerida: boolean;
   saldo: number;
   informado: boolean;
   faixa: number | null;
@@ -48,6 +103,9 @@ export const novo = (): Rascunho => ({
   tela: "boas-vindas",
   retomar: "saldo",
   max: 0,
+  cnpj: "",
+  dados: null,
+  sugerida: false,
   saldo: 0,
   informado: false,
   faixa: null,
@@ -60,7 +118,8 @@ export const novo = (): Rascunho => ({
   plano: null,
 });
 
-const chave = (orgId: string) => `konto:primeiros-passos:${orgId}`;
+/** Per company; before the company exists, per person (`u:<user id>`). */
+const chave = (id: string) => `konto:primeiros-passos:${id}`;
 
 const conhecida = (l: Linha) => nomesCategoria.includes(l?.nome);
 
@@ -70,6 +129,16 @@ export function carregar(orgId: string): Rascunho {
     const salvo = JSON.parse(localStorage.getItem(chave(orgId)) ?? "null");
     if (!salvo || typeof salvo !== "object") return novo();
     const r = { ...novo(), ...salvo } as Rascunho;
+    r.cnpj = typeof r.cnpj === "string" ? r.cnpj.slice(0, 14) : "";
+    r.dados =
+      r.dados && typeof r.dados === "object"
+        ? (Object.fromEntries(
+            Object.keys(semDados()).map((k) => {
+              const v = (r.dados as Record<string, unknown>)[k];
+              return [k, typeof v === "string" ? v : ""];
+            }),
+          ) as DadosEmpresa)
+        : null;
     // A category renamed or removed since the draft was saved drops out.
     r.linhas = Array.isArray(r.linhas) ? r.linhas.filter(conhecida) : [];
     if (r.meus)
