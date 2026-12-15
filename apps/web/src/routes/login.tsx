@@ -68,14 +68,16 @@ function Login() {
           action.run(
             async () => {
               if (signup) {
-                unwrap(
+                const created = unwrap(
                   await authClient.signUp.email({
                     ...credentials,
                     name: String(f.get("name")),
                     callbackURL,
                   }),
                 );
-                setSentTo(credentials.email);
+                // No token: the e-mail must be confirmed first.
+                if (created.token) location.assign(callbackURL);
+                else setSentTo(credentials.email);
                 return;
               }
               const res = await authClient.signIn.email({
