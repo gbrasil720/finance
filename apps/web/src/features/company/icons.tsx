@@ -1,4 +1,4 @@
-function glyph(path: string) {
+export function glyph(path: string) {
   return function LedgerIcon() {
     return (
       <svg
