@@ -7,7 +7,9 @@
     "check-types": "tsc -b",
     "compile": "bun build --compile --minify --sourcemap --bytecode ./src/index.ts --outfile server",
     "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.mjs"
+    "start": "node dist/index.mjs",
+    "dev:worker": "wrangler dev",
+    "deploy": "VITE_SERVER_URL=https://konto.dev-guilhermebrasil.workers.dev pnpm --filter web build && wrangler deploy"
   },
   "dependencies": {
     "dotenv": "catalog:",
@@ -32,6 +34,7 @@
     "unrun": "^0.3.1",
     "@gestor-financeiro/config": "workspace:*",
     "tsx": "^4.22.5",
-    "@types/node": "catalog:"
+    "@types/node": "catalog:",
+    "wrangler": "4.173.1"
   }
 }
