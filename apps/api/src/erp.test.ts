@@ -297,6 +297,16 @@ describe.skipIf(!url)("conectores de ERP", () => {
     );
   });
 
+  test("a sync reading too much from the ERP fails instead of filling memory", async () => {
+    const enorme = JSON.stringify({ pad: "x".repeat(101 * 1024 * 1024) });
+    await sync.sincronizarConexao(await conexao(), async () => ({
+      status: 200,
+      texto: enorme,
+      cookies: [],
+    }));
+    expect((await conexao()).ultimoErro).toMatch(/dados demais/);
+  });
+
   test("each item shows its origin: the ERP, or Konto when typed here", async () => {
     const pessoas = await mod.withTenant(orgA, (tx) =>
       tx.select().from(cad.pessoa),

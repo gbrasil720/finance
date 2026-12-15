@@ -98,7 +98,11 @@ const listar = adminLeitura.handler(async ({ context }) => {
  * Omie, Protheus and SAP are tested first and refused if the ERP refuses
  * them; Bling returns the URL where the admin authorizes Konto.
  */
-const conectar = admin
+// No transaction while the ERP is tested: a slow server (up to 30 s a
+// request) would hold a pool client for every call made meanwhile.
+const conectar = orgSemTransacao
+  .use(permitir({ organization: ["update"] }))
+  .use(exige("api"))
   .input(credenciaisInput)
   .handler(async ({ context, input }) => {
     semChave();
@@ -132,29 +136,32 @@ const conectar = admin
       ultimaSincronizacao: null,
       ultimoResumo: null,
     };
-    const [row] = await context.tx
-      .insert(erpConexao)
-      .values({
-        ...valores,
-        organizationId: org,
-        erp: input.erp,
-        criadoPor: context.session.user.id,
-        // Payments already made before connecting are not sent back.
-        cursorBaixas: `${new Date().toISOString()}_00000000-0000-0000-0000-000000000000`,
-      })
-      .onConflictDoUpdate({
-        target: [erpConexao.organizationId, erpConexao.erp],
-        // A sync still running with the old credentials must not land.
-        set: {
+    const row = await withTenant(org, async (tx) => {
+      const [row] = await tx
+        .insert(erpConexao)
+        .values({
           ...valores,
+          organizationId: org,
+          erp: input.erp,
           criadoPor: context.session.user.id,
-          versao: sql`${erpConexao.versao} + 1`,
-        },
-      })
-      .returning({ id: erpConexao.id });
-    await log(context, "conectar", "erp", row?.id as string, {
-      erp: input.erp,
-      final: valores.final,
+          // Payments already made before connecting are not sent back.
+          cursorBaixas: `${new Date().toISOString()}_00000000-0000-0000-0000-000000000000`,
+        })
+        .onConflictDoUpdate({
+          target: [erpConexao.organizationId, erpConexao.erp],
+          // A sync still running with the old credentials must not land.
+          set: {
+            ...valores,
+            criadoPor: context.session.user.id,
+            versao: sql`${erpConexao.versao} + 1`,
+          },
+        })
+        .returning({ id: erpConexao.id });
+      await log({ ...context, tx }, "conectar", "erp", row?.id as string, {
+        erp: input.erp,
+        final: valores.final,
+      });
+      return row;
     });
     return {
       id: row?.id as string,
