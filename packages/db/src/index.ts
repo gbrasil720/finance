@@ -8,10 +8,14 @@ import * as schema from "./schema";
  * A connection the database dropped (restart, failover) is only logged:
  * pg emits "error" on the pool (idle) or on the client (in use, after the
  * query has already failed), and with no listener that ends the process.
- * The pool replaces it on the next query.
+ * The pool replaces it on the next query. Once we closed the pool ourselves
+ * (comDb's end, where the Worker reports "This socket has been closed.")
+ * there is nothing to say.
  */
 const semDerrubar = (pool: Pool) => {
-  const log = (e: Error) => console.error("conexão caiu", e.message);
+  const log = (e: Error) => {
+    if (!pool.ending) console.error("conexão caiu", e.message);
+  };
   pool.on("error", log);
   pool.on("connect", (c) => c.on("error", log));
 };

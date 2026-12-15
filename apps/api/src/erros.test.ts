@@ -227,6 +227,26 @@ describe.skipIf(!url)("repetição", () => {
     expect(erroPublico(e).status).toBe(503);
   });
 
+  test("a pool we closed ourselves is quiet; a real drop is logged", async () => {
+    const { comDb, db } = await import("@gestor-financeiro/db");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // The Worker's socket reports this when comDb's end() closes it.
+      const fechado = new Error("This socket has been closed.");
+      const pool = await comDb(url as string, async () => {
+        await db.execute(sql`select 1`);
+        db.$client.emit("error", new Error("Connection terminated"));
+        return db.$client;
+      });
+      expect(log).toHaveBeenCalledWith("conexão caiu", "Connection terminated");
+      log.mockClear();
+      pool.emit("error", fechado);
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   test("a database that never answers gives up in about 9 s", async () => {
     const { comDb } = await import("@gestor-financeiro/db");
     // Accepts and never answers the handshake.
