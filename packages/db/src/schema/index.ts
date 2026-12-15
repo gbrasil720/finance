@@ -5,6 +5,7 @@ export * from "./cadastros";
 export * from "./conciliacao";
 export * from "./fiscal";
 export * from "./integracao";
+export * from "./onboarding";
 export * from "./orcamento";
 export * from "./pagar";
 export * from "./relatorios";
