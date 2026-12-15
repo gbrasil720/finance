@@ -9,12 +9,12 @@ import { entrarDeNovo, friendlyError } from "@/features/company/common";
 import { ErroHttp, repetirConsulta, sessaoExpirada } from "@/utils/erros";
 
 export function createQueryClient() {
-  return new QueryClient({
+  const client: QueryClient = new QueryClient({
     // Only reads repeat by themselves, and only on a transient failure;
     // a mutation is retried by the person, never twice behind their back.
     defaultOptions: { queries: { retry: repetirConsulta } },
     queryCache: new QueryCache({
-      onError: (error, query) => {
+      onError: (error) => {
         if (sessaoExpirada(error)) return entrarDeNovo();
         const mensagem =
           friendlyError(error) ?? "Não foi possível carregar os dados.";
@@ -23,8 +23,11 @@ export function createQueryClient() {
           id: mensagem,
           action: {
             label: "Tentar novamente",
+            // The toast stands for every query that failed with it.
             onClick: () => {
-              query.invalidate();
+              client.refetchQueries({
+                predicate: (q) => q.state.status === "error",
+              });
             },
           },
         });
@@ -36,6 +39,7 @@ export function createQueryClient() {
       },
     }),
   });
+  return client;
 }
 
 export const queryClient = createQueryClient();
