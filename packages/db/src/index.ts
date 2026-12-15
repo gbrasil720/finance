@@ -50,12 +50,12 @@ export const db = new Proxy({} as Db, {
  */
 export async function comDb<T>(url: string, fn: () => Promise<T>) {
   // ponytail: 5 connections per request, Hyperdrive pools the rest. A
-  // connection not open in 10 s fails (and is retried) instead of hanging
-  // until the Worker's own limit.
+  // connection not open in 3 s fails instead of hanging until the Worker's
+  // own limit; withTenant tries 3 times, so a database down answers in ~9 s.
   const pool = new Pool({
     connectionString: url,
     max: 5,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 3_000,
   });
   semDerrubar(pool);
   try {

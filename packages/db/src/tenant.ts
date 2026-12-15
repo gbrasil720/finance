@@ -24,6 +24,7 @@ export async function withTenant<T>(
     repetir?: boolean;
   } = {},
 ) {
+  const inicio = Date.now();
   for (let tentativa = 1; ; tentativa++) {
     let comecou = false;
     try {
@@ -36,10 +37,18 @@ export async function withTenant<T>(
         return fn(tx);
       });
     } catch (e) {
-      // Before fn nothing was done: a connection that failed to open or
-      // dropped then is always safe to try again.
-      const deNovo = comecou ? repetir && desfeitaPeloBanco(e) : transitorio(e);
-      if (!deNovo || tentativa >= 3) throw e;
+      if (comecou && desfeitaPeloBanco(e)) {
+        if (!repetir || tentativa >= 3) throw e;
+      } else if (
+        // Before fn nothing was done: a connection that failed to open or
+        // dropped then is always safe to try again, within ~8 s in all.
+        comecou ||
+        !transitorio(e) ||
+        tentativa >= 3 ||
+        Date.now() - inicio > 8_000
+      ) {
+        throw e;
+      }
       // 50-100 ms, then 100-200 ms.
       await new Promise((r) =>
         setTimeout(r, 50 * 2 ** (tentativa - 1) * (1 + Math.random())),
