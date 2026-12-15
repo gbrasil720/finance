@@ -36,8 +36,6 @@ export const FORA_DO_AR =
   "Não conseguimos falar com o servidor. Tente de novo em instantes.";
 export const INDISPONIVEL =
   "O servidor está indisponível no momento. Tente de novo em instantes.";
-export const INESPERADO =
-  "Algo deu errado do nosso lado. Tente de novo; se continuar, fale com o suporte.";
 
 /**
  * The message for a failure that is not the person's doing, or undefined
@@ -54,6 +52,7 @@ export function mensagemTransitoria(
   const m = (e as Talvez).message;
   // Our messages are Portuguese; oRPC's and gateways' defaults are not.
   const nossa = typeof m === "string" && /[ãçéêíóõú]/i.test(m) ? m : "";
-  if (status === 500) return nossa || INESPERADO;
+  // A bare 500 says nothing: the caller's own message fits better.
+  if (status === 500) return nossa || undefined;
   return nossa || INDISPONIVEL;
 }

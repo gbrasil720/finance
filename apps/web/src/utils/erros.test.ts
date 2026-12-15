@@ -4,7 +4,6 @@ import {
   ErroHttp,
   FORA_DO_AR,
   INDISPONIVEL,
-  INESPERADO,
   mensagemTransitoria,
   OFFLINE,
   repetirConsulta,
@@ -71,9 +70,10 @@ describe("mensagens", () => {
         "Algo deu errado do nosso lado. Se continuar, informe o código 1A2B3C4D.",
     });
     expect(mensagemTransitoria(e, true)).toContain("1A2B3C4D");
+    // Without one, the caller's message ("Não foi possível criar…") stays.
     expect(
       mensagemTransitoria(new ORPCError("INTERNAL_SERVER_ERROR"), true),
-    ).toBe(INESPERADO);
+    ).toBeUndefined();
   });
 
   test("the person's own errors are left to the other rules", () => {
