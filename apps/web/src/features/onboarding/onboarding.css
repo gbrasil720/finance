@@ -1583,24 +1583,37 @@
 }
 
 /* Arte do paywall ------------------------------------------------------
-   Posição da ilustração (public/onboarding/fiorde-paywall.svg). O designer
-   vai recalcular: ajuste só as variáveis abaixo. Valores portados do
-   protótipo como estão. */
+   Posição da ilustração (public/onboarding/fiorde-paywall.svg), com os
+   valores medidos pelo designer (RATIONALE, "Farol · fundo dos planos"):
+   o farol e as casas aparecem sem rolagem em 390, 1440 e 2000. Ajuste só
+   as variáveis abaixo. */
 .onb #pricing {
   --coast-width: 100%;
   --coast-left: 0%;
   --coast-shift: 0%;
-  --coast-bottom: 0%;
+  --coast-bottom: -5vw;
   --coast-backdrop: none;
+  overflow: clip;
 }
 @media (max-width: 960px) {
   .onb #pricing {
-    --coast-width: max(100%, 900px);
-    --coast-left: 78%;
-    --coast-shift: -80%;
-    --coast-bottom: 8%;
-    /* The sea under the art, so short phones never show a paper strip. */
-    --coast-backdrop: linear-gradient(var(--paper) 90%, var(--ink) 90%);
+    --coast-width: 110%;
+    --coast-left: 50%;
+    --coast-shift: -50%;
+    --coast-bottom: 0%;
+    --coast-backdrop: none;
+    padding-bottom: 80px;
+  }
+  /* Tighter cards free both edges of the cove. */
+  .onb .tier,
+  .onb .tier.best {
+    padding: 18px 18px 14px;
+  }
+  .onb .tier li {
+    margin-bottom: 5px;
+  }
+  .onb .tier button {
+    margin-top: 12px;
   }
 }
 .onb #pricing {
@@ -1616,5 +1629,17 @@
   transform: translateX(var(--coast-shift));
   z-index: -1;
   pointer-events: none;
+}
+/* Enters with the art's own motion (mountains, windows, glints). */
+@media (prefers-reduced-motion: no-preference) {
+  .onb #pricing .coast {
+    animation: onb-coast-in 900ms var(--settle) both;
+  }
+}
+@keyframes onb-coast-in {
+  from {
+    opacity: 0.35;
+    translate: 0 12px;
+  }
 }
 /* ---------------------------------------------------------------------- */
