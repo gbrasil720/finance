@@ -3,7 +3,10 @@ import type {
   Categoria,
   ContaPrevista,
 } from "@gestor-financeiro/auth/primeiros-passos";
-import { somarDias } from "@gestor-financeiro/auth/primeiros-passos";
+import {
+  nomesCategoria,
+  somarDias,
+} from "@gestor-financeiro/auth/primeiros-passos";
 
 export type Tela =
   | "boas-vindas"
@@ -59,20 +62,37 @@ export const novo = (): Rascunho => ({
 
 const chave = (orgId: string) => `konto:primeiros-passos:${orgId}`;
 
+const conhecida = (l: Linha) => nomesCategoria.includes(l?.nome);
+
+/** The saved draft; anything unreadable (an older shape, no storage) starts over. */
 export function carregar(orgId: string): Rascunho {
   try {
     const salvo = JSON.parse(localStorage.getItem(chave(orgId)) ?? "null");
-    return salvo && typeof salvo === "object"
-      ? { ...novo(), ...salvo }
-      : novo();
+    if (!salvo || typeof salvo !== "object") return novo();
+    const r = { ...novo(), ...salvo } as Rascunho;
+    // A category renamed or removed since the draft was saved drops out.
+    r.linhas = Array.isArray(r.linhas) ? r.linhas.filter(conhecida) : [];
+    if (r.meus)
+      r.meus.linhas = Array.isArray(r.meus.linhas)
+        ? r.meus.linhas.filter(conhecida)
+        : [];
+    return r;
   } catch {
     return novo();
   }
 }
-export const salvar = (orgId: string, r: Rascunho) =>
-  localStorage.setItem(chave(orgId), JSON.stringify(r));
-export const descartar = (orgId: string) =>
-  localStorage.removeItem(chave(orgId));
+// Storage can be full or blocked (private mode): the draft is a convenience,
+// never a reason to break the page.
+export function salvar(orgId: string, r: Rascunho) {
+  try {
+    localStorage.setItem(chave(orgId), JSON.stringify(r));
+  } catch {}
+}
+export function descartar(orgId: string) {
+  try {
+    localStorage.removeItem(chave(orgId));
+  } catch {}
+}
 /** "Continuar depois": the panel stops sending this browser back. */
 export const pausado = (orgId: string) => carregar(orgId).tela === "pausa";
 
