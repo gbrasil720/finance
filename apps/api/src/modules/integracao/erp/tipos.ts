@@ -88,6 +88,8 @@ export type Importacao = {
   truncados: string[];
   /** Authorized NF-e XML (procNFe) and cancellation events, as issued. */
   notas?: string[];
+  /** Access keys of NF-e the ERP reports cancelled (no event XML). */
+  canceladas?: string[];
   /** Data left out without failing the sync (a missing scope, say). */
   avisos?: string[];
 };
@@ -96,6 +98,10 @@ export type Importacao = {
 export type Pedido = {
   /** The company has the fiscal add-on: bring NF-e XML too. */
   notas: boolean;
+  /** Títulos Konto needs nothing more about (categorized, settled). */
+  pular?: Set<string>;
+  /** NF-e keys already in Konto: their XML is not fetched again. */
+  chaves?: Set<string>;
 };
 
 export type Adaptador = {

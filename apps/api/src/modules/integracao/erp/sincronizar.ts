@@ -10,6 +10,7 @@ import {
   conta,
   pessoa,
 } from "@gestor-financeiro/db/schema/cadastros";
+import { documentoFiscal } from "@gestor-financeiro/db/schema/fiscal";
 import {
   erpConexao,
   integracaoLog,
@@ -21,7 +22,9 @@ import {
   and,
   eq,
   gt,
+  gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -317,8 +320,10 @@ export async function sincronizarConexao(
       return await fim({}, HORA);
     }
     const a = adaptadorDe(row, http);
+    const notas = plano.recursos.includes("fiscal");
     const dados = await a.importar({
-      notas: plano.recursos.includes("fiscal"),
+      notas,
+      ...(await jaTemos(org, row.erp, notas)),
     });
     // What the ERP sent lands only if the connection is still this run's:
     // the share lock holds off a reconnect or disconnect until commit.
@@ -411,7 +416,12 @@ type Escrita = { tx: Tx; organizationId: string; plano: Situacao };
 export async function gravar(
   c: Escrita,
   erp: Erp,
-  dados: { pessoas: PessoaErp[]; titulos: TituloErp[]; notas?: string[] },
+  dados: {
+    pessoas: PessoaErp[];
+    titulos: TituloErp[];
+    notas?: string[];
+    canceladas?: string[];
+  },
   /** contaDe() of the credentials that listed them. */
   conta: string,
 ) {
@@ -657,7 +667,9 @@ export async function gravar(
     falhas.push(
       `${semCategoria.length} ${semCategoria.length === 1 ? "categoria do ERP sem conta" : "categorias do ERP sem conta"} de mesmo nome no plano de contas (ex.: ${semCategoria[0]}): títulos ficaram sem categoria`,
     );
-  const notas = await gravarNotas(c, erp, dados.notas ?? [], falhas);
+  const notas =
+    (await gravarNotas(c, erp, dados.notas ?? [], falhas)) +
+    (await cancelarNotas(c, erp, dados.canceladas ?? []));
   return {
     pessoas: gravadas.size,
     titulos: gravados,
@@ -665,6 +677,62 @@ export async function gravar(
     notas,
     falhas,
   };
+}
+
+/**
+ * What the ERP need not send again: this connector's títulos already
+ * categorized or closed in Konto, and the NF-e keys of the last months.
+ */
+async function jaTemos(org: string, erp: string, notas: boolean) {
+  return withTenant(org, async (tx) => ({
+    pular: new Set(
+      (
+        await tx
+          .select({ ext: titulo.externoId })
+          .from(titulo)
+          .where(
+            and(
+              eq(titulo.erpOrigem, erp),
+              or(
+                isNotNull(titulo.contaId),
+                isNotNull(titulo.pagoEm),
+                isNotNull(titulo.canceladoEm),
+              ),
+            ),
+          )
+      ).map((t) => t.ext as string),
+    ),
+    chaves: new Set(
+      notas
+        ? (
+            await tx
+              .select({ chave: documentoFiscal.chave })
+              .from(documentoFiscal)
+              .where(gte(documentoFiscal.emissao, sql`current_date - 120`))
+          ).map((d) => d.chave)
+        : [],
+    ),
+  }));
+}
+
+/**
+ * NF-e the ERP reports cancelled, by key. Only notes that ERP brought:
+ * an uploaded XML waits for its own cancellation event.
+ */
+async function cancelarNotas(c: Escrita, erp: Erp, chaves: string[]) {
+  if (!chaves.length || !c.plano.recursos.includes("fiscal")) return 0;
+  const r = await c.tx
+    .update(documentoFiscal)
+    .set({ canceladaEm: new Date() })
+    .where(
+      and(
+        inArray(documentoFiscal.chave, chaves),
+        eq(documentoFiscal.origem, erp),
+        isNull(documentoFiscal.canceladaEm),
+      ),
+    )
+    .returning({ id: documentoFiscal.id });
+  return r.length;
 }
 
 /** Lower case, no accents or extra spaces: "Água  e Luz" = "agua e luz". */
