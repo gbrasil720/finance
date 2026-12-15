@@ -250,11 +250,11 @@ export function PrimeirosPassos() {
         situacao === "concluido" && s.usar && !s.exemplo && s.informado
           ? {
               saldo: s.saldo,
-              contas: s.linhas.map(({ nome, valor, dia }) => ({
-                nome,
-                valor,
-                dia,
-              })),
+              // A row left half-typed (reached back through the stepper)
+              // stays out rather than failing the whole save.
+              contas: s.linhas
+                .filter((l) => l.valor > 0 && diaValido(l.dia))
+                .map(({ nome, valor, dia }) => ({ nome, valor, dia })),
             }
           : undefined;
       await client.onboarding
