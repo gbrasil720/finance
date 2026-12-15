@@ -241,6 +241,19 @@ for (const [width, height] of [
         () => document.documentElement.scrollHeight <= innerHeight + 1,
       ),
     ).toBe(true);
+    if (width > 960) {
+      // The bottom bar ends before the lighthouse (lamp at x 1298 of 1600
+      // in the art), leaving it free.
+      const { fim, farol } = await page.evaluate(() => {
+        const arte = document.querySelector(".coast")?.getBoundingClientRect();
+        const barra = document.querySelector("#terms")?.getBoundingClientRect();
+        return {
+          fim: barra?.right ?? 0,
+          farol: (arte?.left ?? 0) + ((arte?.width ?? 0) * 1298) / 1600,
+        };
+      });
+      expect(fim).toBeLessThan(farol - 30);
+    }
     await shot(page, width, "09-plano");
     if (width < 961) {
       await page.getByRole("button", { name: "Mostrar Essencial" }).click();

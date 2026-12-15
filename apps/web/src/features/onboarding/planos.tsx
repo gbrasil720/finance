@@ -171,10 +171,8 @@ export function Planos({
           <Back />
           Voltar
         </button>
-        <span>
-          14 dias grátis com tudo liberado · sem cartão · Fiscal à parte após o
-          teste
-        </span>
+        {/* Short enough to end before the lighthouse at 1440 px. */}
+        <span>14 dias grátis · sem cartão · Fiscal à parte após o teste</span>
         <button
           type="button"
           className="link"
