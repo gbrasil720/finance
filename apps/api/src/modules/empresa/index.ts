@@ -70,8 +70,28 @@ const titulo = (v: string | null) =>
     ? v
         .toLowerCase()
         .replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase())
-        .replace(/ (D[aeo]s?|E) /g, (c) => c.toLowerCase())
+        .replace(/(?<= )(D[aeo]s?|E)(?= )/g, (c) => c.toLowerCase())
     : null;
+
+/** Company-type suffixes as they are written, whatever the case. */
+const siglas: Record<string, string> = {
+  ltda: "Ltda",
+  "ltda.": "Ltda.",
+  me: "ME",
+  epp: "EPP",
+  eireli: "EIRELI",
+  "s.a.": "S.A.",
+  "s.a": "S.A.",
+  sa: "S.A.",
+  "s/a": "S/A",
+  "s/s": "S/S",
+};
+/** "ALFA COMERCIO LTDA - ME" → "Alfa Comercio Ltda - ME". */
+const nomeEmpresa = (v: string | null) =>
+  titulo(v)
+    ?.split(" ")
+    .map((w) => siglas[w.toLowerCase()] ?? w)
+    .join(" ") ?? "";
 
 /**
  * The lookup as the first steps show it, every field optional. Null when the
@@ -91,8 +111,8 @@ export function dadosCnpj(cnpj: string, bruto: unknown) {
     .slice(0, 60);
   return {
     cnpj,
-    razaoSocial: d.razao_social ?? "",
-    nomeFantasia: d.nome_fantasia ?? "",
+    razaoSocial: nomeEmpresa(d.razao_social),
+    nomeFantasia: nomeEmpresa(d.nome_fantasia),
     regimeSugerido: d.opcao_pelo_mei
       ? ("mei" as const)
       : d.opcao_pelo_simples

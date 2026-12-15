@@ -56,8 +56,8 @@ describe.skipIf(!url)("empresa", () => {
     const f = responde(alfa);
     expect(await consultar("11.222.333/0001-81")).toEqual({
       cnpj: "11222333000181",
-      razaoSocial: "ALFA COMERCIO LTDA",
-      nomeFantasia: "ALFA COMERCIO",
+      razaoSocial: "Alfa Comercio Ltda",
+      nomeFantasia: "Alfa Comercio",
       regimeSugerido: "simples",
       porte: "pequeno",
       cnae: "4712-1/00",
@@ -77,6 +77,22 @@ describe.skipIf(!url)("empresa", () => {
     expect(String(f.mock.calls[0]?.[0])).toBe(
       "https://brasilapi.com.br/api/cnpj/v1/11222333000181",
     );
+  });
+
+  test("writes company names in title case, suffixes as registered", async () => {
+    for (const [de, para] of [
+      [
+        "PADARIA DO JOAO E DA MARIA LTDA - ME",
+        "Padaria do Joao e da Maria Ltda - ME",
+      ],
+      ["BETA INDUSTRIA S.A.", "Beta Industria S.A."],
+      ["GAMA SERVICOS EIRELI EPP", "Gama Servicos EIRELI EPP"],
+      ["DELTA S/A", "Delta S/A"],
+    ]) {
+      const { dadosCnpj } = await import("./modules/empresa");
+      const r = dadosCnpj("", { razao_social: de, nome_fantasia: de });
+      expect([r?.razaoSocial, r?.nomeFantasia]).toEqual([para, para]);
+    }
   });
 
   test("caps, drops or nulls whatever comes malformed", async () => {
