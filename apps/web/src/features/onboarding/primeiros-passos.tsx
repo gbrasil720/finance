@@ -799,9 +799,10 @@ function Consentimento({
       </div>
       <small aria-live="polite">
         {usar
-          ? `Saldo de ${dinheiro(saldo)} na Conta principal${
+          ? // The account is created only when the company has none yet.
+            `Conta principal com ${dinheiro(saldo)}, se ainda não houver conta${
               contas
-                ? ` e ${contas} ${contas === 1 ? "conta prevista" : "contas previstas"} por 12 meses`
+                ? `, e ${contas} ${contas === 1 ? "conta prevista" : "contas previstas"} por 12 meses`
                 : ""
             }. Você ajusta tudo depois.`
           : "Nada desta simulação é salvo na empresa."}
