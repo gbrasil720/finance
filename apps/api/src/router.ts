@@ -8,6 +8,7 @@ import { fluxoModule } from "./modules/fluxo";
 import { healthModule } from "./modules/health";
 import { integracaoModule } from "./modules/integracao";
 import { apiPublica } from "./modules/integracao/api";
+import { onboardingModule } from "./modules/onboarding";
 import { orcamentoModule } from "./modules/orcamento";
 import { pagarModule, receberModule } from "./modules/pagar";
 import { relatoriosModule } from "./modules/relatorios";
@@ -27,6 +28,7 @@ export const appRouter = {
   relatorios: relatoriosModule,
   assinatura: assinaturaModule,
   integracao: integracaoModule,
+  onboarding: onboardingModule,
 };
 export type AppRouter = typeof appRouter;
 
