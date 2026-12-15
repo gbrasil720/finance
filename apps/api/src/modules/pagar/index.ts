@@ -39,7 +39,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 import { can, exige, orgProcedure } from "../../index";
-import { achou, log, referencia } from "../helpers";
+import { achou, fonteTitulo, log, referencia } from "../helpers";
 import { contaAtiva } from "../tesouraria";
 import { hojeBR, somarDias, somarMeses, statusDe } from "./datas";
 import {
@@ -222,6 +222,7 @@ function titulos(natureza: Natureza) {
           retencoes,
           // Set on a withholding guide: the título it was withheld from.
           origem: ret.origens.get(t.id) ?? null,
+          fonte: fonteTitulo(t),
         };
       });
     });

@@ -5,6 +5,14 @@
 // Payments: LancarPagamento/LancarRecebimento with codigo_baixa_integracao
 // (string20, "não pode repetir"), undone by CancelarPagamento/
 // CancelarRecebimento with the same code.
+//
+// Phase 2, from the same docs: each conta carries codigo_categoria (empty
+// when split; then categorias[]) and distribuicao[] {cCodDep, cDesDep}
+// (departamentos = cost centres), in the list itself. ListarCategorias
+// (geral/categorias) names the codes. NF-e issued: ListarNF
+// (produtos/nfconsultar, nfCadastro[] with compl.nIdNF/cChaveNFe and
+// ide.dCan when cancelled) and ObterNfe (produtos/dfedocs, cXmlNfe).
+// Received notes (produtos/recebimentonfe) have no XML: left out.
 import {
   type Adaptador,
   type Baixa,
@@ -17,6 +25,9 @@ import {
   type Http,
   idNoErp,
   ler,
+  MAX_NFE,
+  motivo,
+  type Pedido,
   type PessoaErp,
   paginar,
   type TituloErp,
@@ -54,7 +65,18 @@ type ContaOmie = {
   numero_documento?: string;
   status_titulo?: string;
   observacao?: string;
+  codigo_categoria?: string;
+  categorias?: { codigo_categoria?: string }[];
+  distribuicao?: { cCodDep?: string; cDesDep?: string }[];
 };
+
+type NfOmie = {
+  compl?: { nIdNF?: number; cChaveNFe?: string };
+  ide?: { dCan?: string };
+};
+
+// NF-e of the last 90 days each sync; older ones go by XML upload.
+const DIAS_NFE = 90;
 
 export function omie(c: CredOmie, http: Http): Adaptador {
   async function chamar<T>(caminho: string, call: string, param: object) {
@@ -112,10 +134,11 @@ export function omie(c: CredOmie, http: Http): Adaptador {
     extra: object = {},
   ) =>
     paginar<T>(nomeLista[campo] ?? campo, truncados, async (pagina) => {
+      // Omie refuses tags a call does not know: the extra filters are each
+      // call's own.
       const r = await chamar<Pagina & Record<string, T[]>>(caminho, call, {
         pagina,
         registros_por_pagina: 100,
-        apenas_importado_api: "N",
         ...extra,
       });
       if (!r) return { itens: [], proxima: false };
@@ -128,8 +151,11 @@ export function omie(c: CredOmie, http: Http): Adaptador {
     clientes_cadastro: "clientes e fornecedores",
     conta_pagar_cadastro: "contas a pagar",
     conta_receber_cadastro: "contas a receber",
+    categoria_cadastro: "categorias",
+    nfCadastro: "notas fiscais",
   };
   const contas = {
+    apenas_importado_api: "N",
     exibir_obs: "S",
     ordenar_por: "DATA_ALTERACAO",
     ordem_descrescente: "S",
@@ -151,9 +177,15 @@ export function omie(c: CredOmie, http: Http): Adaptador {
   };
 
   const tituloDe =
-    (natureza: "pagar" | "receber") =>
+    (natureza: "pagar" | "receber", categorias?: Map<string, string>) =>
     (x: ContaOmie): TituloErp => {
       const st = (x.status_titulo ?? "").toUpperCase();
+      // Split across categories or departments: Konto keeps one of each,
+      // so a split leaves it empty rather than picking one.
+      const cats = x.codigo_categoria
+        ? [x.codigo_categoria]
+        : (x.categorias ?? []).map((k) => k.codigo_categoria);
+      const deps = x.distribuicao ?? [];
       return {
         externoId: `omie:${natureza === "pagar" ? "cp" : "cr"}:${chave(x.codigo_lancamento_omie)}`,
         natureza,
@@ -168,6 +200,10 @@ export function omie(c: CredOmie, http: Http): Adaptador {
           ? `omie:${chave(x.codigo_cliente_fornecedor)}`
           : undefined,
         documento: x.numero_documento || undefined,
+        categoria:
+          cats.length === 1 ? categorias?.get(String(cats[0])) : undefined,
+        centroCusto:
+          deps.length === 1 ? deps[0]?.cDesDep?.trim() || undefined : undefined,
         // ponytail: PAGTO PARCIAL stays open for the full amount; the
         // remainder is not split out.
         situacao:
@@ -179,6 +215,54 @@ export function omie(c: CredOmie, http: Http): Adaptador {
       };
     };
 
+  /**
+   * NF-e issued in the last DIAS_NFE days: XML of those Konto lacks,
+   * cancelled ones by key.
+   */
+  async function nfes(pedido: Pedido, truncados: string[], avisos: string[]) {
+    const hoje = new Date();
+    const de = new Date(hoje.getTime() - DIAS_NFE * 86_400_000);
+    const br = (d: Date) => diaBr(d.toISOString().slice(0, 10));
+    const lista = await listar<NfOmie>(
+      "produtos/nfconsultar",
+      "ListarNF",
+      "nfCadastro",
+      truncados,
+      { dEmiInicial: br(de), dEmiFinal: br(hoje), tpNF: "1" },
+    );
+    const notas: string[] = [];
+    const canceladas: string[] = [];
+    let falhas = 0;
+    let baixadas = 0;
+    for (const n of lista) {
+      const chave = String(n.compl?.cChaveNFe ?? "");
+      if (n.ide?.dCan?.trim()) {
+        if (/^\d{44}$/.test(chave)) canceladas.push(chave);
+        continue;
+      }
+      if (!n.compl?.nIdNF || pedido.chaves?.has(chave)) continue;
+      if (baixadas++ >= MAX_NFE) continue;
+      // One note that fails is skipped, not the sync.
+      const r = await chamar<{ cXmlNfe?: string }>(
+        "produtos/dfedocs",
+        "ObterNfe",
+        { nIdNfe: n.compl.nIdNF },
+      ).catch(() => {
+        falhas++;
+        return null;
+      });
+      const xml = r?.cXmlNfe?.trim();
+      if (xml?.startsWith("<")) notas.push(xml);
+    }
+    if (baixadas > MAX_NFE)
+      avisos.push(
+        `NF-e lidas: ${MAX_NFE} de ${baixadas}; as demais vêm nas próximas sincronizações`,
+      );
+    if (falhas)
+      avisos.push(`${falhas} NF-e do Omie não lida(s) nesta sincronização`);
+    return { notas, canceladas };
+  }
+
   return {
     async testar() {
       await chamar("geral/clientes", "ListarClientes", {
@@ -189,14 +273,41 @@ export function omie(c: CredOmie, http: Http): Adaptador {
       return "Conectado ao Omie";
     },
 
-    async importar() {
+    async importar(pedido?: Pedido) {
       const truncados: string[] = [];
+      const avisos: string[] = [];
+      // Optional data: a failure is a warning, never a failed sync.
+      const opcional = async <T>(nome: string, fn: () => Promise<T>) => {
+        try {
+          return await fn();
+        } catch (e) {
+          avisos.push(`${nome} não lidas: ${motivo(e)}`);
+          return undefined;
+        }
+      };
       const clientes = await listar<ClienteOmie>(
         "geral/clientes",
         "ListarClientes",
         "clientes_cadastro",
         truncados,
+        { apenas_importado_api: "N" },
       );
+      const categorias = pedido
+        ? await opcional("Categorias", async () => {
+            const lista = await listar<{ codigo?: string; descricao?: string }>(
+              "geral/categorias",
+              "ListarCategorias",
+              "categoria_cadastro",
+              truncados,
+            );
+            return new Map(
+              lista.map((k) => [String(k.codigo), (k.descricao ?? "").trim()]),
+            );
+          })
+        : undefined;
+      const notas = pedido?.notas
+        ? await opcional("Notas fiscais", () => nfes(pedido, truncados, avisos))
+        : undefined;
       const pagar = await listar<ContaOmie>(
         "financas/contapagar",
         "ListarContasPagar",
@@ -214,10 +325,13 @@ export function omie(c: CredOmie, http: Http): Adaptador {
       return {
         pessoas: clientes.filter((x) => x.inativo !== "S").map(pessoaDe),
         titulos: [
-          ...pagar.map(tituloDe("pagar")),
-          ...receber.map(tituloDe("receber")),
+          ...pagar.map(tituloDe("pagar", categorias)),
+          ...receber.map(tituloDe("receber", categorias)),
         ],
         truncados,
+        notas: notas?.notas,
+        canceladas: notas?.canceladas,
+        avisos,
       };
     },
 

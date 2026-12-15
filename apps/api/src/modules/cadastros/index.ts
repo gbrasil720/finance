@@ -143,7 +143,13 @@ const pessoaModule = {
       const validas = input.linhas.flatMap((linha, i) => {
         const r = pessoaInput.safeParse(linha);
         if (r.success)
-          return [{ ...r.data, organizationId: context.organizationId }];
+          return [
+            {
+              ...r.data,
+              organizationId: context.organizationId,
+              origem: "planilha",
+            },
+          ];
         erros.push({
           linha: i + 1,
           motivo: r.error.issues[0]?.message ?? "Inválida",

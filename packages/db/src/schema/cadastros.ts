@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   pgTable,
   text,
   timestamp,
@@ -36,8 +37,15 @@ export const pessoa = pgTable(
     telefone: text("telefone"),
     // Id in the company's ERP, for idempotent upserts through the API.
     externoId: text("externo_id"),
+    // Where it came from: an ERP connector (bling, omie, totvs, sap), the
+    // public API or a spreadsheet import. Null: typed in Konto.
+    origem: text("origem"),
   },
   (t) => [
+    check(
+      "pessoa_origem",
+      sql`${t.origem} in ('bling', 'omie', 'totvs', 'sap', 'api', 'planilha')`,
+    ),
     uniqueIndex("pessoa_org_externo_uidx")
       .on(t.organizationId, t.externoId)
       .where(sql`${t.externoId} is not null`),

@@ -32,6 +32,10 @@ export type TituloErp = {
   pessoa?: string;
   documento?: string;
   situacao: "aberto" | "pago" | "cancelado";
+  /** The ERP's category name: matched by name to Konto's plano de contas. */
+  categoria?: string;
+  /** The ERP's cost centre name: created in Konto when missing. */
+  centroCusto?: string;
 };
 
 /**
@@ -82,12 +86,28 @@ export type Importacao = {
   titulos: TituloErp[];
   // Lists cut at MAX_PAGINAS (shown as "último erro").
   truncados: string[];
+  /** Authorized NF-e XML (procNFe) and cancellation events, as issued. */
+  notas?: string[];
+  /** Access keys of NF-e the ERP reports cancelled (no event XML). */
+  canceladas?: string[];
+  /** Data left out without failing the sync (a missing scope, say). */
+  avisos?: string[];
+};
+
+/** What a sync asks for besides cadastros and títulos. */
+export type Pedido = {
+  /** The company has the fiscal add-on: bring NF-e XML too. */
+  notas: boolean;
+  /** Títulos Konto needs nothing more about (categorized, settled). */
+  pular?: Set<string>;
+  /** NF-e keys already in Konto: their XML is not fetched again. */
+  chaves?: Set<string>;
 };
 
 export type Adaptador = {
   /** Checks the credentials with one cheap call; returns a short note. */
   testar(): Promise<string>;
-  importar(): Promise<Importacao>;
+  importar(pedido?: Pedido): Promise<Importacao>;
   /** Absent when the ERP (or this company's setup) takes no payments back. */
   baixar?: (b: Baixa) => Promise<{ baixaId: string | null }>;
   /** Undoes a payment sent before. Absent: the ERP has no API for it. */
@@ -124,6 +144,14 @@ export const semBarra = (url: string) => url.replace(/\/+$/, "");
 
 // Lists stop here: a sync never pages forever through a huge account.
 export const MAX_PAGINAS = 50;
+// ponytail: NF-e XML downloads per sync (one request each), so a busy
+// quarter never outlasts the lease; the rest come in the next syncs, as
+// notes Konto already has are skipped.
+export const MAX_NFE = 100;
+
+/** Optional data's error as a warning line: never fails the sync. */
+export const motivo = (e: unknown) =>
+  e instanceof ErroErp ? e.message : "falha de comunicação";
 
 /** 20 characters (Omie's codigo_baixa_integracao), stable per marker. */
 export const codigoBaixa = (marcaId: string) =>

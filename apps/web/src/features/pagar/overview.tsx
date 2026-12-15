@@ -10,6 +10,12 @@ import { Input } from "@gestor-financeiro/ui/components/input";
 import { Label } from "@gestor-financeiro/ui/components/label";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import {
+  fonteDe,
+  SourceBadge,
+  type SourceChoice,
+  SourceFilter,
+} from "@/features/company/source-badge";
 import { client } from "@/utils/orpc";
 import { Retry } from "../company/common";
 import { iso, Money } from "../tesouraria/shared";
@@ -141,6 +147,7 @@ export function Bills(props: Props) {
   const receiving = natureza === "receber";
   const statuses = badges(receiving);
   const [portfolio, showPortfolio] = useState(false);
+  const [source, setSource] = useState<SourceChoice>("all");
   const [current, setCurrent] = useState<Bill | null>();
   const [situacao, filter] = useState<keyof typeof filters>("abertas");
   const [de, from] = useState("");
@@ -159,11 +166,12 @@ export function Bills(props: Props) {
   const query = useQuery(list(situacao));
   const [operation, start] = useState<Operation>();
   const [ids, select] = useState<string[]>([]);
-  const selected =
-    query.data?.filter((row) => ids.includes(row.id) && isOpen(row)) ?? [];
+  const matches = (item: Bill) => source === "all" || fonteDe(item) === source;
+  const visible = query.data?.filter(matches) ?? [];
+  const selected = visible.filter((row) => ids.includes(row.id) && isOpen(row));
   const pending = selected.filter((row) => row.status === "aprovacao");
   const days = new Map<string, Bill[]>();
-  for (const bill of query.data ?? []) {
+  for (const bill of visible) {
     const group = days.get(bill.vencimento) ?? [];
     group.push(bill);
     days.set(bill.vencimento, group);
@@ -215,7 +223,7 @@ export function Bills(props: Props) {
         <Portfolio {...props} />
       ) : (
         <>
-          <Summary natureza={natureza} rows={open.data} />
+          <Summary natureza={natureza} rows={open.data?.filter(matches)} />
           {receiving && <Credits company={company} />}
           <Card className="panel pay-filters">
             <div className="flex flex-wrap gap-2">
@@ -270,6 +278,14 @@ export function Bills(props: Props) {
                 />
               </Label>
             </div>
+            <SourceFilter
+              items={query.data ?? []}
+              value={source}
+              onChange={(next) => {
+                select([]);
+                setSource(next);
+              }}
+            />
           </Card>
           {invalid ? (
             <p role="alert">
@@ -331,7 +347,8 @@ export function Bills(props: Props) {
                           {row.descricao}
                           {row.parcelas > 1 &&
                             ` · Parcela ${row.parcela}/${row.parcelas}`}
-                        </strong>
+                        </strong>{" "}
+                        <SourceBadge item={row} />
                         <p>
                           {[
                             row.pessoa,

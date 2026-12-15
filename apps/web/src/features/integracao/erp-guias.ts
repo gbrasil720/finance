@@ -33,7 +33,12 @@ export type GuiaErp = {
   permissao: string;
   /** Checked against the official docs only: shown as Beta, import-only at first. */
   beta?: boolean;
-  passos: { titulo: string; texto: string[]; imagem?: ImagemPasso }[];
+  passos: {
+    escopos?: boolean;
+    titulo: string;
+    texto: string[];
+    imagem?: ImagemPasso;
+  }[];
   campos: CampoErp[];
   erros: { erro: string; solucao: string }[];
   fontes: { titulo: string; url: string }[];
@@ -45,7 +50,7 @@ export const guiasErp: GuiaErp[] = [
     nome: "Omie",
     resumo:
       "Conecta com duas chaves que o próprio Omie gera para a sua empresa: App Key e App Secret.",
-    traz: "Clientes e fornecedores, contas a pagar e contas a receber.",
+    traz: "Clientes, fornecedores e contas a pagar e a receber com categorias e centros de custo (departamentos). Com o add-on Fiscal, também importa NF-e emitidas.",
     devolve:
       "Pagamentos e recebimentos registrados no Konto viram baixa no título do Omie.",
     permissao:
@@ -149,7 +154,7 @@ export const guiasErp: GuiaErp[] = [
     nome: "Bling",
     resumo:
       "O Bling usa autorização (OAuth). Você cria um aplicativo particular no seu Bling, cola aqui o Client Id e o Client Secret e autoriza o Konto.",
-    traz: "Contatos, contas a pagar e contas a receber.",
+    traz: "Contatos e contas a pagar e a receber com categorias e histórico. Com o add-on Fiscal, também importa NF-e emitidas e de entrada.",
     devolve:
       "Pagamentos e recebimentos registrados no Konto viram baixa no Bling, no portador que você informar.",
     permissao:
@@ -198,9 +203,12 @@ export const guiasErp: GuiaErp[] = [
         },
       },
       {
+        escopos: true,
         titulo: "Marque as permissões (escopos)",
         texto: [
           "Em Escopos, marque Clientes e Fornecedores, Contas a Pagar e Contas a Receber.",
+          "Marque Categorias Receitas e Despesas para trazer a categoria de cada conta.",
+          "Se você tem o add-on Fiscal, marque também Notas Fiscais e Notas de Entrada para importar NF-e emitidas e de entrada.",
           "Abra Contas a Pagar e Contas a Receber e marque também Baixar Contas a Pagar e Baixar Contas a Receber: é assim que o Konto devolve as baixas.",
           "Marque Borderôs e, dentro dele, Exclusão de Borderô: assim o Konto desfaz no Bling uma baixa estornada aqui. Sem ela, o Konto avisa e você estorna no Bling.",
           "Clique em Adicionar e salve o aplicativo. Se mudar as permissões depois, o Bling cancela a autorização: volte aqui e clique em Autorizar de novo.",
@@ -275,9 +283,9 @@ export const guiasErp: GuiaErp[] = [
           "O Link de redirecionamento do aplicativo precisa ser idêntico ao mostrado aqui, sem barra a mais no fim.",
       },
       {
-        erro: "O Bling recusou as credenciais (HTTP 403)",
+        erro: "O Bling recusou o acesso (HTTP 403)",
         solucao:
-          "Falta permissão (escopo) no aplicativo. Marque Contatos, Contas a pagar e Contas a receber, salve e autorize de novo.",
+          "Adicione o escopo indicado no aplicativo do Bling e salve. A mudança cancela a autorização. Volte ao Konto e clique em Autorizar de novo.",
       },
       {
         erro: "Limite de requisições do Bling atingido",
@@ -495,3 +503,15 @@ export const guiasErp: GuiaErp[] = [
     ],
   },
 ];
+
+export function avisosErp(erp: ErpId, mensagem?: string | null) {
+  const escopos = new Set<string>();
+  const outros = [];
+  for (const aviso of mensagem?.split(" · ") ?? []) {
+    const nome =
+      erp === "bling" && aviso.match(/adicione o escopo "([^"]+)"/i)?.[1];
+    if (nome) escopos.add(nome);
+    else outros.push(aviso);
+  }
+  return { escopos: [...escopos], erro: outros.join(" · ") };
+}

@@ -1,0 +1,2 @@
+ALTER TABLE "documento_fiscal" ADD COLUMN "origem" text;--> statement-breakpoint
+ALTER TABLE "documento_fiscal" ADD CONSTRAINT "documento_fiscal_origem" CHECK ("documento_fiscal"."origem" in ('bling', 'omie', 'totvs', 'sap'));

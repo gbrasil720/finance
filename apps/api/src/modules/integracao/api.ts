@@ -285,10 +285,16 @@ export async function gravarPessoa(
   c: Escrita,
   ext: string,
   dados: z.infer<typeof pessoaInput>,
+  /** The connector's ERP, or "api" for the public API. */
+  origem: string,
 ) {
   // Same id, or the same CPF/CNPJ already registered by hand.
   const [atual] = await c.tx
-    .select({ id: pessoa.id })
+    .select({
+      id: pessoa.id,
+      externoId: pessoa.externoId,
+      origem: pessoa.origem,
+    })
     .from(pessoa)
     .where(
       or(
@@ -306,6 +312,13 @@ export async function gravarPessoa(
     email: dados.email ?? null,
     telefone: dados.telefone ?? null,
     externoId: ext,
+    // Where the record was born: one typed or imported from a spreadsheet
+    // and adopted by CPF/CNPJ keeps its origin. Only the ERP's own record
+    // without one (written before the column existed) gets it.
+    origem:
+      !atual || (atual.externoId === ext && !atual.origem)
+        ? origem
+        : atual.origem,
   };
   const [row] = await unico(
     atual
@@ -329,6 +342,9 @@ export async function gravarPessoa(
  * connectors): an update only sets, and only compares, the fields the ERP
  * sent; what the company filled in Konto (category, cost centre, notes) stays.
  */
+/** Fields whose change keeps the approval: they do not change the payment. */
+const semReaprovar = new Set<string>(["descricao", "contaId", "centroCustoId"]);
+
 export async function gravarTitulo(
   c: Escrita,
   input: z.infer<typeof tituloInput> & { externoId: string },
@@ -337,8 +353,14 @@ export async function gravarTitulo(
     parcial = false,
     importado,
     descricaoProvisoria = false,
+    soPreencher = false,
   }: {
     parcial?: boolean;
+    /**
+     * Category and cost centre fill an existing título only while empty:
+     * one picked in Konto is never replaced by the ERP's.
+     */
+    soPreencher?: boolean;
     /**
      * The ERP sent a placeholder (Bling's list has no history): it names a
      * new título, and leaves an existing one's description as it is now.
@@ -380,8 +402,10 @@ export async function gravarTitulo(
       competencia: input.competencia !== undefined,
       documento: input.documento !== undefined,
       observacao: input.observacao !== undefined,
-      contaId: input.conta !== undefined,
-      centroCustoId: input.centroCusto !== undefined,
+      contaId: input.conta !== undefined && !(soPreencher && atual.contaId),
+      centroCustoId:
+        input.centroCusto !== undefined &&
+        !(soPreencher && atual.centroCustoId),
       pessoaId: input.pessoa !== undefined,
     };
     const campos = (Object.keys(dados) as (keyof typeof dados)[]).filter(
@@ -401,9 +425,11 @@ export async function gravarTitulo(
     // The ERP sends the gross amount and knows no guides.
     if (await temRetencao(c.tx, atual.id))
       throw new ORPCError("CONFLICT", { message: comRetencoes });
-    // Like an edit in the app, any real change voids the approval (the
-    // supplier or boleto could be swapped); an identical resend does not.
-    const reaprovar = campos.some((k) => dados[k] !== atual[k]);
+    const mudou = campos.filter((k) => dados[k] !== atual[k]);
+    // A change that could swap what gets paid (amount, due date, supplier,
+    // document) voids the approval; classification and the label do not:
+    // a sync filling the category or Bling's real history keeps it.
+    const reaprovar = mudou.some((k) => !semReaprovar.has(k));
     if (
       importado &&
       (atual.erpOrigem !== importado.erp || atual.erpConta !== importado.conta)
@@ -416,10 +442,14 @@ export async function gravarTitulo(
         .set({ erpOrigem: importado.erp, erpConta: importado.conta })
         .where(eq(titulo.id, atual.id));
     }
-    if (!reaprovar) return saida(atual);
+    if (!mudou.length) return saida(atual);
     const [row] = await c.tx
       .update(titulo)
-      .set({ ...novos, requerAprovacao, aprovadoEm: null, aprovadoPor: null })
+      .set(
+        reaprovar
+          ? { ...novos, requerAprovacao, aprovadoEm: null, aprovadoPor: null }
+          : novos,
+      )
       .where(eq(titulo.id, atual.id))
       .returning();
     await auditar(c, "editar", atual.id, {
@@ -473,7 +503,7 @@ export const apiPublica = {
     .input(z.object({ externoId: externoIdPublico }).and(pessoaInput))
     .handler(({ context, input: { externoId: ext, ...dados } }) =>
       registrar(context, "pessoa", ext, () =>
-        gravarPessoa(context, ext, dados),
+        gravarPessoa(context, ext, dados, "api"),
       ),
     ),
 

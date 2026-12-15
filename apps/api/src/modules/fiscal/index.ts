@@ -897,14 +897,19 @@ export const fiscalModule = {
     }),
 };
 
-async function importarUm(
+/**
+ * One XML file. Also used by the ERP connectors (no session; `origem` is the
+ * ERP the XML came from).
+ */
+export async function importarUm(
   context: {
     tx: Tx;
     organizationId: string;
     empresa: { cnpj: string };
-    session: { user: { id: string } };
+    session?: { user: { id: string } };
   },
   xml: string,
+  origem?: string,
 ): Promise<Omit<Resultado, "nome">> {
   const lido = lerNfse(xml) ?? lerNfe(xml);
   if (lido.tipo === "cancelamento") {
@@ -924,7 +929,7 @@ async function importarUm(
       .where(eq(documentoFiscal.id, doc.id));
     return { situacao: "cancelada" as const, modelo };
   }
-  if (lido.tipo === "nfse") return importarNfse(context, lido.nfse);
+  if (lido.tipo === "nfse") return importarNfse(context, lido.nfse, origem);
   const { nfe } = lido;
   const lado = ladoDaEmpresa(nfe, context.empresa.cnpj);
   if (!lado) {
@@ -961,7 +966,8 @@ async function importarUm(
       ibs: nfe.ibs,
       cbs: nfe.cbs,
       transporte: nfe.transporte,
-      userId: context.session.user.id,
+      userId: context.session?.user.id ?? null,
+      origem: origem ?? null,
     })
     .onConflictDoNothing()
     .returning({ id: documentoFiscal.id });
@@ -988,6 +994,7 @@ async function importarUm(
 async function importarNfse(
   context: Parameters<typeof importarUm>[0],
   n: Nfse,
+  origem?: string,
 ): Promise<Omit<Resultado, "nome">> {
   const lado = ladoNfse(n, context.empresa.cnpj);
   if (!lado) throw new Error("NFS-e não é desta empresa");
@@ -1033,7 +1040,8 @@ async function importarNfse(
       descontoIncondicionado: n.desconto,
       substituida: n.substituida,
       canceladaEm: substituta ? new Date() : null,
-      userId: context.session.user.id,
+      userId: context.session?.user.id ?? null,
+      origem: origem ?? null,
     })
     .onConflictDoNothing()
     .returning({ id: documentoFiscal.id });

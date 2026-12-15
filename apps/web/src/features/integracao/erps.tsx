@@ -1,4 +1,9 @@
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@gestor-financeiro/ui/components/alert";
+import {
   AlertDialog,
   AlertDialogClose,
   AlertDialogContent,
@@ -17,13 +22,14 @@ import {
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { Skeleton } from "@gestor-financeiro/ui/components/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type Ref, useRef, useState } from "react";
 import { toast } from "sonner";
 import { client } from "@/utils/orpc";
 import { Retry } from "../company/common";
 import { Integration } from "../company/icons";
 import { currency } from "../tesouraria/shared";
 import {
+  avisosErp,
   type ErpId,
   type GuiaErp,
   guiasErp,
@@ -114,7 +120,13 @@ function StepImage({ imagem: m }: { imagem: ImagemPasso }) {
   );
 }
 
-function Instructions({ guide: g }: { guide: GuiaErp }) {
+function Instructions({
+  guide: g,
+  scopesRef,
+}: {
+  guide: GuiaErp;
+  scopesRef: Ref<HTMLLIElement>;
+}) {
   return (
     <div className="grid min-w-0 content-start gap-4">
       <div>
@@ -138,6 +150,8 @@ function Instructions({ guide: g }: { guide: GuiaErp }) {
         {g.passos.map((step, i) => (
           <li
             key={step.titulo}
+            ref={step.escopos ? scopesRef : undefined}
+            tabIndex={step.escopos ? -1 : undefined}
             className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3"
           >
             <span className="grid size-6 place-items-center rounded-full bg-orange-50 text-sm font-medium text-orange-900">
@@ -205,6 +219,8 @@ function ErpCard({
   refresh: () => Promise<unknown>;
 }) {
   const { erp } = g;
+  const scopesRef = useRef<HTMLLIElement>(null);
+  const { escopos, erro } = avisosErp(erp, c?.ultimoErro);
   const [open, setOpen] = useState(initialOpen);
   const [confirm, setConfirm] = useState(false);
   // The connection the admin reviewed: confirming binds to it, not to
@@ -348,9 +364,35 @@ function ErpCard({
               </AlertDialog>
             </div>
           )}
-          {c.ultimoErro && (
+          {escopos.length > 0 && (
+            <Alert className="min-w-0 gap-2 rounded-lg p-3 text-sm wrap-anywhere">
+              <AlertTitle>
+                {escopos.length === 1 ? "Falta o escopo" : "Faltam os escopos"}{" "}
+                {escopos.join(", ")} no aplicativo do Bling
+              </AlertTitle>
+              <AlertDescription>
+                Marque as permissões indicadas e salve no Bling. Depois, volte
+                ao Konto e clique em Autorizar de novo.
+              </AlertDescription>
+              <Button
+                variant="outline"
+                size="sm"
+                className="justify-self-start"
+                onClick={() => {
+                  setOpen(true);
+                  requestAnimationFrame(() => {
+                    scopesRef.current?.focus({ preventScroll: true });
+                    scopesRef.current?.scrollIntoView({ block: "start" });
+                  });
+                }}
+              >
+                Ver passo de escopos
+              </Button>
+            </Alert>
+          )}
+          {erro && (
             <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
-              {c.ultimoErro}
+              {erro}
             </div>
           )}
           {c.aConferir.length > 0 && (
@@ -610,7 +652,7 @@ function ErpCard({
                 </Button>
               </form>
             </div>
-            <Instructions guide={g} />
+            <Instructions guide={g} scopesRef={scopesRef} />
           </div>
         </>
       )}

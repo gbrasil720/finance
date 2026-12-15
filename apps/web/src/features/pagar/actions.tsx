@@ -16,6 +16,7 @@ import { Label } from "@gestor-financeiro/ui/components/label";
 import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { SourceBadge } from "@/features/company/source-badge";
 import { Retry, useAction } from "../company/common";
 import { Footer, Modal } from "../company/modal";
 import {
@@ -130,7 +131,8 @@ export function ActionDialog({
   const summary = (
     <strong className="pay-description">
       {rows.length === 1 ? rows[0]?.descricao : `${rows.length} contas`} ·{" "}
-      <Money value={total(rows)} />
+      <Money value={total(rows)} />{" "}
+      {rows.length === 1 && rows[0] && <SourceBadge item={rows[0]} />}
     </strong>
   );
   async function finish() {

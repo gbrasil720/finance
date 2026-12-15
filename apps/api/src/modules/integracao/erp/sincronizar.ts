@@ -4,8 +4,13 @@ import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import { planoDaEmpresa } from "@gestor-financeiro/auth/plano-empresa";
 import type { Situacao } from "@gestor-financeiro/auth/planos";
 import { db } from "@gestor-financeiro/db";
-import { member } from "@gestor-financeiro/db/schema/auth";
-import { pessoa } from "@gestor-financeiro/db/schema/cadastros";
+import { member, organization } from "@gestor-financeiro/db/schema/auth";
+import {
+  centroCusto,
+  conta,
+  pessoa,
+} from "@gestor-financeiro/db/schema/cadastros";
+import { documentoFiscal } from "@gestor-financeiro/db/schema/fiscal";
 import {
   erpConexao,
   integracaoLog,
@@ -17,7 +22,9 @@ import {
   and,
   eq,
   gt,
+  gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -26,6 +33,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { pessoaInput } from "../../cadastros";
+import { importarUm } from "../../fiscal";
 import { gravarPessoa, gravarTitulo, tituloInput } from "../api";
 import { pedir } from "../webhooks";
 import {
@@ -312,7 +320,12 @@ export async function sincronizarConexao(
       return await fim({}, HORA);
     }
     const a = adaptadorDe(row, http);
-    const dados = await a.importar();
+    // No CNPJ on the company: every XML would be refused, so none is asked.
+    const notas = plano.recursos.includes("fiscal") && !!(await cnpjDe(org));
+    const dados = await a.importar({
+      notas,
+      ...(await jaTemos(org, row.erp, notas)),
+    });
     // What the ERP sent lands only if the connection is still this run's:
     // the share lock holds off a reconnect or disconnect until commit.
     const r = await withTenant(org, async (tx) => {
@@ -352,11 +365,14 @@ export async function sincronizarConexao(
       `${r.pessoas} cadastros`,
       `${r.titulos} títulos`,
       r.cancelados ? `${r.cancelados} cancelados` : "",
+      r.notas ? `${r.notas} notas` : "",
+      r.outroCnpj ? `${r.outroCnpj} NF-e de outro CNPJ ignoradas` : "",
       b.enviadas ? `${b.enviadas} baixas enviadas` : "",
     ]
       .filter(Boolean)
       .join(", ");
     const partes = [
+      ...(dados.avisos ?? []),
       dados.truncados.length
         ? `Lista grande demais, lidas só as ${MAX_PAGINAS} primeiras páginas de: ${dados.truncados.join(", ")}`
         : "",
@@ -402,7 +418,12 @@ type Escrita = { tx: Tx; organizationId: string; plano: Situacao };
 export async function gravar(
   c: Escrita,
   erp: Erp,
-  dados: { pessoas: PessoaErp[]; titulos: TituloErp[] },
+  dados: {
+    pessoas: PessoaErp[];
+    titulos: TituloErp[];
+    notas?: string[];
+    canceladas?: string[];
+  },
   /** contaDe() of the credentials that listed them. */
   conta: string,
 ) {
@@ -513,7 +534,7 @@ export async function gravar(
       continue;
     }
     const r = await tentar(p.nome, (tx) =>
-      gravarPessoa({ ...c, tx }, p.externoId, ok),
+      gravarPessoa({ ...c, tx }, p.externoId, ok, erp),
     );
     if (r) gravadas.add(p.externoId);
   }
@@ -528,6 +549,7 @@ export async function gravar(
           pagoEm: titulo.pagoEm,
           canceladoEm: titulo.canceladoEm,
           erpConta: titulo.erpConta,
+          centroCustoId: titulo.centroCustoId,
         })
         .from(titulo)
         .where(
@@ -552,6 +574,22 @@ export async function gravar(
           ),
         )
     ).map((r) => r.id),
+  );
+  // Only títulos about to be written are classified: a skipped one (paid,
+  // cancelled, another account, cost centre already chosen) must not bring
+  // back a cost centre the company deleted.
+  const { contas, centros, semCategoria } = await classificacao(
+    c,
+    titulos.filter((t) => {
+      const local = locais.get(t.externoId);
+      return (
+        t.situacao === "aberto" &&
+        !(local?.erpConta && local.erpConta !== conta) &&
+        !(local && (local.pagoEm || local.canceladoEm)) &&
+        !(local && comRetencao.has(local.id))
+      );
+    }),
+    (t) => !locais.get(t.externoId)?.centroCustoId,
   );
   let gravados = 0;
   let cancelados = 0;
@@ -613,6 +651,8 @@ export async function gravar(
       competencia: t.competencia,
       pessoa: pessoa && gravadas.has(pessoa) ? pessoa : undefined,
       documento: t.documento?.slice(0, 60),
+      conta: contas.get(normal(t.categoria)),
+      centroCusto: centros.get(normal(t.centroCusto)),
     });
     if (!input.success) {
       falhas.push(
@@ -631,6 +671,7 @@ export async function gravar(
           // Read under the título's lock, not from the earlier read: an
           // edit made meanwhile is neither reverted nor taken as a change.
           descricaoProvisoria: t.descricaoProvisoria,
+          soPreencher: true,
         },
       ),
     );
@@ -640,7 +681,193 @@ export async function gravar(
     falhas.push(
       `${deOutraConta} títulos com o mesmo id de outra conta do ERP conectada antes: mantidos como estavam`,
     );
-  return { pessoas: gravadas.size, titulos: gravados, cancelados, falhas };
+  if (semCategoria.length)
+    falhas.push(
+      `${semCategoria.length} ${semCategoria.length === 1 ? "categoria do ERP sem conta" : "categorias do ERP sem conta"} de mesmo nome no plano de contas (ex.: ${semCategoria[0]}): títulos ficaram sem categoria`,
+    );
+  const nf = await gravarNotas(c, erp, dados.notas ?? [], falhas);
+  return {
+    pessoas: gravadas.size,
+    titulos: gravados,
+    cancelados,
+    notas: nf.n + (await cancelarNotas(c, erp, dados.canceladas ?? [])),
+    outroCnpj: nf.outroCnpj,
+    falhas,
+  };
+}
+
+/**
+ * What the ERP need not send again: this connector's títulos already
+ * categorized or closed in Konto, and the NF-e keys of the last months.
+ */
+async function jaTemos(org: string, erp: string, notas: boolean) {
+  return withTenant(org, async (tx) => ({
+    pular: new Set(
+      (
+        await tx
+          .select({ ext: titulo.externoId })
+          .from(titulo)
+          .where(
+            and(
+              eq(titulo.erpOrigem, erp),
+              or(
+                isNotNull(titulo.contaId),
+                isNotNull(titulo.pagoEm),
+                isNotNull(titulo.canceladoEm),
+              ),
+            ),
+          )
+      ).map((t) => t.ext as string),
+    ),
+    chaves: new Set(
+      notas
+        ? (
+            await tx
+              .select({ chave: documentoFiscal.chave })
+              .from(documentoFiscal)
+              .where(gte(documentoFiscal.emissao, sql`current_date - 120`))
+          ).map((d) => d.chave)
+        : [],
+    ),
+  }));
+}
+
+/**
+ * NF-e the ERP reports cancelled, by key. Only notes that ERP brought:
+ * an uploaded XML waits for its own cancellation event.
+ */
+async function cancelarNotas(c: Escrita, erp: Erp, chaves: string[]) {
+  if (!chaves.length || !c.plano.recursos.includes("fiscal")) return 0;
+  const r = await c.tx
+    .update(documentoFiscal)
+    .set({ canceladaEm: new Date() })
+    .where(
+      and(
+        inArray(documentoFiscal.chave, chaves),
+        eq(documentoFiscal.origem, erp),
+        isNull(documentoFiscal.canceladaEm),
+      ),
+    )
+    .returning({ id: documentoFiscal.id });
+  return r.length;
+}
+
+/** Lower case, no accents or extra spaces: "Água  e Luz" = "agua e luz". */
+const normal = (s?: string) =>
+  (s ?? "")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+/**
+ * The ERP's categories and cost centres, as Konto's. A category goes to the
+ * active plano de contas account with the same name; none, or more than one
+ * (ambiguous), leaves the título without category and is reported.
+ * ponytail: by name only; a per-company mapping screen if names diverge.
+ * Cost centres are just names in Konto: a missing one is created.
+ */
+async function classificacao(
+  { tx, organizationId }: Escrita,
+  titulos: TituloErp[],
+  semCentro: (t: TituloErp) => boolean,
+) {
+  const porNome = new Map<string, string[]>();
+  for (const k of await tx
+    .select({ codigo: conta.codigo, nome: conta.nome })
+    .from(conta)
+    .where(eq(conta.ativo, true))) {
+    porNome.set(normal(k.nome), [
+      ...(porNome.get(normal(k.nome)) ?? []),
+      k.codigo,
+    ]);
+  }
+  const contas = new Map<string, string>();
+  const semCategoria = new Set<string>();
+  for (const t of titulos) {
+    const n = normal(t.categoria);
+    if (!n || contas.has(n)) continue;
+    const achadas = porNome.get(n) ?? [];
+    if (achadas.length === 1) contas.set(n, achadas[0] as string);
+    else semCategoria.add((t.categoria as string).trim());
+  }
+
+  const nomes = new Map<string, string>();
+  for (const t of titulos.filter(semCentro)) {
+    const nome = t.centroCusto?.replace(/\s+/g, " ").trim().slice(0, 200);
+    if (nome) nomes.set(normal(nome), nome);
+  }
+  const existentes = nomes.size
+    ? await tx
+        .select({ nome: centroCusto.nome, ativo: centroCusto.ativo })
+        .from(centroCusto)
+    : [];
+  const ja = new Map(existentes.map((x) => [normal(x.nome), x]));
+  const novos = [...nomes].filter(([n]) => !ja.has(n)).map(([, nome]) => nome);
+  if (novos.length) {
+    await tx
+      .insert(centroCusto)
+      .values(novos.map((nome) => ({ organizationId, nome })))
+      .onConflictDoNothing();
+  }
+  const centros = new Map<string, string>();
+  for (const [n, nome] of nomes) {
+    const e = ja.get(n);
+    // Deactivated in Konto: the company chose not to use it.
+    if (e && !e.ativo) continue;
+    centros.set(n, e?.nome ?? nome);
+  }
+  return { contas, centros, semCategoria: [...semCategoria] };
+}
+
+/**
+ * NF-e XML from the ERP, through the fiscal import (same rules as an upload:
+ * a note already there is skipped, one of another company refused). Only
+ * with the fiscal add-on; each file in its own savepoint.
+ */
+async function gravarNotas(
+  c: Escrita,
+  erp: Erp,
+  xmls: string[],
+  falhas: string[],
+) {
+  let n = 0;
+  let outroCnpj = 0;
+  if (!xmls.length || !c.plano.recursos.includes("fiscal"))
+    return { n, outroCnpj };
+  const cnpj = await cnpjDe(c.organizationId);
+  if (!cnpj) return { n, outroCnpj };
+  const empresa = { cnpj };
+  // Cancellation events after the notes they cancel.
+  const ordem = [...xmls].sort(
+    (a, b) =>
+      Number(/<procEventoNFe/.test(a)) - Number(/<procEventoNFe/.test(b)),
+  );
+  for (const xml of ordem) {
+    try {
+      const r = await c.tx.transaction((tx) =>
+        importarUm({ tx, organizationId: c.organizationId, empresa }, xml, erp),
+      );
+      if (r.situacao === "importada" || r.situacao === "cancelada") n++;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      // Another CNPJ (a branch, say) comes back every sync: counted in the
+      // summary, never a failure that keeps the connection in error.
+      if (/não é desta empresa/.test(msg)) outroCnpj++;
+      else falhas.push(`NF-e: ${msg}`.slice(0, 200));
+    }
+  }
+  return { n, outroCnpj };
+}
+
+/** The company row is not a tenant table: read with the owner pool. */
+async function cnpjDe(org: string) {
+  const [o] = await db
+    .select({ cnpj: organization.cnpj })
+    .from(organization)
+    .where(eq(organization.id, org));
+  return o?.cnpj ?? null;
 }
 
 export { nomesErp };

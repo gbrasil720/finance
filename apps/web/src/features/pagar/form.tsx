@@ -8,6 +8,7 @@ import { Textarea } from "@gestor-financeiro/ui/components/textarea";
 import { useQuery } from "@tanstack/react-query";
 import { ScanLine } from "lucide-react";
 import { useRef, useState } from "react";
+import { SourceBadge } from "@/features/company/source-badge";
 import { client } from "@/utils/orpc";
 import { Retry, UserError, useAction } from "../company/common";
 import { Footer, Modal } from "../company/modal";
@@ -157,6 +158,7 @@ export function BillForm({
       close={close}
       title={`${bill ? "Editar" : "Nova"} conta a ${natureza}`}
     >
+      {bill && <SourceBadge item={bill} />}
       {options.isError ? (
         <Retry />
       ) : options.isPending ? (

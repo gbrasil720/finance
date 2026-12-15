@@ -173,6 +173,15 @@ describe.skipIf(!url)("cadastros", () => {
       a,
     );
     expect(again).toMatchObject({ importadas: 1, duplicadas: 2 });
+    // Rows from a spreadsheet say so; one typed in the app has no origem.
+    const lista = await call<
+      unknown,
+      { nome: string; origem: string | null }[]
+    >(c().pessoa.listar, {}, a);
+    expect(lista.find((p) => p.nome === "Novo sem doc")?.origem).toBe(
+      "planilha",
+    );
+    expect(lista.find((p) => p.nome === "Alfa Ltda")?.origem).toBeNull();
   });
 
   test("leitor reads but cannot write", async () => {
