@@ -93,6 +93,8 @@ for (const [width, height] of [
     await expect(
       page.getByRole("button", { name: "Pular e ir ao painel" }),
     ).toHaveCount(0);
+    // The person's own data only: no ready-made example.
+    await expect(page.getByRole("button", { name: /exemplo/i })).toHaveCount(0);
 
     // Empresa: a wrong check digit, then the lookup down, then found.
     await page.getByRole("button", { name: "Começar" }).click();
@@ -158,7 +160,7 @@ for (const [width, height] of [
     ).toBeVisible();
     await page.getByRole("button", { name: "Continuar", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveText(
-      "Informe o saldo, mesmo que seja zero, ou use o exemplo.",
+      "Informe o saldo, mesmo que seja zero.",
     );
     await shot(page, width, "01-saldo");
     await page.getByRole("button", { name: "R$ 20 mil" }).click();
@@ -294,9 +296,7 @@ for (const [width, height] of [
   });
 }
 
-test("without a CNPJ, from the example, and skipping to the panel", async ({
-  page,
-}) => {
+test("without a CNPJ, and skipping to the panel", async ({ page }) => {
   test.skip(
     !app || !log || !mockPort,
     "needs E2E_APP_URL, E2E_SERVER_LOG and E2E_BRASILAPI_PORT",
@@ -305,17 +305,8 @@ test("without a CNPJ, from the example, and skipping to the panel", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await newAccount(page, "onbsem");
 
-  // The example needs no company...
-  await page.getByRole("button", { name: "Usar exemplo" }).click();
-  await expect(
-    page.getByRole("heading", { name: "O caixa aperta em 05/01." }),
-  ).toBeVisible();
-  await expect(page.getByText("Exemplo fictício")).toBeVisible();
-  await expect(page.locator("#amount")).toHaveText("R$ 10.400,00");
-  // No consent to give: example values are never saved.
-  await expect(page.getByRole("radio")).toHaveCount(0);
-  // ...but one's own values start with it.
-  await page.getByRole("button", { name: "Usar meus valores" }).click();
+  // Nothing walks ahead of the company.
+  await page.getByRole("button", { name: "Começar" }).click();
   await expect(
     page.getByRole("heading", { name: "Qual é o CNPJ da sua empresa?" }),
   ).toBeVisible();
