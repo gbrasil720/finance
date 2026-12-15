@@ -18,6 +18,7 @@ import { recordAudit, type Tx, withTenant } from "@gestor-financeiro/db/tenant";
 import { ORPCError, os } from "@orpc/server";
 import { and, asc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { erroPublico } from "../../index";
 import { pessoaInput } from "../cadastros";
 import { unico } from "../helpers";
 import { exigirAberta, limiteAprovacao } from "../pagar";
@@ -63,6 +64,13 @@ export async function dentroDoLimite(chaveId: string, agora?: Date) {
  */
 const api = os
   .$context<{ autorizacao?: string }>()
+  .use(async ({ next }) => {
+    try {
+      return await next();
+    } catch (e) {
+      throw erroPublico(e);
+    }
+  })
   .use(async ({ context, next }) => {
     const token = context.autorizacao?.match(/^Bearer (gf_[\w-]+)$/)?.[1];
     const [achada] = token
