@@ -58,4 +58,18 @@ export const falhaDeRede = (e: unknown) =>
 
 /** Worth trying again shortly: the database or the network hiccuped. */
 export const transitorio = (e: unknown) =>
-  pg.test(codigoPg(e) ?? "") || falhaDeRede(e);
+  !cadeia(e).some((x) => x instanceof ResultadoIncerto) &&
+  (pg.test(codigoPg(e) ?? "") || falhaDeRede(e));
+
+/**
+ * The connection dropped while a transaction that wrote was committing:
+ * it may or may not be in the database. Never "try again": the person
+ * checks first, or the write could land twice.
+ */
+export class ResultadoIncerto extends Error {
+  constructor(cause: unknown) {
+    super("A transação com escrita caiu no commit: resultado incerto", {
+      cause,
+    });
+  }
+}

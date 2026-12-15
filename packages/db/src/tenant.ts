@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { desfeitaPeloBanco, transitorio } from "./erros";
+import { desfeitaPeloBanco, ResultadoIncerto, transitorio } from "./erros";
 import { db } from "./index";
 import { auditLog } from "./schema/audit";
 
@@ -27,6 +27,8 @@ export async function withTenant<T>(
   const inicio = Date.now();
   for (let tentativa = 1; ; tentativa++) {
     let comecou = false;
+    /** fn finished and its transaction wrote: only the COMMIT is left. */
+    let gravando = false;
     try {
       return await db.transaction(async (tx) => {
         await tx.execute(sql`set local role app_tenant`);
@@ -34,11 +36,22 @@ export async function withTenant<T>(
           sql`select set_config('app.org_id', ${organizationId}, true)`,
         );
         comecou = true;
-        return fn(tx);
+        const r = await fn(tx);
+        // ponytail: one more round trip per transaction, to know whether a
+        // failed COMMIT could have kept anything.
+        const { rows } = await tx.execute<{ escreveu: boolean }>(
+          sql`select txid_current_if_assigned() is not null as escreveu`,
+        );
+        gravando = !!rows[0]?.escreveu;
+        return r;
       });
     } catch (e) {
       if (comecou && desfeitaPeloBanco(e)) {
         if (!repetir || tentativa >= 3) throw e;
+      } else if (gravando && transitorio(e)) {
+        // Before COMMIT a dropped connection rolls back; during it, the
+        // write may have landed.
+        throw new ResultadoIncerto(e);
       } else if (
         // Before fn nothing was done: a connection that failed to open or
         // dropped then is always safe to try again, within ~8 s in all.

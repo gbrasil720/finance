@@ -5,7 +5,7 @@ import {
 import { empresaEPlano } from "@gestor-financeiro/auth/plano-empresa";
 import type { Recurso, Situacao } from "@gestor-financeiro/auth/planos";
 import { db } from "@gestor-financeiro/db";
-import { transitorio } from "@gestor-financeiro/db/erros";
+import { ResultadoIncerto, transitorio } from "@gestor-financeiro/db/erros";
 import { member } from "@gestor-financeiro/db/schema/auth";
 import { withTenant } from "@gestor-financeiro/db/tenant";
 import { ORPCError, os, ValidationError } from "@orpc/server";
@@ -43,7 +43,10 @@ export function erroPublico(e: unknown) {
     const ref = referencia();
     console.error(`erro ${ref}`, e);
     return new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: `Algo deu errado do nosso lado. Se continuar, informe o código ${ref}.`,
+      message:
+        e instanceof ResultadoIncerto
+          ? `Não sabemos se a operação foi concluída. Confira antes de repetir (código ${ref}).`
+          : `Algo deu errado do nosso lado. Se continuar, informe o código ${ref}.`,
       data: { referencia: ref },
       cause: e,
     });
