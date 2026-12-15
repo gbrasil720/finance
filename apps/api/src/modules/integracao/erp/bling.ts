@@ -14,6 +14,14 @@
 // categoria (the conta is settled with no Caixas e bancos entry), the conta
 // lists its borderôs, and DELETE /borderos/{id} undoes a baixa but needs
 // the app's "Borderôs" scope.
+//
+// Phase 2 (checked live too): GET /categorias/receitas-despesas lists
+// {id, idCategoriaPai, descricao, tipo}; a conta's category is only in its
+// detail (categoria.id, with historico) since /contas/pagar ignores the
+// idsCategorias[] filter. GET /nfe (tipo 0 entrada / 1 saída, situacao 2
+// cancelada, 5 autorizada, 6 emitida DANFE) and GET /nfe/{id} with `xml`.
+// A token without a resource's scope gets 403 insufficient_scope
+// (https://developer.bling.com.br/erros-comuns#forbidden).
 import {
   type Adaptador,
   type Baixa,
@@ -25,6 +33,7 @@ import {
   type Http,
   idNoErp,
   ler,
+  type Pedido,
   paginar,
   type TituloErp,
   vazio,
@@ -119,6 +128,33 @@ export async function blingToken(
 
 const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The scope a path needs, as Bling names it in the app's scope list. */
+const escopos: [RegExp, string][] = [
+  [/^\/contatos/, "Clientes e Fornecedores"],
+  [/^\/contas\/pagar/, "Contas a Pagar"],
+  [/^\/contas\/receber/, "Contas a Receber"],
+  [/^\/categorias/, "Categorias Receitas e Despesas"],
+  [/^\/nfe/, "Notas Fiscais"],
+  [/^\/borderos/, "Borderôs"],
+];
+
+/** Missing scope: the message says which one, and what to do. */
+export const semEscopo = (caminho: string) => {
+  const nome = escopos.find(([r]) => r.test(caminho))?.[1];
+  return new ErroErp(
+    nome
+      ? `O Bling recusou o acesso (HTTP 403): adicione o escopo "${nome}" no aplicativo do Bling e clique em Autorizar de novo.`
+      : "O Bling recusou o acesso (HTTP 403): confira os escopos do aplicativo e autorize de novo.",
+    "escopo",
+  );
+};
+
+// ponytail: details (category, history) per sync, ~35 s at 3 req/s; the
+// rest come in the next syncs, as categorized títulos are skipped.
+export const MAX_DETALHES = 100;
+// NF-e of the last 90 days each sync; older ones go by XML upload.
+const DIAS_NFE = 90;
+
 type Conta = {
   id: number;
   situacao?: number;
@@ -182,6 +218,7 @@ export function bling(
         await renovar();
         continue;
       }
+      if (r.status === 403) throw semEscopo(caminho);
       return ler<T>(r, "Bling", erroBling);
     }
   }
@@ -225,6 +262,117 @@ export function bling(
     return (lista as unknown[]).map(String);
   }
 
+  /**
+   * Category and history from each open conta's detail (the lists carry
+   * neither), skipping those Konto already has a category for. A category
+   * goes by its name: the sync matches it to the plano de contas.
+   */
+  async function detalhar(
+    titulos: TituloErp[],
+    pedido: Pedido,
+    avisos: string[],
+  ) {
+    const abertos = titulos.filter(
+      (t) => t.situacao === "aberto" && !pedido.pular?.has(t.externoId),
+    );
+    if (!abertos.length) return;
+    const categorias = new Map(
+      (
+        await listar<{ id: number; descricao?: string }>(
+          "categorias",
+          "/categorias/receitas-despesas",
+          [],
+        )
+      ).map((c) => [String(c.id), (c.descricao ?? "").trim()]),
+    );
+    for (const t of abertos.slice(0, MAX_DETALHES)) {
+      const [, tipo, id] = t.externoId.split(":");
+      const r = await get<{
+        data?: { historico?: string; categoria?: { id?: number } };
+      }>(`/contas/${tipo === "cp" ? "pagar" : "receber"}/${id}`);
+      const historico = r?.data?.historico?.trim();
+      if (historico) {
+        t.descricao = historico.slice(0, 200);
+        t.descricaoProvisoria = false;
+      }
+      const cat = r?.data?.categoria?.id;
+      if (cat) t.categoria = categorias.get(String(cat)) || undefined;
+    }
+    if (abertos.length > MAX_DETALHES)
+      avisos.push(
+        `Categorias lidas de ${MAX_DETALHES} de ${abertos.length} contas em aberto; as demais vêm nas próximas sincronizações`,
+      );
+  }
+
+  /**
+   * Authorized NF-e XML of the last DIAS_NFE days, issued and received,
+   * skipping the keys Konto already has; cancelled ones by key.
+   * ponytail: `xml` was not seen live (the trial account cannot authorize
+   * an NF-e): inline XML is used, a bling.com.br https link is fetched,
+   * anything else is reported.
+   */
+  async function nfes(pedido: Pedido, truncados: string[], avisos: string[]) {
+    const de = iso(dias(-DIAS_NFE));
+    const ate = iso(dias(0));
+    const lista: {
+      id: number;
+      situacao?: number;
+      chaveAcesso?: string;
+    }[] = [];
+    for (const tipo of [1, 0])
+      lista.push(
+        ...(await listar<(typeof lista)[number]>(
+          "notas fiscais",
+          `/nfe?tipo=${tipo}&dataEmissaoInicial=${de} 00:00:00&dataEmissaoFinal=${ate} 23:59:59`,
+          truncados,
+        )),
+      );
+    const notas: string[] = [];
+    const canceladas: string[] = [];
+    let semXml = 0;
+    for (const n of lista) {
+      const chave = String(n.chaveAcesso ?? "");
+      if (n.situacao === 2) {
+        if (/^\d{44}$/.test(chave)) canceladas.push(chave);
+        continue;
+      }
+      if (n.situacao !== 5 && n.situacao !== 6) continue;
+      if (pedido.chaves?.has(chave)) continue;
+      const r = await get<{ data?: { xml?: string } }>(`/nfe/${n.id}`);
+      const xml = await conteudo(r?.data?.xml);
+      if (xml) notas.push(xml);
+      else semXml++;
+    }
+    if (semXml)
+      avisos.push(
+        `${semXml} ${semXml === 1 ? "NF-e veio" : "NF-e vieram"} do Bling sem XML: importe pelo módulo Fiscal`,
+      );
+    return { notas, canceladas };
+  }
+
+  async function conteudo(xml?: string) {
+    const s = xml?.trim() ?? "";
+    if (s.startsWith("<")) return s;
+    let u: URL;
+    try {
+      u = new URL(s);
+    } catch {
+      return null;
+    }
+    // Only Bling's own https links: never a URL the answer could point
+    // anywhere else.
+    if (
+      u.protocol !== "https:" ||
+      !(u.hostname === "bling.com.br" || u.hostname.endsWith(".bling.com.br"))
+    )
+      return null;
+    await pausa(espera);
+    const r = await http(u.toString());
+    return r.status === 200 && r.texto?.trim().startsWith("<")
+      ? r.texto.trim()
+      : null;
+  }
+
   const tituloDe =
     (natureza: "pagar" | "receber") =>
     (x: Conta): TituloErp => ({
@@ -255,8 +403,9 @@ export function bling(
       return "Conectado ao Bling";
     },
 
-    async importar() {
+    async importar(pedido?: Pedido) {
       const truncados: string[] = [];
+      const avisos: string[] = [];
       // criterio=1: every contact, also "sem movimentação" (situacao S).
       const contatos = await listar<{
         id: number;
@@ -284,6 +433,28 @@ export function bling(
           )),
         );
       }
+      const titulos = [
+        ...pagar.map(tituloDe("pagar")),
+        ...receber.map(tituloDe("receber")),
+      ];
+      // Optional data: a missing scope is a warning, never a failed sync.
+      const opcional = async (fn: () => Promise<void>) => {
+        try {
+          await fn();
+        } catch (e) {
+          if (!(e instanceof ErroErp && e.codigo === "escopo")) throw e;
+          avisos.push(e.message);
+        }
+      };
+      let notas: string[] = [];
+      let canceladas: string[] = [];
+      if (pedido) {
+        await opcional(() => detalhar(titulos, pedido, avisos));
+        if (pedido.notas)
+          await opcional(async () => {
+            ({ notas, canceladas } = await nfes(pedido, truncados, avisos));
+          });
+      }
       return {
         // The list has no client/supplier type: the sync infers it from the
         // títulos each contact appears in, or defaults to client.
@@ -299,11 +470,11 @@ export function bling(
             cliente: false,
             fornecedor: false,
           })),
-        titulos: [
-          ...pagar.map(tituloDe("pagar")),
-          ...receber.map(tituloDe("receber")),
-        ],
+        titulos,
         truncados: [...new Set(truncados)],
+        notas,
+        canceladas,
+        avisos,
       };
     },
 
