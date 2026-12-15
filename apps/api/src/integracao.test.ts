@@ -132,6 +132,27 @@ describe.skipIf(!url)("integração (API pública)", () => {
       {},
     );
     expect(pessoas.find((x) => x.id === p1.id)?.origem).toBe("api");
+    // Typed in Konto and adopted by CNPJ: keeps its origin.
+    const digitada = await call<{ id: string }>(
+      mod.appRouter.cadastros.pessoa.criar,
+      { nome: "Atacado Digitado", documento: "45723174000110", cliente: true },
+    );
+    const adotada = await erp<{ id: string }>(
+      api.pessoa,
+      {
+        externoId: "C-9",
+        nome: "Atacado Digitado",
+        documento: "45723174000110",
+        cliente: true,
+      },
+      chave,
+    );
+    expect(adotada.id).toBe(digitada.id);
+    const lidas = await call<{ id: string; origem: string | null }[]>(
+      mod.appRouter.cadastros.pessoa.listar,
+      {},
+    );
+    expect(lidas.find((x) => x.id === digitada.id)?.origem).toBeNull();
     await expect(
       erp(api.titulos, { apos: "2026-01-01T00:00:00.000Z_x" }, chave),
     ).rejects.toThrow();

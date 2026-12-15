@@ -290,7 +290,11 @@ export async function gravarPessoa(
 ) {
   // Same id, or the same CPF/CNPJ already registered by hand.
   const [atual] = await c.tx
-    .select({ id: pessoa.id })
+    .select({
+      id: pessoa.id,
+      externoId: pessoa.externoId,
+      origem: pessoa.origem,
+    })
     .from(pessoa)
     .where(
       or(
@@ -308,7 +312,13 @@ export async function gravarPessoa(
     email: dados.email ?? null,
     telefone: dados.telefone ?? null,
     externoId: ext,
-    origem,
+    // Where the record was born: one typed or imported from a spreadsheet
+    // and adopted by CPF/CNPJ keeps its origin. Only the ERP's own record
+    // without one (written before the column existed) gets it.
+    origem:
+      !atual || (atual.externoId === ext && !atual.origem)
+        ? origem
+        : atual.origem,
   };
   const [row] = await unico(
     atual
