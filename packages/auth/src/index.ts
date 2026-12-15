@@ -260,9 +260,31 @@ export function createAuth() {
           beforeCreateOrganization: async ({ organization }) => ({
             data: { ...organization, ...checkEmpresa(organization) },
           }),
-          beforeUpdateOrganization: async ({ organization }) => ({
-            data: { ...organization, ...checkEmpresa(organization) },
-          }),
+          beforeUpdateOrganization: async ({ organization, member }) => {
+            const data = checkEmpresa(organization);
+            // Blank only fills in later: a CNPJ or regime once set stays
+            // (the ERP import and the tax files depend on them).
+            if (data.cnpj === null || data.regimeTributario === null) {
+              const [atual] = await db
+                .select({
+                  cnpj: schema.organization.cnpj,
+                  regime: schema.organization.regimeTributario,
+                })
+                .from(schema.organization)
+                .where(eq(schema.organization.id, member.organizationId));
+              if (data.cnpj === null && atual?.cnpj)
+                throw new APIError("BAD_REQUEST", {
+                  message:
+                    "Informe um CNPJ válido: ele não pode ficar em branco.",
+                });
+              if (data.regimeTributario === null && atual?.regime)
+                throw new APIError("BAD_REQUEST", {
+                  message:
+                    "Escolha o regime tributário: ele não pode ficar em branco.",
+                });
+            }
+            return { data: { ...organization, ...data } };
+          },
           afterCreateOrganization: async ({ organization, user }) => {
             await audit({
               organizationId: organization.id,

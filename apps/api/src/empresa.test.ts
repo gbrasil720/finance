@@ -188,7 +188,8 @@ describe.skipIf(!url)("empresa", () => {
     });
 
     // No CNPJ yet: the name is enough.
-    expect(await criar({ name: "Ana Martins" })).toMatchObject({
+    const ana = await criar({ name: "Ana Martins" });
+    expect(ana).toMatchObject({
       name: "Ana Martins",
       cnpj: null,
       regimeTributario: null,
@@ -196,5 +197,23 @@ describe.skipIf(!url)("empresa", () => {
     await expect(
       criar({ name: "Beta", cnpj: "11222333000182" }),
     ).rejects.toThrow(/CNPJ inválido/);
+
+    // Blank stays allowed until set; once set, it cannot be cleared.
+    const editar = (organizationId: string | undefined, data: object) =>
+      mod.auth.api.updateOrganization({
+        headers,
+        body: { organizationId, data } as never,
+      });
+    await editar(ana?.id, { cnpj: "", regimeTributario: "", uf: "SP" });
+    await expect(editar(org?.id, { cnpj: "" })).rejects.toThrow(/CNPJ válido/);
+    await expect(editar(org?.id, { regimeTributario: "" })).rejects.toThrow(
+      /regime tributário/,
+    );
+    expect(await editar(ana?.id, { cnpj: "11222333000181" })).toMatchObject({
+      cnpj: "11222333000181",
+    });
+    await expect(editar(ana?.id, { cnpj: null })).rejects.toThrow(
+      /CNPJ válido/,
+    );
   });
 });

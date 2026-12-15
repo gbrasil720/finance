@@ -67,8 +67,10 @@ export function Company({ create = false }: { create?: boolean }) {
       </Label>
     );
   }
-  // A company created without CNPJ keeps saving its data until it has one.
-  const valid = isValidCnpj(cnpj) || (!create && !cnpj);
+  // Blank only for a company still without one; once set, they stay.
+  const exigeCnpj = create || !!initial?.cnpj;
+  const exigeRegime = create || !!initial?.regimeTributario;
+  const valid = isValidCnpj(cnpj) || (!exigeCnpj && !cnpj);
   const action = useAction();
   useEffect(() => {
     if (!create || !valid) return;
@@ -139,7 +141,7 @@ export function Company({ create = false }: { create?: boolean }) {
             <Label>
               CNPJ
               <Input
-                required={create}
+                required={exigeCnpj}
                 autoCapitalize="characters"
                 spellCheck={false}
                 aria-invalid={cnpj.length === 14 && !valid}
@@ -191,7 +193,7 @@ export function Company({ create = false }: { create?: boolean }) {
             <Label>
               Regime tributário
               <Select
-                required={create}
+                required={exigeRegime}
                 value={regime}
                 onValueChange={setRegime}
                 disabled={!edit || action.busy}
@@ -252,7 +254,7 @@ export function Company({ create = false }: { create?: boolean }) {
             {edit && (
               <Button
                 type="submit"
-                disabled={!valid || !name.trim() || (create && !regime)}
+                disabled={!valid || !name.trim() || (exigeRegime && !regime)}
               >
                 {action.busy
                   ? "Salvando…"
