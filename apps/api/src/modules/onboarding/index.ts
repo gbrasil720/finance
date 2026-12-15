@@ -60,6 +60,15 @@ export const onboardingModule = {
         valores: valores.optional(),
       }),
     )
+    .use(({ next }, input) => {
+      // Skipping keeps nothing: values only come with a finished simulation.
+      if (input.valores && input.situacao !== "concluido") {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Valores só acompanham os primeiros passos concluídos",
+        });
+      }
+      return next();
+    })
     .handler(async ({ context, input }) => {
       const [feito] = await context.tx
         .insert(onboarding)

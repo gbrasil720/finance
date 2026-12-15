@@ -137,6 +137,13 @@ describe.skipIf(!url)("primeiros passos", () => {
   test("just exploring or skipping keeps nothing of the simulation", async () => {
     const outra = await mod.signUp(`b${run}@teste.dev`);
     await empresa(outra, `${run}-b`);
+    await expect(
+      call(
+        o().concluir,
+        { situacao: "pulado", valores: { saldo: 100, contas: [] } },
+        outra,
+      ),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(await call(o().concluir, { situacao: "pulado" }, outra)).toEqual({
       conta: false,
       titulos: 0,
