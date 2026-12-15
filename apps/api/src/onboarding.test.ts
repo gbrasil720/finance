@@ -64,8 +64,13 @@ describe.skipIf(!url)("primeiros passos", () => {
       contas: [
         { nome: "Folha", valor: 1_500_000, dia: 5 },
         { nome: "Cliente recorrente", valor: 2_400_000, dia: 31 },
+        { nome: "Energia", valor: 50_000, dia: 12 },
       ],
     };
+    // Payroll is above the approval limit, energy below it.
+    await call(mod.appRouter.pagar.config.definir, {
+      limiteAprovacao: 1_000_000,
+    });
     await expect(
       call(o().concluir, { situacao: "concluido", valores }, leitor),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -82,7 +87,7 @@ describe.skipIf(!url)("primeiros passos", () => {
         plano: "profissional",
         valores,
       }),
-    ).toEqual({ conta: true, titulos: 24 });
+    ).toEqual({ conta: true, titulos: 36 });
     expect(await call(o().status, {}, leitor)).toEqual({
       feito: true,
       situacao: "concluido",
@@ -96,22 +101,25 @@ describe.skipIf(!url)("primeiros passos", () => {
       { nome: "Conta principal", saldoInicial: 2_000_000 },
     ]);
     const pagar = await call<
-      {
-        descricao: string;
-        valor: number;
-        vencimento: string;
-        parcela: number;
-      }[]
+      { descricao: string; valor: number; status: string }[]
     >(mod.appRouter.pagar.listar, {});
-    expect(pagar).toHaveLength(12);
+    expect(pagar).toHaveLength(24);
+    const folha = pagar.filter((t) => t.descricao === "Folha");
+    expect(folha).toHaveLength(12);
     expect(
-      pagar.every((t) => t.descricao === "Folha" && t.valor === 1_500_000),
+      folha.every((t) => t.valor === 1_500_000 && t.status === "aprovacao"),
     ).toBe(true);
-    const receber = await call<{ vencimento: string }[]>(
+    expect(
+      pagar
+        .filter((t) => t.descricao === "Energia")
+        .every((t) => t.status !== "aprovacao"),
+    ).toBe(true);
+    const receber = await call<{ vencimento: string; status: string }[]>(
       mod.appRouter.receber.listar,
       {},
     );
     expect(receber).toHaveLength(12);
+    expect(receber.every((t) => t.status !== "aprovacao")).toBe(true);
     // Day 31 falls on the last day of shorter months.
     expect(
       receber.every((t) => {

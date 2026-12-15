@@ -12,6 +12,7 @@ import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { can, orgProcedure } from "../../index";
 import { log } from "../helpers";
+import { limiteAprovacao } from "../pagar";
 import { hojeBR } from "../pagar/datas";
 
 const LIMITE = 1_000_000_000_000;
@@ -93,6 +94,8 @@ export const onboardingModule = {
           });
           conta = true;
         }
+        // Same rule as a título typed by hand: above the limit, it waits.
+        const limite = await limiteAprovacao(context);
         const linhas = input.valores.contas.flatMap((c) => {
           const grupoId = crypto.randomUUID();
           return vencimentos(hoje, c.dia, MESES_PREVISTOS).map(
@@ -108,6 +111,10 @@ export const onboardingModule = {
               grupoId,
               parcela: i + 1,
               parcelas: MESES_PREVISTOS,
+              requerAprovacao:
+                !categoria(c.nome).entrada &&
+                limite !== null &&
+                c.valor >= limite,
               userId: context.session.user.id,
             }),
           );
