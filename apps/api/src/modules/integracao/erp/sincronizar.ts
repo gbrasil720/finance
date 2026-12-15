@@ -273,6 +273,9 @@ export async function sincronizarErps(
   return devidas.length;
 }
 
+/** Text read from the ERP in one sync run, all pages and calls together. */
+const MAX_BYTES_SYNC = 100 * 1024 * 1024;
+
 export async function sincronizarConexao(
   row: Conexao,
   http: Http = transporte.http,
@@ -319,7 +322,16 @@ export async function sincronizarConexao(
     if (!plano.recursos.includes("api") || plano.bloqueada) {
       return await fim({}, HORA);
     }
-    const a = adaptadorDe(row, http);
+    // One import holds every page in memory: a server answering 10 MB
+    // pages forever would exhaust it. Past the budget the sync fails.
+    let lidos = 0;
+    const a = adaptadorDe(row, async (url, init) => {
+      const r = await http(url, init);
+      lidos += r.texto.length;
+      if (lidos > MAX_BYTES_SYNC)
+        throw new ErroErp("O ERP respondeu dados demais numa sincronização");
+      return r;
+    });
     // No CNPJ on the company: every XML would be refused, so none is asked.
     const notas = plano.recursos.includes("fiscal") && !!(await cnpjDe(org));
     const dados = await a.importar({
