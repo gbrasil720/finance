@@ -75,6 +75,37 @@ pnpm run build
 
 The scaffold keeps a placeholder `prod_your_product_id` in `packages/payments/src/lib/abacatepay.ts`. Replace that hardcoded product ID in code before using this integration for real transactions.
 
+## First steps (onboarding)
+
+After a company is created, `/dashboard` sends its admin to `/primeiros-passos`
+once: balance, revenue band and recurring bills, a 30/60-day cash projection,
+then a soft paywall during the 14-day trial. The projection runs in the browser
+(`packages/auth/src/primeiros-passos.ts`); the draft stays in `localStorage`
+per company, and "Continuar depois" stops the redirect in that browser.
+
+Concluding calls `onboarding.concluir` once per company and writes a row to
+`onboarding` (`concluido` or `pulado`). Only with "Usar estes valores" does it
+save the simulation: a "Conta principal" with the opening balance (when the
+company has no account yet) and 12 monthly títulos per bill, marked as
+estimates in `observacao`. The example and "Só explorar" save nothing.
+Companies that existed before the migration are marked `pulado`.
+
+Picking a plan stores it in `onboarding.plano`. When that plan is on sale
+(`ABACATEPAY_PRODUTO_*` set), the app then opens the AbacatePay checkout through
+`assinatura.assinar`; otherwise the choice stays an intention and the trial
+goes on. "Decidir depois" goes to the panel with no plan.
+
+The paywall art's position lives in one block of CSS variables at the end of
+`apps/web/src/features/onboarding/onboarding.css`.
+
+End to end, against a running server (no `RESEND_API_KEY`, so it logs the
+e-mail link) and web app:
+
+```bash
+E2E_APP_URL=http://localhost:3001 E2E_SERVER_LOG=server.log \
+  pnpm exec playwright test --config e2e/live.config.ts
+```
+
 ## Resend Setup
 
 This project includes a `packages/email` helper powered by [Resend](https://resend.com).
