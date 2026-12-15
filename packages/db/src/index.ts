@@ -4,8 +4,22 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema";
 
+/**
+ * A connection the database dropped (restart, failover) is only logged:
+ * pg emits "error" on the pool (idle) or on the client (in use, after the
+ * query has already failed), and with no listener that ends the process.
+ * The pool replaces it on the next query.
+ */
+const semDerrubar = (pool: Pool) => {
+  const log = (e: Error) => console.error("conexão caiu", e.message);
+  pool.on("error", log);
+  pool.on("connect", (c) => c.on("error", log));
+};
+
 export function createDb(url = env.DATABASE_URL) {
-  return drizzle(url, { schema });
+  const db = drizzle(url, { schema });
+  semDerrubar(db.$client);
+  return db;
 }
 
 type Db = ReturnType<typeof createDb>;
@@ -43,6 +57,7 @@ export async function comDb<T>(url: string, fn: () => Promise<T>) {
     max: 5,
     connectionTimeoutMillis: 10_000,
   });
+  semDerrubar(pool);
   try {
     return await doRequest.run(drizzle(pool, { schema }), fn);
   } finally {
