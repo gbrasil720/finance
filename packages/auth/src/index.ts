@@ -163,6 +163,13 @@ export function createAuth() {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
+      // On Cloudflare Workers the client IP is only in cf-connecting-ip (set
+      // by Cloudflare, not the client); without it every client would share
+      // one rate-limit bucket per path. Node keeps the default headers.
+      ...(typeof navigator !== "undefined" &&
+      navigator.userAgent === "Cloudflare-Workers"
+        ? { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } }
+        : {}),
       defaultCookieAttributes: {
         sameSite: "lax",
         secure: process.env.NODE_ENV === "production",

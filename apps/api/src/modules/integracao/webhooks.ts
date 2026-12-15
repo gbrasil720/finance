@@ -97,6 +97,46 @@ const lookupSeguro = ((
     cb(null, primeiro?.address ?? "", primeiro?.family);
   })) as unknown as net.LookupFunction;
 
+const naWorker =
+  typeof navigator !== "undefined" &&
+  navigator.userAgent === "Cloudflare-Workers";
+
+/**
+ * The Workers path of enviar/pedir: there is no custom DNS lookup, so only
+ * urlValida runs here (https, no private IP literal).
+ * ponytail: relies on Cloudflare's network not routing to private addresses
+ * (RFC 1918, loopback, link-local), which stands in for lookupSeguro; Node
+ * keeps the lookup check.
+ */
+async function porFetch(
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string },
+  ms: number,
+  limite: number,
+) {
+  const res = await fetch(url, {
+    ...init,
+    redirect: "manual",
+    signal: AbortSignal.timeout(ms),
+  });
+  const partes: Uint8Array[] = [];
+  let n = 0;
+  if (limite && res.body) {
+    for await (const b of res.body as unknown as AsyncIterable<Uint8Array>) {
+      n += b.length;
+      if (n > limite) {
+        throw new Error(`Resposta grande demais (${limite / 1024 / 1024} MB)`);
+      }
+      partes.push(b);
+    }
+  } else await res.body?.cancel();
+  return {
+    status: res.status,
+    texto: Buffer.concat(partes).toString("utf8"),
+    cookies: res.headers.getSetCookie(),
+  };
+}
+
 /** POSTs a signed JSON body. Resolves with the HTTP status; no redirects. */
 export function enviar(url: string, segredo: string, corpo: unknown) {
   const body = JSON.stringify(corpo);
@@ -107,6 +147,20 @@ export function enviar(url: string, segredo: string, corpo: unknown) {
     .digest("hex");
   const u = new URL(url);
   if (!urlValida(url)) return Promise.reject(new Error("URL não permitida"));
+  const cabecalhos = {
+    "Content-Type": "application/json",
+    "User-Agent": "GestorFinanceiro-Webhook/1",
+    "X-GF-Timestamp": ts,
+    "X-GF-Assinatura": `sha256=${assinatura}`,
+  };
+  if (naWorker) {
+    return porFetch(
+      url,
+      { method: "POST", headers: cabecalhos, body },
+      10_000,
+      0,
+    ).then((r) => r.status);
+  }
   const mod = u.protocol === "https:" ? https : http;
   return new Promise<number>((resolve, reject) => {
     const req = mod.request(
@@ -115,11 +169,8 @@ export function enviar(url: string, segredo: string, corpo: unknown) {
         method: "POST",
         lookup: lookupSeguro,
         headers: {
-          "Content-Type": "application/json",
+          ...cabecalhos,
           "Content-Length": Buffer.byteLength(body),
-          "User-Agent": "GestorFinanceiro-Webhook/1",
-          "X-GF-Timestamp": ts,
-          "X-GF-Assinatura": `sha256=${assinatura}`,
         },
       },
       (res) => {
@@ -158,6 +209,22 @@ export function pedir(
   }: { method?: string; headers?: Record<string, string>; body?: string } = {},
 ) {
   if (!urlValida(url)) return Promise.reject(new Error("URL não permitida"));
+  if (naWorker) {
+    return porFetch(
+      url,
+      {
+        method,
+        headers: {
+          "User-Agent": "Konto-ERP/1",
+          Accept: "application/json",
+          ...headers,
+        },
+        body,
+      },
+      30_000,
+      10 * 1024 * 1024,
+    );
+  }
   const u = new URL(url);
   const mod = u.protocol === "https:" ? https : http;
   return new Promise<Resposta>((resolve, reject) => {
