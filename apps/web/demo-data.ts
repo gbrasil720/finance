@@ -71,6 +71,7 @@ export function demoResponse(
     },
     "organization/list": [org],
     "organization/get-active-member": member,
+    "organization/get-active-member-role": { role: member.role },
     "organization/list-members": { members: [member], total: 1 },
     "organization/list-invitations": [],
     "sign-out": { success: true },

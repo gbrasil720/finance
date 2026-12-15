@@ -29,7 +29,16 @@ export const Route = createFileRoute("/_auth")({
     )
       // No company yet: the first steps start by creating it.
       throw redirect({ to: "/primeiros-passos" });
-    const member = active ? unwrap(await org.getActiveMember()) : null;
+    // By id, not by the session's active company: read right after a
+    // company is created or switched, the session may not show it yet
+    // (Better Auth answers 400 "no active organization").
+    const member = active
+      ? unwrap(
+          await org.getActiveMemberRole({
+            query: { organizationId: active.id },
+          }),
+        )
+      : null;
     return { user: session.user, active, companies, role: member?.role ?? "" };
   },
 });
