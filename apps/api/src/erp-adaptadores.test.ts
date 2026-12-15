@@ -1258,3 +1258,283 @@ test("a payment only goes out for an id shaped like the ERP's own", async () => 
   }
   expect(f.pedidos).toEqual([]);
 });
+
+describe("fase 2: categorias, centros de custo e NF-e", () => {
+  const credBling = {
+    clientId: "c",
+    clientSecret: "s",
+    accessToken: "t",
+    refreshToken: "r",
+    expiraEm: Date.now() + 3_600_000,
+  };
+  const procNfe = '<nfeProc versao="4.00"><NFe/></nfeProc>';
+
+  // Shapes from the Bling OpenAPI and the live API (December 2026).
+  test("Bling: category and history from the detail, NF-e XML, cancelled by key", async () => {
+    const f = falso([
+      [
+        (p) => p.url.includes("/contas/pagar?"),
+        {
+          json: {
+            data: [
+              { id: 70, situacao: 1, vencimento: "2026-12-28", valor: 321.45 },
+              { id: 71, situacao: 1, vencimento: "2026-12-29", valor: 10 },
+              { id: 72, situacao: 2, vencimento: "2026-12-01", valor: 10 },
+            ],
+          },
+        },
+      ],
+      [(p) => p.url.includes("/contas/receber?"), { json: { data: [] } }],
+      [(p) => p.url.includes("/contatos?"), { json: { data: [] } }],
+      [
+        (p) => p.url.includes("/categorias/receitas-despesas?"),
+        {
+          json: {
+            data: [
+              {
+                id: 9,
+                idCategoriaPai: 0,
+                descricao: "Energia Elétrica",
+                tipo: 1,
+              },
+            ],
+          },
+        },
+      ],
+      [
+        (p) => p.url.endsWith("/contas/pagar/70"),
+        {
+          json: {
+            data: {
+              id: 70,
+              historico: "Conta de luz dezembro",
+              categoria: { id: 9 },
+            },
+          },
+        },
+      ],
+      [
+        (p) => p.url.includes("/nfe?tipo=1"),
+        {
+          json: {
+            data: [
+              { id: 1, situacao: 5, chaveAcesso: "1".repeat(44) },
+              { id: 2, situacao: 6, chaveAcesso: "2".repeat(44) },
+              { id: 3, situacao: 2, chaveAcesso: "3".repeat(44) },
+              { id: 4, situacao: 1, chaveAcesso: "" },
+              { id: 5, situacao: 5, chaveAcesso: "5".repeat(44) },
+              { id: 6, situacao: 5, chaveAcesso: "6".repeat(44) },
+            ],
+          },
+        },
+      ],
+      [(p) => p.url.includes("/nfe?tipo=0"), { json: { data: [] } }],
+      [(p) => p.url.endsWith("/nfe/1"), { json: { data: { xml: procNfe } } }],
+      [
+        (p) => p.url.endsWith("/nfe/2"),
+        { json: { data: { xml: "https://www.bling.com.br/x/nfe.xml" } } },
+      ],
+      [
+        (p) => p.url === "https://www.bling.com.br/x/nfe.xml",
+        { texto: procNfe },
+      ],
+      [
+        (p) => p.url.endsWith("/nfe/6"),
+        { json: { data: { xml: "https://evil.example/nfe.xml" } } },
+      ],
+    ]);
+    const a = bling(credBling, f.http, async () => {}, 0);
+    const r = await a.importar({
+      notas: true,
+      // 71: Konto already has its category; 5: already imported.
+      pular: new Set(["bling:cp:71"]),
+      chaves: new Set(["5".repeat(44)]),
+    });
+    expect(r.titulos.find((t) => t.externoId === "bling:cp:70")).toMatchObject({
+      descricao: "Conta de luz dezembro",
+      descricaoProvisoria: false,
+      categoria: "Energia Elétrica",
+    });
+    const urls = f.pedidos.map((p) => p.url);
+    expect(urls.some((u) => u.endsWith("/contas/pagar/71"))).toBe(false);
+    expect(urls.some((u) => u.endsWith("/contas/pagar/72"))).toBe(false);
+    expect(urls.some((u) => u.endsWith("/nfe/5"))).toBe(false);
+    // Only Bling's own https links are fetched.
+    expect(urls).not.toContain("https://evil.example/nfe.xml");
+    expect(r.notas).toEqual([procNfe, procNfe]);
+    expect(r.canceladas).toEqual(["3".repeat(44)]);
+    expect(r.avisos?.join()).toMatch(/1 NF-e veio do Bling sem XML/);
+    // Without a pedido (old callers) nothing extra is read.
+    const antes = f.pedidos.length;
+    await a.importar();
+    expect(
+      f.pedidos.slice(antes).some((p) => /categorias|\/nfe|\/70$/.test(p.url)),
+    ).toBe(false);
+  });
+
+  test("Bling: a missing scope names it; optional data only warns", async () => {
+    const proibido = {
+      status: 403,
+      json: {
+        error: {
+          type: "insufficient_scope",
+          message: "insufficient_scope",
+          description:
+            "The request requires higher privileges than provided by the access token",
+        },
+      },
+    };
+    const f = falso([
+      [(p) => p.url.includes("/categorias/"), proibido],
+      [(p) => p.url.includes("/nfe?"), proibido],
+      [
+        (p) => p.url.includes("/contas/pagar?"),
+        { json: { data: [{ id: 70, situacao: 1, valor: 1 }] } },
+      ],
+      [(p) => p.url.includes("/contas/receber?"), { json: { data: [] } }],
+      [(p) => p.url.includes("/contatos?"), { json: { data: [] } }],
+    ]);
+    const r = await bling(credBling, f.http, async () => {}, 0).importar({
+      notas: true,
+    });
+    // Both windows list the same conta; the sync dedupes by externoId.
+    expect(new Set(r.titulos.map((t) => t.externoId))).toEqual(
+      new Set(["bling:cp:70"]),
+    );
+    expect(r.avisos).toEqual([
+      expect.stringMatching(
+        /adicione o escopo "Categorias Receitas e Despesas" no aplicativo do Bling e clique em Autorizar de novo/,
+      ),
+      expect.stringMatching(/escopo "Notas Fiscais"/),
+    ]);
+    // A core list without its scope fails the sync with the same advice.
+    const g = falso([[(p) => p.url.includes("/contatos?"), proibido]]);
+    await expect(
+      bling(credBling, g.http, async () => {}, 0).importar(),
+    ).rejects.toThrow(/escopo "Clientes e Fornecedores"/);
+  });
+
+  // Shapes from the Omie docs (geral/categorias, financas/contapagar,
+  // produtos/nfconsultar, produtos/dfedocs).
+  test("Omie: category and department from the list, split left empty, NF-e XML", async () => {
+    const chamada = (nome: string) => (p: Pedido) => corpo(p).call === nome;
+    const conta = (id: number, extra: object) => ({
+      codigo_lancamento_omie: id,
+      data_vencimento: "20/12/2026",
+      valor_documento: 10,
+      status_titulo: "A VENCER",
+      ...extra,
+    });
+    const f = falso([
+      [
+        chamada("ListarClientes"),
+        { json: { pagina: 1, total_de_paginas: 1, clientes_cadastro: [] } },
+      ],
+      [
+        chamada("ListarCategorias"),
+        {
+          json: {
+            pagina: 1,
+            total_de_paginas: 1,
+            categoria_cadastro: [
+              { codigo: "2.01.01", descricao: "Energia Elétrica" },
+              { codigo: "2.01.02", descricao: "Aluguel" },
+            ],
+          },
+        },
+      ],
+      [
+        chamada("ListarContasPagar"),
+        {
+          json: {
+            pagina: 1,
+            total_de_paginas: 1,
+            conta_pagar_cadastro: [
+              conta(1, {
+                codigo_categoria: "2.01.01",
+                distribuicao: [{ cCodDep: "D1", cDesDep: "Loja Centro" }],
+              }),
+              conta(2, {
+                codigo_categoria: "",
+                categorias: [
+                  { codigo_categoria: "2.01.01" },
+                  { codigo_categoria: "2.01.02" },
+                ],
+                distribuicao: [
+                  { cCodDep: "D1", cDesDep: "Loja Centro" },
+                  { cCodDep: "D2", cDesDep: "Fábrica" },
+                ],
+              }),
+              conta(3, {
+                codigo_categoria: "",
+                categorias: [{ codigo_categoria: "2.01.02" }],
+              }),
+            ],
+          },
+        },
+      ],
+      [
+        chamada("ListarContasReceber"),
+        {
+          json: { pagina: 1, total_de_paginas: 1, conta_receber_cadastro: [] },
+        },
+      ],
+      [
+        chamada("ListarNF"),
+        {
+          json: {
+            pagina: 1,
+            total_de_paginas: 1,
+            nfCadastro: [
+              {
+                compl: { nIdNF: 11, cChaveNFe: "1".repeat(44) },
+                ide: { dCan: "" },
+              },
+              {
+                compl: { nIdNF: 12, cChaveNFe: "2".repeat(44) },
+                ide: { dCan: "10/12/2026" },
+              },
+              { compl: { nIdNF: 13, cChaveNFe: "3".repeat(44) }, ide: {} },
+            ],
+          },
+        },
+      ],
+      [
+        chamada("ObterNfe"),
+        { json: { nChaveNfe: "1".repeat(44), cXmlNfe: procNfe } },
+      ],
+    ]);
+    const r = await omie({ appKey: "1", appSecret: "s" }, f.http).importar({
+      notas: true,
+      chaves: new Set(["3".repeat(44)]),
+    });
+    const t = (id: number) =>
+      r.titulos.find((x) => x.externoId === `omie:cp:${id}`);
+    expect(t(1)).toMatchObject({
+      categoria: "Energia Elétrica",
+      centroCusto: "Loja Centro",
+    });
+    expect(t(2)).toMatchObject({
+      categoria: undefined,
+      centroCusto: undefined,
+    });
+    expect(t(3)).toMatchObject({ categoria: "Aluguel" });
+    expect(r.notas).toEqual([procNfe]);
+    expect(r.canceladas).toEqual(["2".repeat(44)]);
+    // Omie refuses unknown tags: each call gets only its own filters.
+    const param = (nome: string) =>
+      corpo(f.pedidos.find((p) => corpo(p).call === nome) as Pedido).param[0];
+    expect(param("ListarCategorias")).toEqual({
+      pagina: 1,
+      registros_por_pagina: 100,
+    });
+    expect(Object.keys(param("ListarNF")).sort()).toEqual([
+      "dEmiFinal",
+      "dEmiInicial",
+      "pagina",
+      "registros_por_pagina",
+      "tpNF",
+    ]);
+    expect(param("ObterNfe")).toEqual({ nIdNfe: 11 });
+  });
+});

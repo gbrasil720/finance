@@ -1294,6 +1294,25 @@ describe.skipIf(!url)("conectores de ERP", () => {
         .where(mod.eq(fiscal.documentoFiscal.chave, chave)),
     );
     expect(doc).toMatchObject({ origem: "bling", lado: "saida", userId: null });
+    // Cancelled in the ERP: only another ERP's note is left alone.
+    const outro = await mod.withTenant(orgA, (tx) =>
+      sync.gravar(
+        { tx, organizationId: orgA, plano },
+        "omie",
+        { pessoas: [], titulos: [], canceladas: [chave] },
+        "O1",
+      ),
+    );
+    expect(outro.notas).toBe(0);
+    const cancelou = await mod.withTenant(orgA, (tx) =>
+      sync.gravar(
+        { tx, organizationId: orgA, plano },
+        "bling",
+        { pessoas: [], titulos: [], canceladas: [chave] },
+        "B1",
+      ),
+    );
+    expect(cancelou.notas).toBe(1);
     // Without the add-on the XML is ignored.
     const r3 = await mod.withTenant(orgA, (tx) =>
       sync.gravar(
