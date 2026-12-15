@@ -31,6 +31,34 @@ async function verificationLink(email: string) {
   throw new Error(`No verification link for ${email}`);
 }
 
+/** Signs up through the UI, confirms the e-mail and creates Alfa Comércio. */
+async function newCompany(page: Page, prefix: string) {
+  const email = `${prefix}-${Date.now()}@teste.dev`;
+
+  await page.goto(`${app}/login`);
+  await page.getByRole("button", { name: /Criar conta/ }).click();
+  await page.getByLabel("Nome").fill("Ana Martins");
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByLabel("Senha", { exact: true }).fill("senha-forte-123");
+  await page.getByRole("button", { name: "Criar conta", exact: true }).click();
+  await expect(page.getByText("Confirme seu e-mail")).toBeVisible();
+  await page.goto(await verificationLink(email));
+  if (!page.url().includes("/onboarding/empresa")) {
+    await page.goto(`${app}/login`);
+    await page.getByLabel("E-mail").fill(email);
+    await page.getByLabel("Senha", { exact: true }).fill("senha-forte-123");
+    await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  }
+
+  await expect(page).toHaveURL(/\/onboarding\/empresa/);
+  await page.getByLabel("CNPJ").fill("11222333000181");
+  await page.getByLabel("Nome da empresa").fill("Alfa Comércio");
+  await page.getByLabel("Identificador da empresa").fill(`alfa-${Date.now()}`);
+  await page.getByRole("combobox", { name: "Regime tributário" }).click();
+  await page.getByRole("option", { name: "Simples Nacional" }).click();
+  await page.getByRole("button", { name: "Criar empresa" }).click();
+}
+
 for (const [width, height] of [
   [390, 844],
   [1440, 900],
@@ -44,34 +72,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     // The widest run also covers reduced motion: every state lands at once.
     if (width === 2000) await page.emulateMedia({ reducedMotion: "reduce" });
-    const email = `onb${width}-${Date.now()}@teste.dev`;
-
-    await page.goto(`${app}/login`);
-    await page.getByRole("button", { name: /Criar conta/ }).click();
-    await page.getByLabel("Nome").fill("Ana Martins");
-    await page.getByLabel("E-mail").fill(email);
-    await page.getByLabel("Senha", { exact: true }).fill("senha-forte-123");
-    await page
-      .getByRole("button", { name: "Criar conta", exact: true })
-      .click();
-    await expect(page.getByText("Confirme seu e-mail")).toBeVisible();
-    await page.goto(await verificationLink(email));
-    if (!page.url().includes("/onboarding/empresa")) {
-      await page.goto(`${app}/login`);
-      await page.getByLabel("E-mail").fill(email);
-      await page.getByLabel("Senha", { exact: true }).fill("senha-forte-123");
-      await page.getByRole("button", { name: "Entrar", exact: true }).click();
-    }
-
-    await expect(page).toHaveURL(/\/onboarding\/empresa/);
-    await page.getByLabel("CNPJ").fill("11222333000181");
-    await page.getByLabel("Nome da empresa").fill("Alfa Comércio");
-    await page
-      .getByLabel("Identificador da empresa")
-      .fill(`alfa-${Date.now()}`);
-    await page.getByRole("combobox", { name: "Regime tributário" }).click();
-    await page.getByRole("option", { name: "Simples Nacional" }).click();
-    await page.getByRole("button", { name: "Criar empresa" }).click();
+    await newCompany(page, `onb${width}`);
 
     // A new company starts with its first steps.
     await expect(page).toHaveURL(/\/primeiros-passos/);
@@ -200,3 +201,34 @@ for (const [width, height] of [
     await expect(page).toHaveURL(/\/dashboard/);
   });
 }
+
+test("the example saves nothing, and skipping goes straight to the panel", async ({
+  page,
+}) => {
+  test.skip(!app || !log, "needs E2E_APP_URL and E2E_SERVER_LOG");
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await newCompany(page, "onbskip");
+  await expect(page).toHaveURL(/\/primeiros-passos/);
+
+  await page.getByRole("button", { name: "Usar exemplo" }).click();
+  await expect(
+    page.getByRole("heading", { name: "O caixa aperta em 05/01." }),
+  ).toBeVisible();
+  await expect(page.getByText("Exemplo fictício")).toBeVisible();
+  await expect(page.locator("#amount")).toHaveText("R$ 10.400,00");
+  // No consent to give: example values are never saved.
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await page.getByRole("button", { name: "Usar meus valores" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Quanto você tem em caixa?" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Contas" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Voltar" }).click();
+  await page.getByRole("button", { name: "Pular e ir ao painel" }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page.getByText("R$ 0,00").first()).toBeVisible();
+  await page.goto(`${app}/primeiros-passos`);
+  await expect(page).toHaveURL(/\/dashboard/);
+});
