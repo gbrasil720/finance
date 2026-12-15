@@ -164,6 +164,90 @@ describe.skipIf(!url)("repetição", () => {
     }
   });
 
+  test("a write whose COMMIT dropped is uncertain: a 500, not 'try again'", async () => {
+    // A deferred trigger kills its own backend at COMMIT, after the insert.
+    await mod.db.execute(sql`
+      create table if not exists teste_incerto (id int);
+      grant insert on teste_incerto to app_tenant;
+      create or replace function teste_derruba() returns trigger
+        language plpgsql security definer as $$
+        begin perform pg_terminate_backend(pg_backend_pid()); return null; end $$;
+      drop trigger if exists derruba on teste_incerto;
+      create constraint trigger derruba after insert on teste_incerto
+        deferrable initially deferred for each row
+        execute function teste_derruba();
+    `);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let n = 0;
+      const e = await mod
+        .withTenant(
+          org,
+          async (tx) => {
+            n++;
+            await tx.execute(sql`insert into teste_incerto values (1)`);
+          },
+          { repetir: true },
+        )
+        .catch((e: unknown) => e);
+      const { ResultadoIncerto, transitorio } = await import(
+        "@gestor-financeiro/db/erros"
+      );
+      expect(e).toBeInstanceOf(ResultadoIncerto);
+      expect(transitorio(e)).toBe(false);
+      expect(n).toBe(1);
+      const { erroPublico } = await import("./index");
+      const r = erroPublico(e);
+      expect(r.status).toBe(500);
+      expect(r.message).toMatch(
+        /^Não sabemos se a operação foi concluída\. Confira antes de repetir \(código [0-9A-F]{8}\)\.$/,
+      );
+    } finally {
+      log.mockRestore();
+      await mod.db.execute(
+        sql`drop table teste_incerto; drop function teste_derruba()`,
+      );
+    }
+  });
+
+  test("a connection lost mid-read is still a 503", async () => {
+    let n = 0;
+    const e = await mod
+      .withTenant(org, async (tx) => {
+        n++;
+        await tx.execute(sql`select 1`);
+        throw Object.assign(new Error("read ECONNRESET"), {
+          code: "ECONNRESET",
+        });
+      })
+      .catch((e: unknown) => e);
+    expect(n).toBe(1);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { erroPublico } = await import("./index");
+    expect(erroPublico(e).status).toBe(503);
+  });
+
+  test("a database that never answers gives up in about 9 s", async () => {
+    const { comDb } = await import("@gestor-financeiro/db");
+    // Accepts and never answers the handshake.
+    const mudo = net.createServer(() => {});
+    await new Promise<void>((r) => mudo.listen(0, "127.0.0.1", r));
+    const { port } = mudo.address() as net.AddressInfo;
+    const inicio = Date.now();
+    try {
+      await expect(
+        comDb(`postgresql://x:y@127.0.0.1:${port}/x`, () =>
+          mod.withTenant(org, async () => {}),
+        ),
+      ).rejects.toThrow(/timeout/);
+      const ms = Date.now() - inicio;
+      expect(ms).toBeGreaterThan(8_000);
+      expect(ms).toBeLessThan(10_500);
+    } finally {
+      mudo.close();
+    }
+  }, 15_000);
+
   test("a procedure marked repetível runs its handler again", async () => {
     const { orgProcedure } = await import("./index");
     let n = 0;
