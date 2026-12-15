@@ -67,14 +67,6 @@ const iconeDe: Record<Categoria, ComponentType> = {
 const simbolos = [CompanyIcon, Bank, Records, CashFlow, Subscription];
 const nomesEtapa = ["Empresa", "Saldo", "Contas", "Projeção", "Plano"];
 
-/** The ready-made example: values chosen so the cash dips and recovers. */
-const exemploLinhas: Linha[] = [
-  { nome: "Aluguel", valor: 420_000, dia: 18, manual: true },
-  { nome: "Fornecedor", valor: 865_000, dia: 22, manual: true },
-  { nome: "Folha", valor: 780_000, dia: 5, manual: true },
-  { nome: "Cliente recorrente", valor: 1_240_000, dia: 10, manual: true },
-];
-
 const linhaSugerida = (faixa: number, nome: Categoria): Linha => ({
   nome,
   valor: sugerido(faixa, nome),
@@ -176,15 +168,12 @@ export function PrimeirosPassos() {
   /** The current step's checks, as the prototype runs them. */
   function valido() {
     if (s.tela === "saldo" && !s.informado) {
-      falhar(
-        "Informe o saldo, mesmo que seja zero, ou use o exemplo.",
-        "balance",
-      );
+      falhar("Informe o saldo, mesmo que seja zero.", "balance");
       return false;
     }
     if (s.tela === "contas") {
       if (s.faixa === null) {
-        falhar("Escolha uma faixa para estimar suas contas ou use o exemplo.");
+        falhar("Escolha uma faixa para estimar suas contas.");
         return false;
       }
       for (const [i, l] of s.linhas.entries()) {
@@ -221,49 +210,15 @@ export function PrimeirosPassos() {
   }
   const proxima = () => go(etapas[Math.min(4, etapa + 2)] ?? "planos");
 
-  function exemplo() {
-    setS((r) => ({
-      ...r,
-      meus: r.exemplo
-        ? r.meus
-        : {
-            saldo: r.saldo,
-            informado: r.informado,
-            faixa: r.faixa,
-            semeado: r.semeado,
-            linhas: r.linhas,
-            edicoes: r.edicoes,
-          },
-      saldo: 1_865_000,
-      informado: true,
-      exemplo: true,
-      faixa: 1,
-      semeado: true,
-      edicoes: {},
-      linhas: exemploLinhas,
-    }));
-    go("projecao", false);
-  }
-  function meusValores() {
-    setS((r) => ({
-      ...r,
-      ...(r.meus ?? { saldo: 0, informado: false, linhas: [] }),
-      meus: undefined,
-      exemplo: false,
-      max: 0,
-    }));
-    go(orgId ? "saldo" : "empresa");
-  }
-
   function concluir(
     situacao: "concluido" | "pulado",
     plano: Rascunho["plano"],
   ) {
-    // From the example, before any company: create it first.
+    // Without a company (a hand-typed link) there is nothing to save yet.
     if (!orgId) return go("empresa");
     action.run(async () => {
       const valores =
-        situacao === "concluido" && s.usar && !s.exemplo && s.informado
+        situacao === "concluido" && s.usar && s.informado
           ? {
               saldo: s.saldo,
               // A row left half-typed (reached back through the stepper)
@@ -330,10 +285,10 @@ export function PrimeirosPassos() {
       unwrap(await org.setActive({ organizationId: nova.id }));
       // Size and CNAE pre-select the band, unless bills were set already.
       const j = faixaSugerida(d);
-      const semear = j !== null && !s.semeado && !s.exemplo;
+      const semear = j !== null && !s.semeado;
       const next: Rascunho = {
         ...s,
-        tela: s.exemplo ? "projecao" : "saldo",
+        tela: "saldo",
         ...(semear && {
           faixa: j,
           semeado: true,
@@ -406,7 +361,6 @@ export function PrimeirosPassos() {
           empresa={orgId ? empresa : null}
           comecar={() => go(orgId ? "saldo" : "empresa")}
           retomar={() => go(s.retomar)}
-          exemplo={exemplo}
           pular={() => concluir("pulado", null)}
           painel={orgId ? () => navigate({ to: "/dashboard" }) : null}
           busy={action.busy}
@@ -425,7 +379,7 @@ export function PrimeirosPassos() {
           }
           motivo={(() => {
             const entrada = p.eventos.find((e) => e.valor > 0);
-            return `${s.exemplo ? "Exemplo" : "Estimativa"} · ${
+            return `Estimativa · ${
               entrada
                 ? `Concilie o recebimento de ${dinheiro(entrada.valor)} previsto para ${data(entrada.dia)}.`
                 : "Confira os lançamentos do banco com a conciliação."
@@ -456,12 +410,6 @@ export function PrimeirosPassos() {
       <Arrow />
     </button>
   );
-  const usarExemplo = (
-    <button type="button" onClick={exemplo}>
-      <CashFlow />
-      Usar exemplo
-    </button>
-  );
   const valorRisco = low === null ? 0 : (p.saldos[low] ?? 0);
 
   return (
@@ -484,7 +432,6 @@ export function PrimeirosPassos() {
           saldos={p.saldos}
           low={low}
           etapa={etapa}
-          exemplo={s.exemplo}
           ativo={s.informado}
           hoje={hoje}
         />
@@ -517,10 +464,8 @@ export function PrimeirosPassos() {
                     aria-label={nome}
                     aria-current={n === etapa ? "step" : undefined}
                     // Once created, the company is edited in its settings;
-                    // without one, only the example walks ahead of it.
-                    disabled={
-                      n < 0 ? !!orgId : n > s.max || (!orgId && !s.exemplo)
-                    }
+                    // without one, nothing walks ahead of it.
+                    disabled={n < 0 ? !!orgId : n > s.max || !orgId}
                     className={
                       n < etapa || (n < 0 && orgId) ? "done" : undefined
                     }
@@ -729,11 +674,7 @@ export function PrimeirosPassos() {
                     ? `O saldo final previsto é ${dinheiro(p.final)}.`
                     : `Faltam ${dinheiro(-valorRisco)} em ${data(low)}. Tente antecipar uma entrada ou negociar um prazo.`}
                 </p>
-                <small>
-                  {s.exemplo
-                    ? "Exemplo fictício"
-                    : "Estimativa com valores ajustáveis"}
-                </small>
+                <small>Estimativa com valores ajustáveis</small>
                 <div id="result">
                   <div className="row">
                     <h2>Próximos {s.dias} dias</h2>
@@ -775,18 +716,12 @@ export function PrimeirosPassos() {
                     <p>Sem contas mensais, o saldo fica estável.</p>
                   )}
                 </div>
-                {s.exemplo ? (
-                  <button type="button" className="link" onClick={meusValores}>
-                    Usar meus valores
-                  </button>
-                ) : (
-                  <Consentimento
-                    usar={s.usar}
-                    mudar={(usar) => set({ usar })}
-                    saldo={s.saldo}
-                    contas={s.linhas.length}
-                  />
-                )}
+                <Consentimento
+                  usar={s.usar}
+                  mudar={(usar) => set({ usar })}
+                  saldo={s.saldo}
+                  contas={s.linhas.length}
+                />
               </>
             )}
             {etapa >= 0 && (
@@ -798,9 +733,7 @@ export function PrimeirosPassos() {
                 <div className="actions">
                   {voltar}
                   {cta}
-                  {etapa < 2 ? (
-                    usarExemplo
-                  ) : (
+                  {etapa === 2 && (
                     <button
                       type="button"
                       className="link"
@@ -913,7 +846,6 @@ function Abertura({
   empresa,
   comecar,
   retomar,
-  exemplo,
   pular,
   painel,
   busy,
@@ -924,7 +856,6 @@ function Abertura({
   empresa: string | null;
   comecar: () => void;
   retomar: () => void;
-  exemplo: () => void;
   pular: () => void;
   painel: (() => void) | null;
   busy: boolean;
@@ -986,10 +917,6 @@ function Abertura({
               <button type="button" className="primary" onClick={comecar}>
                 Começar
                 <Arrow />
-              </button>
-              <button type="button" onClick={exemplo}>
-                <CashFlow />
-                Usar exemplo
               </button>
             </div>
             {/* Without a company there is no panel to skip to. */}

@@ -11,14 +11,12 @@ export function Lake({
   saldos,
   low,
   etapa,
-  exemplo,
   ativo,
   hoje,
 }: {
   saldos: number[];
   low: number | null;
   etapa: number;
-  exemplo: boolean;
   /** A balance exists: the first one draws the curve in. */
   ativo: boolean;
   hoje: string;
@@ -180,7 +178,7 @@ export function Lake({
 
   const data = (i: number) => dataCurta(hoje, i);
   const stamp = `${
-    exemplo ? "Exemplo · " : etapa === 1 || etapa === 2 ? "Estimativa · " : ""
+    etapa === 1 || etapa === 2 ? "Estimativa · " : ""
   }${atual === 0 ? "Saldo inicial" : atual === n ? "Saldo previsto" : "Saldo"} em ${data(atual)}`;
   const scrub = (i: number) => setCursor(Math.min(n, Math.max(0, i)));
 
