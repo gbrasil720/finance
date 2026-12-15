@@ -54,6 +54,7 @@ export function depart(
   const r = el.getBoundingClientRect();
   const ghost = el.cloneNode(true) as HTMLElement;
   ghost.inert = true;
+  ghost.setAttribute("aria-hidden", "true");
   ghost.classList.add("leaving");
   Object.assign(ghost.style, {
     position: "fixed",
