@@ -58,6 +58,14 @@ const escapeHtml = (s: string) =>
       ]!,
   );
 
+/**
+ * E-mail confirmation is required only when it can be delivered: production
+ * without Resend (no domain yet) lets people in unverified. Development keeps
+ * it, with the link in the server log.
+ * ponytail: drop the production escape once RESEND_API_KEY is set there.
+ */
+const verificaEmail = !!env.RESEND_API_KEY || env.NODE_ENV !== "production";
+
 /** Sends via Resend; logs the link only in development, fails closed otherwise. */
 async function deliver(input: {
   to: string;
@@ -129,11 +137,11 @@ export function createAuth() {
     },
     emailAndPassword: {
       enabled: true,
-      requireEmailVerification: true,
+      requireEmailVerification: verificaEmail,
     },
     emailVerification: {
-      sendOnSignUp: true,
-      sendOnSignIn: true,
+      sendOnSignUp: verificaEmail,
+      sendOnSignIn: verificaEmail,
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url, token }) => {
         await deliver({
@@ -201,7 +209,7 @@ export function createAuth() {
         ac,
         roles,
         creatorRole: "admin",
-        requireEmailVerificationOnInvitation: true,
+        requireEmailVerificationOnInvitation: verificaEmail,
         sendInvitationEmail,
         membershipLimit: async (_user, org) =>
           (await planoDaEmpresa(org.id)).usuarios,
