@@ -32,13 +32,17 @@ function checkEmpresa(data: Record<string, unknown>) {
     });
   }
   const out: Record<string, string | null> = { ...fiscal.valores };
-  if (data.cnpj !== undefined) {
+  // "" or null: a business without CNPJ (it can be added later).
+  if (data.cnpj === "" || data.cnpj === null) out.cnpj = null;
+  else if (data.cnpj !== undefined) {
     if (typeof data.cnpj !== "string" || !isValidCnpj(data.cnpj)) {
       throw new APIError("BAD_REQUEST", { message: "CNPJ inválido" });
     }
     out.cnpj = normalizeCnpj(data.cnpj);
   }
-  if (
+  if (data.regimeTributario === "" || data.regimeTributario === null)
+    out.regimeTributario = null;
+  else if (
     data.regimeTributario !== undefined &&
     !regimesTributarios.includes(data.regimeTributario as never)
   ) {
@@ -208,8 +212,8 @@ export function createAuth() {
         schema: {
           organization: {
             additionalFields: {
-              cnpj: { type: "string", required: true },
-              regimeTributario: { type: "string", required: true },
+              cnpj: { type: "string", required: false },
+              regimeTributario: { type: "string", required: false },
               uf: { type: "string", required: false },
               inscricaoEstadual: { type: "string", required: false },
               codigoMunicipio: { type: "string", required: false },

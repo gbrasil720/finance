@@ -369,6 +369,20 @@ const guiasDe = (tx: Tx, mes: string) =>
     .innerJoin(titulo, eq(titulo.id, guiaFiscal.tituloId))
     .where(eq(guiaFiscal.competencia, mes));
 
+/** The company row for the tax files, which all need its CNPJ. */
+async function empresaComCnpj(organizationId: string) {
+  const [org] = await db
+    .select()
+    .from(organization)
+    .where(eq(organization.id, organizationId));
+  const { cnpj, ...resto } = achou(org);
+  if (!cnpj)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Informe o CNPJ em Dados da empresa para gerar este arquivo.",
+    });
+  return { ...resto, cnpj };
+}
+
 /** The company, documents and apuração behind a SPED file, and its checks. */
 async function spedDo(
   context: {
@@ -385,11 +399,8 @@ async function spedDo(
       message: "Simples e MEI não entregam estes arquivos (DAS/PGDAS)",
     });
   }
-  const [org] = await db
-    .select()
-    .from(organization)
-    .where(eq(organization.id, context.organizationId));
-  const empresa = { ...achou(org), nome: achou(org).name, regime };
+  const org = await empresaComCnpj(context.organizationId);
+  const empresa = { ...org, nome: org.name, regime };
   const docs = await docsSped(context.tx, mes, empresa.cnpj);
   const { totais, linhas } = await totaisEApuracao(context, mes);
   const linha = (t: Tributo) => {
@@ -1238,12 +1249,8 @@ async function reinfDo(
     valor: s.valor,
   }));
 
-  const [org] = await db
-    .select()
-    .from(organization)
-    .where(eq(organization.id, context.organizationId));
   const empresa = {
-    ...achou(org),
+    ...(await empresaComCnpj(context.organizationId)),
     regime: context.empresa.regime as RegimeTributario,
   };
   return {

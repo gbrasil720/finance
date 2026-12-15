@@ -107,8 +107,10 @@ export const organization = pgTable("organization", {
   slug: text("slug").notNull().unique(),
   logo: text("logo"),
   metadata: text("metadata"),
-  cnpj: text("cnpj").notNull(),
-  regimeTributario: text("regime_tributario").notNull(),
+  // Null: the business has no CNPJ yet (or the regime is not known); the
+  // owner fills it in later under company data.
+  cnpj: text("cnpj"),
+  regimeTributario: text("regime_tributario"),
   // Tax registration for the SPED files (0000/0005/0100); optional until used.
   uf: text("uf"),
   inscricaoEstadual: text("inscricao_estadual"),
