@@ -20,7 +20,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@gestor-financeiro/ui/components/tooltip";
-import { getRouteApi, Link, Outlet } from "@tanstack/react-router";
+import {
+  getRouteApi,
+  Link,
+  Outlet,
+  useRouterState,
+} from "@tanstack/react-router";
 import {
   ChevronDown,
   CircleUserRound,
@@ -94,6 +99,10 @@ export function Shell() {
     return () => desktop.removeEventListener("change", close);
   }, []);
   const action = useAction();
+  // The first steps take the whole screen, without the menu.
+  const bare = useRouterState({
+    select: (r) => r.location.pathname === "/primeiros-passos",
+  });
   // `tips` is true only in the collapsed desktop rail, where labels are hidden.
   function tip(tips: boolean, label: string, trigger: ReactElement) {
     return (
@@ -242,6 +251,7 @@ export function Shell() {
       </div>
     );
   };
+  if (bare) return <Outlet />;
   return (
     <div className="workspace layout" data-rail={rail || undefined}>
       <aside id="sidebar">

@@ -1,20 +1,34 @@
 import { projetar } from "@gestor-financeiro/auth/fluxo";
+import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import { Card } from "@gestor-financeiro/ui/components/card";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { Retry } from "@/features/company/common";
 import { Chart } from "@/features/fluxo/chart";
 import { shift } from "@/features/fluxo/periods";
+import { pausado } from "@/features/onboarding/rascunho";
 import { Money } from "@/features/tesouraria/shared";
 import { client } from "@/utils/orpc";
 import "@/features/fluxo/cash.css";
 import "@/features/company/overview.css";
 export const Route = createFileRoute("/_auth/dashboard")({
   component: Dashboard,
+  // A new company's manager starts with the first steps, unless they paused
+  // them in this browser. A failed check never keeps anyone off the panel.
+  beforeLoad: async ({ context: { active, role } }) => {
+    if (!active || !hasPermission(role, { organization: ["update"] }))
+      return { primeirosPassos: true };
+    const { feito } = await client.onboarding
+      .status()
+      .catch(() => ({ feito: true }));
+    if (!feito && !pausado(active.id))
+      throw redirect({ to: "/primeiros-passos" });
+    return { primeirosPassos: feito };
+  },
 });
 function Dashboard() {
-  const { active } = Route.useRouteContext();
+  const { active, primeirosPassos } = Route.useRouteContext();
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "America/Sao_Paulo",
   }).format(new Date());
@@ -33,6 +47,11 @@ function Dashboard() {
     <section className="cash overview">
       <small>{active?.name}</small>
       <h1>Visão geral</h1>
+      {!primeirosPassos && (
+        <Link className="underline" to="/primeiros-passos">
+          Retomar primeiros passos
+        </Link>
+      )}
       <div className="overview-grid">
         {(
           [

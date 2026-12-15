@@ -23,6 +23,7 @@ import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
 import { Route as AuthFiscalRouteImport } from './routes/_auth/fiscal'
 import { Route as AuthFluxoCaixaRouteImport } from './routes/_auth/fluxo-caixa'
 import { Route as AuthOrcamentoRouteImport } from './routes/_auth/orcamento'
+import { Route as AuthPrimeirosPassosRouteImport } from './routes/_auth/primeiros-passos'
 import { Route as AuthRelatoriosRouteImport } from './routes/_auth/relatorios'
 import { Route as ConviteIdRouteImport } from './routes/convite/$id'
 import { Route as AuthConfiguracoesAuditoriaRouteImport } from './routes/_auth/configuracoes/auditoria'
@@ -101,6 +102,11 @@ const AuthOrcamentoRoute = AuthOrcamentoRouteImport.update({
   path: '/orcamento',
   getParentRoute: () => AuthRouteRoute,
 } as any)
+const AuthPrimeirosPassosRoute = AuthPrimeirosPassosRouteImport.update({
+  id: '/primeiros-passos',
+  path: '/primeiros-passos',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
 const AuthRelatoriosRoute = AuthRelatoriosRouteImport.update({
   id: '/relatorios',
   path: '/relatorios',
@@ -161,6 +167,7 @@ export interface FileRoutesByFullPath {
   '/fiscal': typeof AuthFiscalRoute
   '/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/orcamento': typeof AuthOrcamentoRoute
+  '/primeiros-passos': typeof AuthPrimeirosPassosRoute
   '/relatorios': typeof AuthRelatoriosRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -184,6 +191,7 @@ export interface FileRoutesByTo {
   '/fiscal': typeof AuthFiscalRoute
   '/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/orcamento': typeof AuthOrcamentoRoute
+  '/primeiros-passos': typeof AuthPrimeirosPassosRoute
   '/relatorios': typeof AuthRelatoriosRoute
   '/convite/$id': typeof ConviteIdRoute
   '/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -209,6 +217,7 @@ export interface FileRoutesById {
   '/_auth/fiscal': typeof AuthFiscalRoute
   '/_auth/fluxo-caixa': typeof AuthFluxoCaixaRoute
   '/_auth/orcamento': typeof AuthOrcamentoRoute
+  '/_auth/primeiros-passos': typeof AuthPrimeirosPassosRoute
   '/_auth/relatorios': typeof AuthRelatoriosRoute
   '/convite/$id': typeof ConviteIdRoute
   '/_auth/configuracoes/auditoria': typeof AuthConfiguracoesAuditoriaRoute
@@ -234,6 +243,7 @@ export interface FileRouteTypes {
     | '/fiscal'
     | '/fluxo-caixa'
     | '/orcamento'
+    | '/primeiros-passos'
     | '/relatorios'
     | '/convite/$id'
     | '/configuracoes/auditoria'
@@ -257,6 +267,7 @@ export interface FileRouteTypes {
     | '/fiscal'
     | '/fluxo-caixa'
     | '/orcamento'
+    | '/primeiros-passos'
     | '/relatorios'
     | '/convite/$id'
     | '/configuracoes/auditoria'
@@ -281,6 +292,7 @@ export interface FileRouteTypes {
     | '/_auth/fiscal'
     | '/_auth/fluxo-caixa'
     | '/_auth/orcamento'
+    | '/_auth/primeiros-passos'
     | '/_auth/relatorios'
     | '/convite/$id'
     | '/_auth/configuracoes/auditoria'
@@ -399,6 +411,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthOrcamentoRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/primeiros-passos': {
+      id: '/_auth/primeiros-passos'
+      path: '/primeiros-passos'
+      fullPath: '/primeiros-passos'
+      preLoaderRoute: typeof AuthPrimeirosPassosRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/_auth/relatorios': {
       id: '/_auth/relatorios'
       path: '/relatorios'
@@ -469,6 +488,7 @@ interface AuthRouteRouteChildren {
   AuthFiscalRoute: typeof AuthFiscalRoute
   AuthFluxoCaixaRoute: typeof AuthFluxoCaixaRoute
   AuthOrcamentoRoute: typeof AuthOrcamentoRoute
+  AuthPrimeirosPassosRoute: typeof AuthPrimeirosPassosRoute
   AuthRelatoriosRoute: typeof AuthRelatoriosRoute
   AuthConfiguracoesAuditoriaRoute: typeof AuthConfiguracoesAuditoriaRoute
   AuthConfiguracoesEmpresaRoute: typeof AuthConfiguracoesEmpresaRoute
@@ -489,6 +509,7 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthFiscalRoute: AuthFiscalRoute,
   AuthFluxoCaixaRoute: AuthFluxoCaixaRoute,
   AuthOrcamentoRoute: AuthOrcamentoRoute,
+  AuthPrimeirosPassosRoute: AuthPrimeirosPassosRoute,
   AuthRelatoriosRoute: AuthRelatoriosRoute,
   AuthConfiguracoesAuditoriaRoute: AuthConfiguracoesAuditoriaRoute,
   AuthConfiguracoesEmpresaRoute: AuthConfiguracoesEmpresaRoute,
