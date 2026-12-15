@@ -1,6 +1,12 @@
-import { isValidCnpj, normalizeCnpj } from "@gestor-financeiro/auth/cnpj";
+import {
+  isValidCnpj,
+  isValidMunicipioIbge,
+  normalizeCnpj,
+  ufs,
+} from "@gestor-financeiro/auth/cnpj";
 import { auditLog } from "@gestor-financeiro/db/schema/audit";
 import { user } from "@gestor-financeiro/db/schema/auth";
+import { env } from "@gestor-financeiro/env/server";
 import { ORPCError } from "@orpc/server";
 import { desc, eq, lt } from "drizzle-orm";
 import { z } from "zod";
@@ -17,6 +23,95 @@ function allowLookup(userId: string, limit = 10, windowMs = 60_000) {
   return true;
 }
 
+/** Text from outside: control characters out, trimmed, capped at `max`. */
+const texto = (max: number) =>
+  z
+    .string()
+    .transform((v) =>
+      v
+        .replace(/[|\p{Cc}]/gu, " ")
+        .trim()
+        .slice(0, max),
+    )
+    .nullish()
+    .catch(null)
+    .transform((v) => v || null);
+const numero = z.coerce.number().int().nullish().catch(null);
+
+/** The BrasilAPI fields we read; anything malformed reads as missing. */
+const respostaBrasilApi = z.object({
+  razao_social: texto(150),
+  nome_fantasia: texto(150),
+  opcao_pelo_simples: z.boolean().nullish().catch(null),
+  opcao_pelo_mei: z.boolean().nullish().catch(null),
+  cnae_fiscal: numero,
+  cnae_fiscal_descricao: texto(200),
+  porte: texto(40),
+  descricao_tipo_de_logradouro: texto(20),
+  logradouro: texto(60),
+  numero: texto(10),
+  bairro: texto(60),
+  municipio: texto(60),
+  uf: texto(2),
+  cep: texto(9),
+  codigo_municipio_ibge: numero,
+  data_inicio_atividade: texto(10),
+  descricao_situacao_cadastral: texto(20),
+});
+
+/** "4712100" → "4712-1/00", the way the CNAE is written. */
+const cnaeFormatado = (n: number | null | undefined) => {
+  const s = n ? String(n).padStart(7, "0") : "";
+  return /^\d{7}$/.test(s) ? `${s.slice(0, 4)}-${s[4]}/${s.slice(5)}` : null;
+};
+const titulo = (v: string | null) =>
+  v ? v.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase()) : null;
+
+/** The lookup as the first steps show it, every field optional. */
+export function dadosCnpj(cnpj: string, bruto: unknown) {
+  const d = respostaBrasilApi.parse(bruto ?? {});
+  const porte = d.porte?.toUpperCase() ?? "";
+  const ibge = d.codigo_municipio_ibge ? String(d.codigo_municipio_ibge) : "";
+  const uf = d.uf?.toUpperCase() ?? "";
+  const cep = d.cep?.replace(/\D/g, "") ?? "";
+  const rua = [d.descricao_tipo_de_logradouro, d.logradouro]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 60);
+  return {
+    cnpj,
+    razaoSocial: d.razao_social ?? "",
+    nomeFantasia: d.nome_fantasia ?? "",
+    regimeSugerido: d.opcao_pelo_mei
+      ? ("mei" as const)
+      : d.opcao_pelo_simples
+        ? ("simples" as const)
+        : null,
+    porte: porte.includes("MICRO")
+      ? ("micro" as const)
+      : porte.includes("PEQUENO")
+        ? ("pequeno" as const)
+        : porte.includes("DEMAIS")
+          ? ("demais" as const)
+          : null,
+    cnae: cnaeFormatado(d.cnae_fiscal),
+    atividade: d.cnae_fiscal_descricao,
+    endereco: {
+      logradouro: titulo(rua || null),
+      numero: d.numero,
+      bairro: titulo(d.bairro),
+      municipio: titulo(d.municipio),
+      uf: ufs.includes(uf) ? uf : null,
+      cep: cep.length === 8 ? cep : null,
+      codigoMunicipio: isValidMunicipioIbge(ibge) ? ibge : null,
+    },
+    abertura: /^\d{4}-\d{2}-\d{2}$/.test(d.data_inicio_atividade ?? "")
+      ? d.data_inicio_atividade
+      : null,
+    situacao: titulo(d.descricao_situacao_cadastral),
+  };
+}
+
 const consultarCnpj = protectedProcedure
   .input(z.object({ cnpj: z.string().max(32) }))
   .handler(async ({ context, input }) => {
@@ -29,28 +124,23 @@ const consultarCnpj = protectedProcedure
       throw new ORPCError("BAD_REQUEST", { message: "CNPJ inválido" });
     }
     const cnpj = normalizeCnpj(input.cnpj);
-    const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, {
-      signal: AbortSignal.timeout(8000),
-    }).catch(() => null);
-    if (!res?.ok) {
+    const res = await fetch(
+      `${env.BRASILAPI_URL ?? "https://brasilapi.com.br/api"}/cnpj/v1/${cnpj}`,
+      {
+        signal: AbortSignal.timeout(8000),
+      },
+    ).catch(() => null);
+    if (res?.status === 404) {
       throw new ORPCError("NOT_FOUND", { message: "CNPJ não encontrado" });
     }
-    const data = (await res.json()) as {
-      razao_social?: string;
-      nome_fantasia?: string;
-      opcao_pelo_simples?: boolean | null;
-      opcao_pelo_mei?: boolean | null;
-    };
-    return {
-      cnpj,
-      razaoSocial: data.razao_social ?? "",
-      nomeFantasia: data.nome_fantasia ?? "",
-      regimeSugerido: data.opcao_pelo_mei
-        ? "mei"
-        : data.opcao_pelo_simples
-          ? "simples"
-          : null,
-    };
+    const bruto = res?.ok ? await res.json().catch(() => null) : null;
+    if (!bruto || typeof bruto !== "object") {
+      // Timeout, outage or garbage: the person fills the data by hand.
+      throw new ORPCError("SERVICE_UNAVAILABLE", {
+        message: "Consulta indisponível",
+      });
+    }
+    return dadosCnpj(cnpj, bruto);
   });
 
 const auditoria = can({ auditoria: ["ver"] })
