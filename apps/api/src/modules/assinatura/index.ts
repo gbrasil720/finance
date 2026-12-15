@@ -90,7 +90,8 @@ export const assinaturaModule = {
         produto,
       ).catch(() => {
         throw new ORPCError("BAD_GATEWAY", {
-          message: "Não foi possível abrir o pagamento. Tente de novo.",
+          message:
+            "A AbacatePay não respondeu: não foi possível abrir o pagamento. Tente de novo em instantes.",
         });
       });
       return { url };
@@ -118,7 +119,8 @@ export const assinaturaModule = {
       produtoFiscal,
     ).catch(() => {
       throw new ORPCError("BAD_GATEWAY", {
-        message: "Não foi possível abrir o pagamento. Tente de novo.",
+        message:
+          "A AbacatePay não respondeu: não foi possível abrir o pagamento. Tente de novo em instantes.",
       });
     });
     return { url };
@@ -128,7 +130,8 @@ export const assinaturaModule = {
   cancelarFiscal: gerenciar.handler(async ({ context }) => {
     const ok = await cancelarFiscal(context.organizationId).catch(() => {
       throw new ORPCError("BAD_GATEWAY", {
-        message: "Não foi possível cancelar o add-on. Tente de novo.",
+        message:
+          "A AbacatePay não respondeu: não foi possível cancelar o add-on. Tente de novo em instantes.",
       });
     });
     if (!ok) {
@@ -149,7 +152,8 @@ export const assinaturaModule = {
       row.abacatepayCheckoutId,
     ).catch(() => {
       throw new ORPCError("BAD_GATEWAY", {
-        message: "Não foi possível abrir o portal. Tente de novo.",
+        message:
+          "A AbacatePay não respondeu: não foi possível abrir o portal. Tente de novo em instantes.",
       });
     });
     return { url };

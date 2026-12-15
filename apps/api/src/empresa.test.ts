@@ -138,6 +138,7 @@ describe.skipIf(!url)("empresa", () => {
     responde({}, 502);
     await expect(consultar("11222333000181")).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
+      message: "A BrasilAPI não respondeu à consulta do CNPJ.",
     });
     for (const lixo of [[alfa], "texto", null]) {
       responde(lixo);
