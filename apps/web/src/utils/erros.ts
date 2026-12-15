@@ -4,7 +4,11 @@
 
 /** An answer that is not ours (a gateway's HTML page): only the status counts. */
 export class ErroHttp extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    /** Retry-After, in seconds, when it says so. */
+    readonly retryAfter?: number,
+  ) {
     super(`HTTP ${status}`);
   }
 }
@@ -29,6 +33,19 @@ export const transitorio = (e: unknown) => semResposta(e) || statusDe(e) >= 500;
 /** Queries try twice more on a transient failure (1 s, then 2 s apart). */
 export const repetirConsulta = (falhas: number, e: unknown) =>
   falhas < 2 && transitorio(e);
+
+/**
+ * How long a query waits before trying again: what a 503 asked for (its
+ * Retry-After, or our server's data.retryAfter), at most 10 s, else
+ * react-query's own backoff (1 s, then 2 s).
+ */
+export function esperaConsulta(falhas: number, e: unknown) {
+  const x = e as { retryAfter?: unknown; data?: { retryAfter?: unknown } };
+  const s = Number(x?.retryAfter ?? x?.data?.retryAfter);
+  return s > 0
+    ? Math.min(s * 1000, 10_000)
+    : Math.min(1000 * 2 ** falhas, 30_000);
+}
 
 export const OFFLINE =
   "Sem internet. Confira sua conexão: os dados voltam a carregar sozinhos.";
