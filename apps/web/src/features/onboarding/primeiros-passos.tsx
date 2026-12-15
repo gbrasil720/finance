@@ -264,15 +264,19 @@ export function PrimeirosPassos() {
           if (e.code !== "CONFLICT") throw e;
         });
       descartar(orgId);
+      // Saved already: from here on a failure must not read as "not saved".
       if (plano) {
         // Checkout only for plans on sale; otherwise the choice stays an
         // intention (saved above) and the trial goes on.
-        const { planos } = await client.assinatura.status();
-        if (planos.some((x) => x.id === plano)) {
-          const url = await client.assinatura
-            .assinar({ plano })
-            .then((r) => r.url)
-            .catch(() => "/assinatura");
+        const url = await client.assinatura
+          .status()
+          .then(async ({ planos }) =>
+            planos.some((x) => x.id === plano)
+              ? (await client.assinatura.assinar({ plano })).url
+              : null,
+          )
+          .catch(() => "/assinatura");
+        if (url) {
           location.assign(url);
           return;
         }
