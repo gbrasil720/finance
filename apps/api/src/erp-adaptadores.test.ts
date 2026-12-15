@@ -1414,6 +1414,50 @@ describe("fase 2: categorias, centros de custo e NF-e", () => {
     ).rejects.toThrow(/escopo "Clientes e Fornecedores"/);
   });
 
+  test("Bling: one conta detail or NF-e that fails is skipped, títulos still come", async () => {
+    const f = falso([
+      [(p) => p.url.includes("/categorias/"), { json: { data: [] } }],
+      [(p) => /\/contas\/pagar\/71$/.test(p.url), { status: 500, json: {} }],
+      [
+        (p) => /\/contas\/pagar\/72$/.test(p.url),
+        { json: { data: { historico: "Aluguel" } } },
+      ],
+      [
+        (p) => p.url.includes("/nfe?tipo=1"),
+        { json: { data: [{ id: 9, situacao: 6, chaveAcesso: "1" }] } },
+      ],
+      [(p) => p.url.includes("/nfe?"), { json: { data: [] } }],
+      [(p) => p.url.includes("/nfe/9"), { status: 429, json: {} }],
+      [
+        (p) => p.url.includes("/contas/pagar?"),
+        {
+          json: {
+            data: [
+              { id: 71, situacao: 1, valor: 1 },
+              { id: 72, situacao: 1, valor: 1 },
+            ],
+          },
+        },
+      ],
+      [(p) => p.url.includes("/contas/receber?"), { json: { data: [] } }],
+      [(p) => p.url.includes("/contatos?"), { json: { data: [] } }],
+    ]);
+    const r = await bling(credBling, f.http, async () => {}, 0).importar({
+      notas: true,
+    });
+    expect(
+      r.titulos.find((t) => t.externoId === "bling:cp:72")?.descricao,
+    ).toBe("Aluguel");
+    expect(r.titulos.some((t) => t.externoId === "bling:cp:71")).toBe(true);
+    expect(r.notas).toEqual([]);
+    expect(r.avisos).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/conta\(s\) do Bling sem detalhe/),
+        expect.stringMatching(/NF-e do Bling não lida/),
+      ]),
+    );
+  });
+
   // Shapes from the Omie docs (geral/categorias, financas/contapagar,
   // produtos/nfconsultar, produtos/dfedocs).
   test("Omie: category and department from the list, split left empty, NF-e XML", async () => {
