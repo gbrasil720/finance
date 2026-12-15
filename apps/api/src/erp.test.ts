@@ -298,7 +298,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
   });
 
   test("a sync reading too much from the ERP fails instead of filling memory", async () => {
-    const enorme = JSON.stringify({ pad: "x".repeat(101 * 1024 * 1024) });
+    const enorme = JSON.stringify({ pad: "x".repeat(33 * 1024 * 1024) });
     await sync.sincronizarConexao(await conexao(), async () => ({
       status: 200,
       texto: enorme,

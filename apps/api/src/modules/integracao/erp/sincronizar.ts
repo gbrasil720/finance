@@ -274,7 +274,8 @@ export async function sincronizarErps(
 }
 
 /** Text read from the ERP in one sync run, all pages and calls together. */
-const MAX_BYTES_SYNC = 100 * 1024 * 1024;
+// ponytail: under the 128 MB a Worker isolate has, parsing included.
+const MAX_BYTES_SYNC = 32 * 1024 * 1024;
 
 export async function sincronizarConexao(
   row: Conexao,
