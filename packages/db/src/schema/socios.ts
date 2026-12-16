@@ -9,6 +9,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { tenantPolicy } from "./audit";
@@ -70,6 +71,10 @@ export const membroSocio = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.userId] }),
+    // One member per matched partner, even under concurrent acceptances.
+    uniqueIndex("membro_socio_socio_unico")
+      .on(t.socioId)
+      .where(sql`${t.situacao} = 'socio'`),
     check(
       "membro_socio_situacao",
       sql`${t.situacao} in ('socio', 'nao_socio', 'divergente', 'estrangeiro')`,
@@ -81,8 +86,8 @@ export const membroSocio = pgTable(
 /**
  * An invitation generated for a partner. On acceptance the invitee picks
  * who they are; `resultado` is the server's check of that choice, read by
- * the accept hook: anything but 'confere' (or no check at all) enters as
- * leitor.
+ * the accept hook: no check at all is refused; anything but 'confere'
+ * enters as leitor.
  */
 export const conviteSocio = pgTable(
   "convite_socio",
@@ -102,6 +107,12 @@ export const conviteSocio = pgTable(
       onDelete: "set null",
     }),
     resultado: text("resultado"),
+    /**
+     * SHA-256 of the secret in the link that was copied: only who holds the
+     * link can see or accept the invitation, not whoever signs up with the
+     * invited e-mail. Null: not acceptable.
+     */
+    tokenHash: text("token_hash"),
   },
   (t) => [
     check(
