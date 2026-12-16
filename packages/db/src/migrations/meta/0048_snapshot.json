@@ -1,6 +1,6 @@
 {
-  "id": "ea9336ae-df7e-4b41-a136-687a16c596e1",
-  "prevId": "3f9791e8-4c9c-4c7b-bf2b-e78e63f88586",
+  "id": "186c1821-66e8-414f-a3b4-52d74a1b1227",
+  "prevId": "c1f75411-2404-476b-a7cc-513a95205fdd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -452,6 +452,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "socio": {
+          "name": "socio",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {

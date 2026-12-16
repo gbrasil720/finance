@@ -34,6 +34,7 @@ CREATE TABLE "socio" (
 );
 --> statement-breakpoint
 ALTER TABLE "socio" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "invitation" ADD COLUMN "socio" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "convite_socio" ADD CONSTRAINT "convite_socio_invitation_id_invitation_id_fk" FOREIGN KEY ("invitation_id") REFERENCES "public"."invitation"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "convite_socio" ADD CONSTRAINT "convite_socio_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "convite_socio" ADD CONSTRAINT "convite_socio_socio_id_socio_id_fk" FOREIGN KEY ("socio_id") REFERENCES "public"."socio"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

@@ -164,6 +164,12 @@ export const invitation = pgTable(
     inviterId: text("inviter_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /**
+     * A partner invitation (socios.convidar): never e-mailed, accepted only
+     * with its link's secret. Set on creation, so the checks do not depend
+     * on convite_socio being written yet.
+     */
+    socio: boolean("socio").default(false).notNull(),
   },
   (table) => [
     index("invitation_organization_id_idx").on(table.organizationId),

@@ -1,5 +1,5 @@
 {
-  "id": "3f9791e8-4c9c-4c7b-bf2b-e78e63f88586",
+  "id": "c1f75411-2404-476b-a7cc-513a95205fdd",
   "prevId": "bbdf765e-5855-4a40-9e6f-3aa4194ee61e",
   "version": "7",
   "dialect": "postgresql",
@@ -452,6 +452,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "socio": {
+          "name": "socio",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
