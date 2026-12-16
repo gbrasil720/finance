@@ -3,10 +3,8 @@
 //   E2E_APP_URL=http://localhost:3202 E2E_SERVER_URL=http://localhost:3201 \
 //   E2E_SERVER_LOG=/path/server.log E2E_BRASILAPI_PORT=3203 E2E_SHOTS=dir \
 //   pnpm exec playwright test e2e/socios.spec.ts --config e2e/live.config.ts
-// The lookup comes from brasilapi-mock.ts: Alfa (12.345.678/1xxx-xx) lists
-// Ana Martins (CPF 000.123.456-01), Bruno Lima (000.654.321-93) and Beta
-// Participações, a company. Fictitious numbers: only the six middle digits
-// are published, and the check compares them with the account's name.
+// The lookup comes from brasilapi-mock.ts: Alfa (12.345.678/0001-95) lists
+// Ana Martins, Bruno Lima and Beta Participações, a company.
 import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { brasilApiMock } from "./brasilapi-mock";
@@ -22,26 +20,6 @@ test.beforeAll(async () => {
   if (mockPort) mock = await brasilApiMock(mockPort, 100);
 });
 test.afterAll(() => mock?.close());
-
-/**
- * Alfa under a fresh branch (the mock answers any from 1000): the daily cap
- * on checking a partner's CPF is per CNPJ, and runs must not share it.
- */
-function alfaNova() {
-  const base = `123456781${String(Math.floor(Math.random() * 1000)).padStart(3, "0")}`;
-  const dv = (s: string) => {
-    const pesos =
-      s.length === 12
-        ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
-        : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    const r =
-      [...s].reduce((t, d, i) => t + Number(d) * (pesos[i] ?? 0), 0) % 11;
-    return r < 2 ? "0" : String(11 - r);
-  };
-  const c = base + dv(base);
-  const n = c + dv(c);
-  return `${n.slice(0, 2)}.${n.slice(2, 5)}.${n.slice(5, 8)}/${n.slice(8, 12)}-${n.slice(12)}`;
-}
 
 async function shot(page: Page, name: string, settle = 700) {
   if (!shots) return;
@@ -101,7 +79,7 @@ for (const [width, height] of [
   [1440, 900],
   [2000, 1200],
 ] as const) {
-  test(`partner operator, invitation without a match and review at ${width}`, async ({
+  test(`partner operator, a secret invitation link and undoing a declaration at ${width}`, async ({
     page,
     browser,
   }) => {
@@ -110,7 +88,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     const run = `${width}-${Date.now()}`;
     await conta(page, "Ana Martins", `ana-${run}@teste.dev`);
-    await buscar(page, alfaNova());
+    await buscar(page, "12.345.678/0001-95");
 
     // The registry folds under its name; the question takes the screen.
     await expect(
@@ -120,6 +98,7 @@ for (const [width, height] of [
     await expect(
       page.getByText("Empresa sem convite individual."),
     ).toBeVisible();
+    await expect(page.getByLabel(/CPF/)).toHaveCount(0);
     await shot(page, "empresa");
     await page.getByRole("button", { name: /Ver cadastro/ }).click();
     await expect(page.getByText("Pequeno porte")).toBeVisible();
@@ -127,27 +106,11 @@ for (const [width, height] of [
     await page.getByRole("button", { name: /Ver cadastro/ }).click();
     await expect(page.getByText("Pequeno porte")).toBeHidden();
 
-    // A wrong CPF, then corrected.
+    // A declaration, not a check.
     await page.getByRole("radio", { name: /Ana Martins/ }).click();
-    await expect(
-      page.getByText(/Isso não comprova sua identidade/),
-    ).toBeVisible();
-    await shot(page, "cpf");
-    await page.getByLabel("Seu CPF").fill("00065432193");
-    await expect(page.getByLabel("Seu CPF")).toHaveValue("000.654.321-93");
-    await page.getByRole("button", { name: "Conferir CPF" }).click();
-    await expect(
-      page.getByText("O nome da conta ou o CPF não confere."),
-    ).toBeVisible();
-    await shot(page, "erro");
-    await page.getByRole("button", { name: "Corrigir CPF" }).click();
-    await page.getByLabel("Seu CPF").fill("000.123.456-01");
-    await page.getByRole("button", { name: "Conferir CPF" }).click();
-    await expect(
-      page.getByText(/Sócio confirmado pelo nome e pelos seis dígitos/),
-    ).toBeVisible();
-    await shot(page, "confirmado");
-    await page.getByRole("button", { name: "Continuar", exact: true }).click();
+    await expect(page.getByText(/É uma declaração/)).toBeVisible();
+    await shot(page, "declaracao");
+    await page.getByRole("button", { name: "Confirmar" }).click();
     await expect(
       page.getByRole("heading", { name: "Quanto você tem em caixa?" }),
     ).toBeVisible();
@@ -162,7 +125,7 @@ for (const [width, height] of [
     await expect(
       page.getByRole("heading", { name: "Convide os sócios." }),
     ).toBeVisible();
-    // Ana is matched already: only Bruno is left; the company gets no link.
+    // Ana declared herself: only Bruno is left; the company gets no link.
     await expect(page.getByText("Ana Martins")).toHaveCount(0);
     await expect(page.getByText("Bruno Lima")).toBeVisible();
     await expect(page.getByLabel("Acesso de Bruno Lima")).toHaveText(/Leitor/);
@@ -204,11 +167,9 @@ for (const [width, height] of [
       page.getByRole("link", { name: "Convide os sócios" }),
     ).toHaveCount(0);
 
-    // Bruno accepts with a CPF that does not match: leitor.
+    // Bruno: the invited e-mail alone is not enough, the link is.
     const bruno = await outraPessoa(browser, page);
     await conta(bruno, "Bruno Lima", brunoEmail);
-    // The invited e-mail alone is not enough: without the link's secret,
-    // nothing to see.
     await bruno.goto(link.replace(/\?t=.*/, ""));
     await expect(bruno.getByText("Convite indisponível")).toBeVisible();
     await bruno.goto(link);
@@ -217,60 +178,42 @@ for (const [width, height] of [
         name: "Você foi convidado para Alfa Comercio Ltda como administrador.",
       }),
     ).toBeVisible();
+    // The invitation's partner, chosen, the only option.
+    await expect(bruno.getByRole("radio")).toHaveCount(1);
+    await expect(
+      bruno.getByRole("radio", { name: /Bruno Lima/ }),
+    ).toBeChecked();
     await shot(bruno, "aceite");
-    await bruno.getByRole("radio", { name: /Bruno Lima/ }).click();
-    await bruno.getByLabel("Seu CPF").fill("00065432100");
-    await shot(bruno, "aceite-cpf");
     await bruno.getByRole("button", { name: "Aceitar convite" }).click();
+    // An admin without the first steps done lands on them, as any admin.
     await expect(
-      bruno.getByRole("heading", { name: "Os dados não conferem." }),
+      bruno.getByRole("heading", { name: "Veja quando o caixa aperta." }),
     ).toBeVisible();
-    await expect(
-      bruno.getByText(/Seu acesso à Alfa Comercio Ltda é de leitor/),
-    ).toBeVisible();
-    await shot(bruno, "leitor");
-    await bruno.getByRole("button", { name: "Entrar no painel" }).click();
-    await expect(bruno.getByText("Seu acesso · Leitor")).toBeVisible();
-    await shot(bruno, "painel-leitor");
-
-    // A leitor gives no profile, let alone one above their own.
-    await bruno.goto(`${app}/convidar-socios`);
-    await expect(bruno).toHaveURL(/\/dashboard/);
-    const recusa = await bruno.evaluate(async (server) => {
-      const r = await fetch(`${server}/api/auth/organization/invite-member`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: "x@teste.dev", role: "admin" }),
-      });
-      return r.status;
-    }, server);
-    expect(recusa).toBe(403);
-
-    // Ana is told, and reviews.
-    await page.reload();
-    await expect(
-      page.getByText("Bruno Lima entrou como leitor. Os dados não conferem."),
-    ).toBeVisible();
-    await shot(page, "aviso");
-    await page.getByRole("link", { name: "Revisar acesso" }).click();
-    await expect(page).toHaveURL(/\/configuracoes\/usuarios/);
-    await expect(
-      page.getByText(/O convite era para administrador/),
-    ).toBeVisible();
-    await shot(page, "revisao");
-    await page.getByRole("button", { name: "Manter como leitor" }).click();
-    await expect(page.getByText("Acessos para revisar")).toHaveCount(0);
-    await page.goto(`${app}/dashboard`);
-    await expect(page.getByText(/entrou como leitor/)).toHaveCount(0);
-    await bruno.reload();
-    await expect(bruno.getByText("Acesso revisado · Leitor")).toBeVisible();
-    await shot(bruno, "revisado");
+    await shot(bruno, "painel");
     await bruno.context().close();
+
+    // Ana sees who declared whom, and undoes Bruno's declaration.
+    await page.goto(`${app}/configuracoes/usuarios`);
+    await expect(
+      page.getByText("Bruno Lima declarou ser Bruno Lima."),
+    ).toBeVisible();
+    await shot(page, "declarados");
+    await page
+      .getByText("Bruno Lima declarou ser Bruno Lima.")
+      .locator("..")
+      .getByRole("button", { name: "Desfazer" })
+      .click();
+    await expect(
+      page.getByText("Bruno Lima declarou ser Bruno Lima."),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("Ana Martins declarou ser Ana Martins."),
+    ).toBeVisible();
+    await shot(page, "desfeito");
   });
 }
 
-test("not a partner: invitations after the plans, a match keeps admin", async ({
+test("not a partner: invitations after the plans, a leitor gives nothing above", async ({
   page,
   browser,
 }) => {
@@ -284,11 +227,10 @@ test("not a partner: invitations after the plans, a match keeps admin", async ({
     await page.setViewportSize({ width, height });
     const run = `${width}-${Date.now()}`;
     await conta(page, "Carla Souza", `carla-${run}@teste.dev`);
-    await buscar(page, alfaNova());
+    await buscar(page, "12.345.678/0001-95");
     await page.getByRole("radio", { name: /Não sou sócio/ }).click();
-    await expect(page.getByText(/sem o selo de sócio/)).toBeVisible();
     await shot(page, "operador");
-    await page.getByRole("button", { name: "Continuar", exact: true }).click();
+    await page.getByRole("button", { name: "Confirmar" }).click();
 
     // Through the first steps to the plans, then the invitations.
     await page.getByRole("button", { name: "R$ 20 mil" }).click();
@@ -303,6 +245,8 @@ test("not a partner: invitations after the plans, a match keeps admin", async ({
     await shot(page, "convites");
     const anaEmail = `ana2-${run}@teste.dev`;
     await page.getByPlaceholder("nome@empresa.com").first().fill(anaEmail);
+    await page.getByLabel("Acesso de Ana Martins").click();
+    await page.getByRole("option", { name: "Leitor" }).click();
     await page.getByRole("button", { name: "Gerar convites" }).click();
     const link = await page
       .getByLabel("Link do convite de Ana Martins")
@@ -311,19 +255,30 @@ test("not a partner: invitations after the plans, a match keeps admin", async ({
     const ana = await outraPessoa(browser, page);
     await conta(ana, "Ana Martins", anaEmail);
     await ana.goto(link);
-    await ana.getByRole("radio", { name: /Ana Martins/ }).click();
-    await ana.getByLabel("Seu CPF").fill("00012345601");
+    await expect(
+      ana.getByRole("heading", {
+        name: "Você foi convidado para Alfa Comercio Ltda como leitor.",
+      }),
+    ).toBeVisible();
     await ana.getByRole("button", { name: "Aceitar convite" }).click();
     await expect(
-      ana.getByRole("heading", { name: "Os dados conferem." }),
+      ana.getByRole("heading", { name: "Visão geral" }),
     ).toBeVisible();
-    await expect(
-      ana.getByText("Seu acesso à Alfa Comercio Ltda é de administrador."),
-    ).toBeVisible();
-    await shot(ana, "aceito");
-    await ana.getByRole("button", { name: "Entrar no painel" }).click();
-    await expect(ana.getByText("Seu acesso · Administrador")).toBeVisible();
-    await shot(ana, "admin");
+    await shot(ana, "leitor");
+
+    // A leitor gives no profile, let alone one above their own.
+    await ana.goto(`${app}/convidar-socios`);
+    await expect(ana).toHaveURL(/\/dashboard/);
+    const recusa = await ana.evaluate(async (server) => {
+      const r = await fetch(`${server}/api/auth/organization/invite-member`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "x@teste.dev", role: "admin" }),
+      });
+      return r.status;
+    }, server);
+    expect(recusa).toBe(403);
     await ana.context().close();
     // Next width, a new person.
     await page.context().clearCookies();

@@ -73,7 +73,7 @@ describe.skipIf(!url)("empresa", () => {
       },
       abertura: "2018-03-12",
       situacao: "Ativa",
-      socios: [{ nome: "Ignored", qualificacao: null, cpf: null, tipo: "pf" }],
+      socios: [{ nome: "Ignored", qualificacao: null, tipo: "pf" }],
     });
     expect(String(f.mock.calls[0]?.[0])).toBe(
       "https://brasilapi.com.br/api/cnpj/v1/11222333000181",
