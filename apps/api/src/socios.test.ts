@@ -1,5 +1,6 @@
 // Integration test: needs a migrated Postgres. BrasilAPI is mocked.
-import { membroSocio } from "@gestor-financeiro/db/schema/socios";
+import { invitation } from "@gestor-financeiro/db/schema/auth";
+import { conviteSocio, membroSocio } from "@gestor-financeiro/db/schema/socios";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { loadApp } from "./test-helpers";
 
@@ -52,6 +53,9 @@ describe.skipIf(!url)("sócios", () => {
         .from(mod.user)
         .where(mod.eq(mod.user.email, email))
     )[0]?.id as string;
+
+  // What the dev mailer prints instead of sending.
+  const avisos = vi.spyOn(console, "warn");
 
   beforeAll(async () => {
     mod = await loadApp(url as string);
@@ -154,13 +158,24 @@ describe.skipIf(!url)("sócios", () => {
       },
       ana,
     );
-    // The link carries the secret; only its hash is kept.
+    // The secret goes in the fragment, which no server sees; only its
+    // hash is kept.
     expect(links[0]?.link).toMatch(
       new RegExp(
-        `^http://localhost:3001/convite/${links[0]?.id}\\?t=[\\w-]{32}$`,
+        `^http://localhost:3001/convite/${links[0]?.id}#t=[\\w-]{32}$`,
       ),
     );
-    const t = links.map((l) => new URL(l.link).searchParams.get("t") ?? "");
+    const t = links.map((l) => new URL(l.link).hash.replace("#t=", ""));
+    // Marked as a partner invitation from its creation, and never e-mailed.
+    expect(
+      (
+        await mod.db
+          .select({ socio: invitation.socio })
+          .from(invitation)
+          .where(mod.eq(invitation.id, links[0]?.id as string))
+      )[0],
+    ).toEqual({ socio: true });
+    expect(avisos.mock.calls.flat().join("\n")).not.toContain(emails.bruno);
     const [b, j] = links.map((l) => l.id);
     // Already invited: not offered again.
     await expect(
@@ -206,10 +221,33 @@ describe.skipIf(!url)("sócios", () => {
     await expect(
       call(r().convite.aceitar, { id: b, t: t[1] }, bruno),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    // Accepting fails in Better Auth: the gate closes again.
+    const recusa = vi
+      .spyOn(mod.auth.api, "acceptInvitation")
+      .mockRejectedValueOnce(new Error("limite"));
+    await expect(
+      call(r().convite.aceitar, { id: b, t: t[0] }, bruno),
+    ).rejects.toThrow();
+    recusa.mockRestore();
+    expect(
+      await mod.withTenant(orgId, (tx) =>
+        tx
+          .select({ aceiteEm: conviteSocio.aceiteEm })
+          .from(conviteSocio)
+          .where(mod.eq(conviteSocio.invitationId, b as string)),
+      ),
+    ).toEqual([{ aceiteEm: null }]);
     // With it: the profile the admin gave, and Bruno declared.
     expect(
       await call(r().convite.aceitar, { id: b, t: t[0] }, bruno),
     ).toMatchObject({ papel: "admin", organizationId: orgId });
+    // An invited admin does not get the creator's first steps.
+    expect(await call(r().onboarding.status, {}, bruno)).toMatchObject({
+      criador: false,
+    });
+    expect(await call(r().onboarding.status, {}, ana)).toMatchObject({
+      criador: true,
+    });
     const john = await mod.signUp(emails.john, "John Smith");
     expect(
       await call(r().convite.aceitar, { id: j, t: t[1] }, john),
@@ -228,6 +266,30 @@ describe.skipIf(!url)("sócios", () => {
     expect(
       await call<{ convidar: boolean }>(r().socios.painel, {}, ana),
     ).toEqual({ convidar: false });
+
+    // A partner invitation is refused without its link even before its
+    // convite_socio row exists; a common one is still e-mailed.
+    const solta = await mod.auth.api.createInvitation({
+      headers: ana,
+      body: { email: `${run}-solta@teste.dev`, role: "leitor", socio: true },
+    });
+    const solto = await mod.signUp(`${run}-solta@teste.dev`, "Solta");
+    await expect(
+      mod.auth.api.acceptInvitation({
+        headers: solto,
+        body: { invitationId: solta.id },
+      }),
+    ).rejects.toThrow("Abra o link do convite para aceitá-lo.");
+    await mod.auth.api.createInvitation({
+      headers: ana,
+      body: { email: `${run}-comum@teste.dev`, role: "leitor" },
+    });
+    expect(avisos.mock.calls.flat().join("\n")).toContain(
+      `${run}-comum@teste.dev`,
+    );
+    expect(avisos.mock.calls.flat().join("\n")).not.toContain(
+      `${run}-solta@teste.dev: Convite`,
+    );
 
     // One member per partner, whatever the path.
     const johnId = await idDe(emails.john);

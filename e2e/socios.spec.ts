@@ -147,7 +147,7 @@ for (const [width, height] of [
     const link = await page
       .getByLabel("Link do convite de Bruno Lima")
       .inputValue();
-    expect(link).toMatch(/\/convite\/\w+\?t=[\w-]+$/);
+    expect(link).toMatch(/\/convite\/\w+#t=[\w-]+$/);
     await expect(
       page.getByRole("link", { name: "Enviar no WhatsApp" }),
     ).toHaveAttribute("href", /^https:\/\/wa\.me\/\?text=.*convite/);
@@ -167,17 +167,27 @@ for (const [width, height] of [
       page.getByRole("link", { name: "Convide os sócios" }),
     ).toHaveCount(0);
 
-    // Bruno: the invited e-mail alone is not enough, the link is.
+    // Bruno opens the link signed out: the sign-in gets the invitation's
+    // address without the secret, which waits in the tab.
     const bruno = await outraPessoa(browser, page);
-    await conta(bruno, "Bruno Lima", brunoEmail);
-    await bruno.goto(link.replace(/\?t=.*/, ""));
-    await expect(bruno.getByText("Convite indisponível")).toBeVisible();
     await bruno.goto(link);
+    await expect(bruno).toHaveURL(/\/login\?redirect=%2Fconvite%2F\w+$/);
+    await bruno.getByRole("button", { name: /Criar conta/ }).click();
+    await bruno.getByLabel("Nome").fill("Bruno Lima");
+    await bruno.getByLabel("E-mail").fill(brunoEmail);
+    await bruno.getByLabel("Senha", { exact: true }).fill("senha-forte-123");
+    await bruno
+      .getByRole("button", { name: "Criar conta", exact: true })
+      .click();
+    await expect(bruno.getByText("Confirme seu e-mail")).toBeVisible();
+    await bruno.goto(await verificationLink(brunoEmail));
     await expect(
       bruno.getByRole("heading", {
         name: "Você foi convidado para Alfa Comercio Ltda como administrador.",
       }),
     ).toBeVisible();
+    // The secret leaves the address once read.
+    expect(bruno.url()).not.toContain("#t=");
     // The invitation's partner, chosen, the only option.
     await expect(bruno.getByRole("radio")).toHaveCount(1);
     await expect(
@@ -185,10 +195,13 @@ for (const [width, height] of [
     ).toBeChecked();
     await shot(bruno, "aceite");
     await bruno.getByRole("button", { name: "Aceitar convite" }).click();
-    // An admin without the first steps done lands on them, as any admin.
+    // The first steps are the creator's: an invited admin goes to the panel.
     await expect(
-      bruno.getByRole("heading", { name: "Veja quando o caixa aperta." }),
+      bruno.getByRole("heading", { name: "Visão geral" }),
     ).toBeVisible();
+    await expect(
+      bruno.getByRole("link", { name: "Retomar primeiros passos" }),
+    ).toHaveCount(0);
     await shot(bruno, "painel");
     await bruno.context().close();
 
@@ -254,6 +267,10 @@ test("not a partner: invitations after the plans, a leitor gives nothing above",
 
     const ana = await outraPessoa(browser, page);
     await conta(ana, "Ana Martins", anaEmail);
+    // The invited e-mail alone is not enough: without the link's secret,
+    // nothing to see.
+    await ana.goto(link.replace(/#t=.*/, ""));
+    await expect(ana.getByText("Convite indisponível")).toBeVisible();
     await ana.goto(link);
     await expect(
       ana.getByRole("heading", {
