@@ -38,6 +38,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { org, Retry, unwrap, useAction } from "@/features/company/common";
 import { profiles } from "@/features/company/profiles";
+import { client } from "@/utils/orpc";
 export const Route = createFileRoute("/_auth/configuracoes/usuarios")({
   component: Users,
 });
@@ -65,6 +66,12 @@ function Users() {
     queryKey: ["invites", active?.id],
     queryFn: async () => unwrap(await org.listInvitations()),
   });
+  // Partners who entered as leitor without a match, until reviewed.
+  const revisoes = useQuery({
+    enabled: manage,
+    queryKey: ["socios", "painel", active?.id],
+    queryFn: () => client.socios.painel(),
+  });
   const pending =
     invitations.data?.filter(
       (i) => i.status === "pending" && new Date(i.expiresAt) > new Date(),
@@ -76,6 +83,43 @@ function Users() {
         {invite && <DialogTrigger render={<Button />}>Convidar</DialogTrigger>}
       </div>
       {action.feedback}
+      {!!revisoes.data?.avisos.length && (
+        <Card className="panel revisar">
+          <h2>Acessos para revisar</h2>
+          {revisoes.data.avisos.map((a) => {
+            const convite = profiles[a.papel as RoleName]?.[0] ?? a.papel;
+            const revisar = (conceder: boolean) =>
+              action.run(async () => {
+                await client.socios.revisar({ userId: a.userId, conceder });
+                await Promise.all([revisoes.refetch(), members.refetch()]);
+              });
+            return (
+              <div key={a.userId}>
+                <p>
+                  <b>{a.nome}</b> entrou como leitor.{" "}
+                  {a.situacao === "estrangeiro"
+                    ? "Sócio estrangeiro, sem CPF para conferir."
+                    : "Os dados não conferem."}{" "}
+                  O convite era para {convite?.toLowerCase()}. Confirme a
+                  identidade diretamente com a pessoa antes de alterar o acesso.
+                </p>
+                <div className="line">
+                  <Button disabled={action.busy} onClick={() => revisar(false)}>
+                    Manter como leitor
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={action.busy}
+                    onClick={() => revisar(true)}
+                  >
+                    Conceder acesso de {convite?.toLowerCase()}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </Card>
+      )}
       <Card className="panel">
         <h2>Membros da empresa</h2>
         {members.isError ? (
