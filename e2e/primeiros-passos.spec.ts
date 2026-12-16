@@ -121,7 +121,9 @@ for (const [width, height] of [
       page.getByRole("button", { name: "Preencher à mão" }),
     ).toBeVisible();
 
-    await cnpj.fill("12.345.678/0001-95");
+    // Without a QSA: the registry shows whole, no partner question
+    // (socios.spec.ts covers those).
+    await cnpj.fill("12.345.678/0004-38");
     const inicio = Date.now();
     await page.getByRole("button", { name: "Buscar empresa" }).click();
     if (!calmo) {

@@ -54,6 +54,7 @@ import {
   telas,
 } from "./rascunho";
 import { Scene } from "./scene";
+import { type Escolha, semEscolha } from "./socios";
 import { faixaSugerida } from "./sugestao";
 import "./onboarding.css";
 
@@ -93,6 +94,8 @@ export function PrimeirosPassos() {
   const [s, setS] = useState(() => carregar(chave));
   const set = (patch: Partial<Rascunho>) => setS((r) => ({ ...r, ...patch }));
   const [erro, setErro] = useState("");
+  /** Level 1: who creates the company. Not in the draft: it holds the CPF. */
+  const [escolha, escolher] = useState<Escolha>(semEscolha);
   const [editando, setEditando] = useState<number | null>(null);
   const [hoje] = useState(hojeBR);
   const action = useAction();
@@ -337,6 +340,22 @@ export function PrimeirosPassos() {
       ).id;
       const nova = { id: criada.current };
       unwrap(await org.setActive({ organizationId: nova.id }));
+      // The answer to "Qual destes sócios é você?", checked again on the
+      // server against the QSA the company kept. Never blocks the step.
+      const { socio } = escolha;
+      if (
+        socio === "nao" ||
+        (typeof socio === "number" &&
+          (s.socios[socio]?.tipo === "estrangeiro" ||
+            escolha.estado === "conferido"))
+      )
+        await client.socios
+          .identificar({
+            ordem: socio === "nao" ? null : socio,
+            cpf: escolha.cpf,
+          })
+          .catch(() => {});
+      escolher(semEscolha());
       // Size and CNAE pre-select the band, unless bills were set already.
       const j = faixaSugerida(d);
       const semear = j !== null && !s.semeado;
@@ -553,7 +572,14 @@ export function PrimeirosPassos() {
               <EtapaEmpresa
                 cnpj={s.cnpj}
                 dados={s.dados}
-                mudar={(cnpj, dados) => set({ cnpj, dados })}
+                socios={s.socios}
+                conta={user.name}
+                escolha={escolha}
+                escolher={escolher}
+                mudar={(cnpj, dados, socios = []) => {
+                  set({ cnpj, dados, socios });
+                  if (cnpj !== s.cnpj || !socios.length) escolher(semEscolha());
+                }}
                 confirmar={criarEmpresa}
                 voltar={() => go("boas-vindas")}
                 busy={action.busy}

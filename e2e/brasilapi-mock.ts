@@ -1,8 +1,11 @@
 // A local BrasilAPI stand-in for the E2E: the server reaches it through
 // BRASILAPI_URL=http://127.0.0.1:<port>. Fictitious data, like the prototype:
-//   12.345.678/0001-95  Alfa Comércio, active, small retail
-//   12.345.678/0002-76  the same, "inapta"
+//   12.345.678/0001-95  Alfa Comércio, active, small retail; partners Ana
+//                       Martins (CPF 000.123.456-01), Bruno Lima
+//                       (000.654.321-93) and Beta Participações (a company)
+//   12.345.678/0002-76  the same, "inapta", without a QSA
 //   12.345.678/0003-57  a MEI
+//   12.345.678/0004-38  Alfa without a QSA
 //   11.222.333/0001-81  lookup down (503)
 //   anything else       not found (404)
 // Run alone: node e2e/brasilapi-mock.ts 3194 [delay ms]
@@ -27,10 +30,34 @@ const alfa = {
   codigo_municipio_ibge: 3548500,
   data_inicio_atividade: "2018-03-12",
   descricao_situacao_cadastral: "ATIVA",
+  // Only the six public CPF digits, as the Receita publishes them.
+  qsa: [
+    {
+      identificador_de_socio: 2,
+      nome_socio: "ANA MARTINS",
+      qualificacao_socio: "Sócio-Administrador",
+      cnpj_cpf_do_socio: "***123456**",
+    },
+    {
+      identificador_de_socio: 2,
+      nome_socio: "BRUNO LIMA",
+      qualificacao_socio: "Sócio",
+      cnpj_cpf_do_socio: "***654321**",
+    },
+    {
+      identificador_de_socio: 1,
+      nome_socio: "BETA PARTICIPACOES LTDA",
+      qualificacao_socio: "Sócio",
+      cnpj_cpf_do_socio: "11222333000181",
+    },
+  ],
 };
 const respostas: Record<string, [number, unknown]> = {
   "12345678000195": [200, alfa],
-  "12345678000276": [200, { ...alfa, descricao_situacao_cadastral: "INAPTA" }],
+  "12345678000276": [
+    200,
+    { ...alfa, descricao_situacao_cadastral: "INAPTA", qsa: [] },
+  ],
   "12345678000357": [
     200,
     {
@@ -39,8 +66,10 @@ const respostas: Record<string, [number, unknown]> = {
       nome_fantasia: "",
       opcao_pelo_mei: true,
       porte: "MICRO EMPRESA",
+      qsa: [],
     },
   ],
+  "12345678000438": [200, { ...alfa, qsa: [] }],
   "11222333000181": [503, { message: "indisponível" }],
 };
 

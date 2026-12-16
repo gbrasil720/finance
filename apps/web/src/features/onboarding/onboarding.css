@@ -1643,3 +1643,166 @@
   }
 }
 /* ---------------------------------------------------------------------- */
+
+/* Sócios ----------------------------------------------------------------
+   "Qual destes sócios é você?", the partner invitations and their
+   acceptance. Neutral rows; orange only on the chosen radio. */
+.onb .cadastro > button {
+  min-height: 0;
+  padding: 4px 0;
+  gap: 6px;
+  color: #37627b;
+  font-size: 15px;
+}
+.onb .cadastro > button svg {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+  transition: transform 0.2s var(--settle);
+}
+.onb .cadastro > button[data-panel-open] svg {
+  transform: none;
+}
+.onb .cadastro [data-slot="collapsible-panel"],
+.onb .cadastro > div {
+  overflow: hidden;
+  height: var(--collapsible-panel-height);
+  transition: height 0.26s var(--settle);
+}
+.onb .cadastro > div[data-starting-style],
+.onb .cadastro > div[data-ending-style] {
+  height: 0;
+}
+.onb .cadastro #details {
+  margin-top: 12px;
+}
+.onb .qsa h2,
+.onb #socios h2 {
+  font-size: 20px;
+  margin: 28px 0 12px;
+}
+.onb .socios {
+  gap: 0;
+  border-top: 1px solid var(--rule);
+}
+.onb .socios label {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+  cursor: pointer;
+  font-size: 16px;
+}
+.onb .socios small {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.onb [data-slot="radio-group-item"] {
+  width: 18px;
+  height: 18px;
+  border-color: #8a969e;
+  background: white;
+}
+.onb [data-slot="radio-group-item"][data-checked] {
+  border-color: var(--orange);
+}
+.onb [data-slot="radio-group-indicator"] {
+  background: var(--orange);
+}
+.onb [data-slot="radio-group-item"] input {
+  min-height: 0;
+  padding: 0;
+}
+.onb .note.pj,
+.onb .note.ok {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.onb .note.pj svg,
+.onb .note.ok svg {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  color: #53616b;
+}
+.onb .cpf {
+  margin-top: 16px;
+}
+.onb .cpf input {
+  margin-top: 6px;
+  height: auto;
+}
+.onb #socios fieldset {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 0;
+  padding: 16px 0 6px;
+}
+.onb #socios legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+.onb #socios .grade {
+  clear: both;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+}
+.onb #socios label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  color: #455968;
+}
+.onb #socios [data-slot="select-trigger"] {
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+  color: var(--ink);
+}
+.onb #socios .note {
+  font-size: 14px;
+  margin: 8px 0 0;
+}
+.onb #socios.links {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.onb #socios.links li {
+  display: grid;
+  gap: 10px;
+  padding: 16px 0;
+  border-top: 1px solid var(--rule);
+}
+.onb #socios.links p {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink);
+}
+.onb #socios.links small {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+}
+.onb #socios.links .row {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.onb #socios.links a {
+  color: #37627b;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 14px;
+}
+@media (max-width: 960px) {
+  .onb #socios .grade {
+    grid-template-columns: 1fr;
+  }
+}
