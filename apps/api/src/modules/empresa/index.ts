@@ -14,7 +14,7 @@ import { ORPCError } from "@orpc/server";
 import { desc, eq, lt } from "drizzle-orm";
 import { z } from "zod";
 import { can, protectedProcedure } from "../../index";
-import { tentarCpf } from "../socios/tentativas";
+import { chaveSocio, tentarCpf } from "../socios/tentativas";
 
 // ponytail: in-memory, per instance; move to Redis/Postgres if we scale out.
 const lookups = new Map<string, number[]>();
@@ -229,7 +229,8 @@ const consultarCnpj = protectedProcedure
  * "Qual destes sócios é você?" before the company exists: the account name
  * and the six public CPF digits against the last lookup of the CNPJ. Only
  * says whether they match; socios.identificar records it once the company
- * is created. Capped per person (tentarCpf). The CPF is never stored.
+ * is created. Capped per person and per partner (tentarCpf). The CPF is
+ * never stored.
  */
 const conferirSocio = protectedProcedure
   .input(
@@ -240,17 +241,21 @@ const conferirSocio = protectedProcedure
     }),
   )
   .handler(async ({ context, input }) => {
-    await tentarCpf([`u:${context.session.user.id}`]);
+    const cnpj = normalizeCnpj(input.cnpj);
     const [consulta] = await db
       .select({ socios: consultaCnpj.socios })
       .from(consultaCnpj)
-      .where(eq(consultaCnpj.cnpj, normalizeCnpj(input.cnpj)));
+      .where(eq(consultaCnpj.cnpj, cnpj));
     const socio = (consulta?.socios as SocioConsulta[] | undefined)?.[
       input.ordem
     ];
     if (socio?.tipo !== "pf") {
       throw new ORPCError("NOT_FOUND", { message: "Sócio não encontrado" });
     }
+    await tentarCpf([
+      `u:${context.session.user.id}`,
+      chaveSocio(cnpj, input.ordem),
+    ]);
     return {
       confere: socioConfere(socio, context.session.user.name, input.cpf),
     };
