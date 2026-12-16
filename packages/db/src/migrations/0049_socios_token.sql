@@ -1,2 +1,0 @@
-ALTER TABLE "convite_socio" ADD COLUMN "token_hash" text;--> statement-breakpoint
-CREATE UNIQUE INDEX "membro_socio_socio_unico" ON "membro_socio" USING btree ("socio_id") WHERE "membro_socio"."situacao" = 'socio';

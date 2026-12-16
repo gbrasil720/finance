@@ -1,6 +1,6 @@
 {
-  "id": "986a77f5-bc15-49d7-b7d3-375053d00080",
-  "prevId": "81639011-ad7b-4fa9-a45e-28a579b3a381",
+  "id": "ea9336ae-df7e-4b41-a136-687a16c596e1",
+  "prevId": "3f9791e8-4c9c-4c7b-bf2b-e78e63f88586",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4289,21 +4289,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "papel": {
-          "name": "papel",
+        "token_hash": {
+          "name": "token_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "escolhido_id": {
-          "name": "escolhido_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resultado": {
-          "name": "resultado",
-          "type": "text",
+        "aceite_em": {
+          "name": "aceite_em",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -4336,15 +4330,6 @@
           "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "set null"
-        },
-        "convite_socio_escolhido_id_socio_id_fk": {
-          "name": "convite_socio_escolhido_id_socio_id_fk",
-          "tableFrom": "convite_socio",
-          "columnsFrom": ["escolhido_id"],
-          "tableTo": "socio",
-          "columnsTo": ["id"],
-          "onUpdate": "no action",
-          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -4359,12 +4344,7 @@
           "withCheck": "organization_id = current_setting('app.org_id', true)"
         }
       },
-      "checkConstraints": {
-        "convite_socio_resultado": {
-          "name": "convite_socio_resultado",
-          "value": "\"convite_socio\".\"resultado\" in ('confere', 'divergente', 'estrangeiro')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "public.membro_socio": {
@@ -4389,24 +4369,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "situacao": {
-          "name": "situacao",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "papel": {
-          "name": "papel",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revisado_em": {
-          "name": "revisado_em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "criado_em": {
           "name": "criado_em",
           "type": "timestamp with time zone",
@@ -4415,7 +4377,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "membro_socio_socio_unico": {
+          "name": "membro_socio_socio_unico",
+          "columns": [
+            {
+              "expression": "socio_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"membro_socio\".\"socio_id\" is not null",
+          "concurrently": false
+        }
+      },
       "foreignKeys": {
         "membro_socio_organization_id_organization_id_fk": {
           "name": "membro_socio_organization_id_organization_id_fk",
@@ -4462,12 +4441,7 @@
           "withCheck": "organization_id = current_setting('app.org_id', true)"
         }
       },
-      "checkConstraints": {
-        "membro_socio_situacao": {
-          "name": "membro_socio_situacao",
-          "value": "\"membro_socio\".\"situacao\" in ('socio', 'nao_socio', 'divergente', 'estrangeiro')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "public.socio": {
@@ -4501,12 +4475,6 @@
         },
         "qualificacao": {
           "name": "qualificacao",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cpf": {
-          "name": "cpf",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -4555,61 +4523,6 @@
         }
       },
       "isRLSEnabled": true
-    },
-    "public.tentativa_cpf": {
-      "name": "tentativa_cpf",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "chave": {
-          "name": "chave",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "em": {
-          "name": "em",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "tentativa_cpf_chave_em": {
-          "name": "tentativa_cpf_chave_em",
-          "columns": [
-            {
-              "expression": "chave",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "em",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
     },
     "public.conta_financeira": {
       "name": "conta_financeira",

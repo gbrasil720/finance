@@ -334,22 +334,15 @@
     {
       "idx": 47,
       "version": "7",
-      "when": 1797379631013,
+      "when": 1797384132708,
       "tag": "0047_socios",
       "breakpoints": true
     },
     {
       "idx": 48,
       "version": "7",
-      "when": 1797379631865,
+      "when": 1797384133099,
       "tag": "0048_socios_grants",
-      "breakpoints": true
-    },
-    {
-      "idx": 49,
-      "version": "7",
-      "when": 1797381751551,
-      "tag": "0049_socios_token",
       "breakpoints": true
     }
   ]
