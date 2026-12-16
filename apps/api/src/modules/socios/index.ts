@@ -31,9 +31,12 @@ import {
 import { log } from "../helpers";
 
 const papel = z.enum(roleNames as [RoleName, ...RoleName[]]);
-/** The link carries the secret; convite_socio keeps only its hash. */
+/**
+ * The link carries the secret in its fragment, which never reaches a server
+ * (access logs, proxies); convite_socio keeps only its hash.
+ */
 const linkConvite = (id: string, token: string) =>
-  `${env.CORS_ORIGIN}/convite/${encodeURIComponent(id)}?t=${token}`;
+  `${env.CORS_ORIGIN}/convite/${encodeURIComponent(id)}#t=${token}`;
 const hash = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 
@@ -252,7 +255,9 @@ export const sociosModule = {
         if (!(await livre(c.socioId))) throw ocupado();
         const convite = await auth.api.createInvitation({
           headers: new Headers(context.headers),
-          body: { email: c.email, role: c.papel },
+          // Marked from the start: never e-mailed, never accepted without
+          // the link, whatever happens to the row below.
+          body: { email: c.email, role: c.papel, socio: true },
         });
         const token = randomBytes(24).toString("base64url");
         try {
@@ -365,17 +370,26 @@ export const conviteModule = {
     .input(z.object({ id: z.string().max(64), t: z.string().max(64) }))
     .handler(async ({ context, input }) => {
       const c = await conviteValido(input.id, context.session.user.email);
-      await withTenant(c.organizationId, async (tx) => {
-        if (!(await doLink(tx, c.id, input.t))) throw naoExiste();
-        await tx
-          .update(conviteSocio)
-          .set({ aceiteEm: new Date() })
-          .where(eq(conviteSocio.invitationId, c.id));
-      });
-      const aceito = await auth.api.acceptInvitation({
-        headers: new Headers(context.headers),
-        body: { invitationId: c.id },
-      });
+      // Opens the accept hook's gate for this invitation, or closes it.
+      const marcar = (aceiteEm: Date | null) =>
+        withTenant(c.organizationId, async (tx) => {
+          if (!(await doLink(tx, c.id, input.t))) throw naoExiste();
+          await tx
+            .update(conviteSocio)
+            .set({ aceiteEm })
+            .where(eq(conviteSocio.invitationId, c.id));
+        });
+      await marcar(new Date());
+      const aceito = await auth.api
+        .acceptInvitation({
+          headers: new Headers(context.headers),
+          body: { invitationId: c.id },
+        })
+        .catch(async (e) => {
+          // Refused (member limit…): the gate closes again.
+          await marcar(null);
+          throw e;
+        });
       return {
         papel: aceito?.member.role ?? c.role,
         organizationId: c.organizationId,

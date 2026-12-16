@@ -130,10 +130,11 @@ async function sendInvitationEmail(data: {
   role: string;
   organization: { name: string };
   inviter: { user: { name: string } };
+  invitation: { id: string };
 }) {
-  // Without Resend in production the person copies the link from the
-  // partner invitations; there is nothing to deliver.
-  if (!env.RESEND_API_KEY && env.NODE_ENV === "production") return;
+  // A partner invitation is never e-mailed: its link carries a secret only
+  // the admin who generated it has (socios.convidar).
+  if ((data.invitation as { socio?: boolean }).socio) return;
   const link = `${env.CORS_ORIGIN}/convite/${encodeURIComponent(data.id)}`;
   await deliver({
     to: data.email,
@@ -271,6 +272,16 @@ export function createAuth() {
               contadorCodigoMunicipio: { type: "string", required: false },
               contaContabilReceita: { type: "string", required: false },
               contaContabilCompras: { type: "string", required: false },
+            },
+          },
+          invitation: {
+            additionalFields: {
+              // Set by socios.convidar; see the invitation table.
+              socio: {
+                type: "boolean",
+                required: false,
+                defaultValue: false,
+              },
             },
           },
         },
@@ -456,7 +467,10 @@ export function createAuth() {
                 .from(conviteSocio)
                 .where(eq(conviteSocio.invitationId, invitation.id)),
             );
-            if (c && !c.aceiteEm)
+            // Marked on creation: refused even before convite_socio exists.
+            const socio =
+              (invitation as { socio?: boolean }).socio === true || !!c;
+            if (socio && !c?.aceiteEm)
               throw new APIError("FORBIDDEN", {
                 message: "Abra o link do convite para aceitá-lo.",
               });
