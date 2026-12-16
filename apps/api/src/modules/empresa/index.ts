@@ -4,7 +4,6 @@ import {
   normalizeCnpj,
   ufs,
 } from "@gestor-financeiro/auth/cnpj";
-import { socioConfere } from "@gestor-financeiro/auth/socios";
 import { db } from "@gestor-financeiro/db";
 import { auditLog } from "@gestor-financeiro/db/schema/audit";
 import { user } from "@gestor-financeiro/db/schema/auth";
@@ -14,7 +13,6 @@ import { ORPCError } from "@orpc/server";
 import { desc, eq, lt } from "drizzle-orm";
 import { z } from "zod";
 import { can, protectedProcedure } from "../../index";
-import { chaveSocio, tentarCpf } from "../socios/tentativas";
 
 // ponytail: in-memory, per instance; move to Redis/Postgres if we scale out.
 const lookups = new Map<string, number[]>();
@@ -48,7 +46,6 @@ const socioBrasilApi = z
     identificador_de_socio: numero,
     nome_socio: texto(150),
     qualificacao_socio: texto(80),
-    cnpj_cpf_do_socio: texto(18),
   })
   .nullable()
   .catch(null);
@@ -167,12 +164,10 @@ export function dadosCnpj(cnpj: string, bruto: unknown) {
             : q?.identificador_de_socio === 3
               ? ("estrangeiro" as const)
               : ("pf" as const);
-        const doc = q?.cnpj_cpf_do_socio ?? "";
+        // No CPF, not even the masked digits: they prove nothing.
         return {
           nome: nomeEmpresa(q?.nome_socio ?? null),
           qualificacao: q?.qualificacao_socio ?? null,
-          // Only the six public digits, as the Receita masks them.
-          cpf: tipo === "pf" && /^\*{3}\d{6}\*{2}$/.test(doc) ? doc : null,
           tipo,
         };
       }),
@@ -225,42 +220,6 @@ const consultarCnpj = protectedProcedure
     return dados;
   });
 
-/**
- * "Qual destes sócios é você?" before the company exists: the account name
- * and the six public CPF digits against the last lookup of the CNPJ. Only
- * says whether they match; socios.identificar records it once the company
- * is created. Capped per person and per partner (tentarCpf). The CPF is
- * never stored.
- */
-const conferirSocio = protectedProcedure
-  .input(
-    z.object({
-      cnpj: z.string().max(32),
-      ordem: z.number().int().min(0).max(49),
-      cpf: z.string().max(20),
-    }),
-  )
-  .handler(async ({ context, input }) => {
-    const cnpj = normalizeCnpj(input.cnpj);
-    const [consulta] = await db
-      .select({ socios: consultaCnpj.socios })
-      .from(consultaCnpj)
-      .where(eq(consultaCnpj.cnpj, cnpj));
-    const socio = (consulta?.socios as SocioConsulta[] | undefined)?.[
-      input.ordem
-    ];
-    if (socio?.tipo !== "pf") {
-      throw new ORPCError("NOT_FOUND", { message: "Sócio não encontrado" });
-    }
-    await tentarCpf([
-      `u:${context.session.user.id}`,
-      chaveSocio(cnpj, input.ordem),
-    ]);
-    return {
-      confere: socioConfere(socio, context.session.user.name, input.cpf),
-    };
-  });
-
 const auditoria = can({ auditoria: ["ver"] })
   .input(
     z.object({
@@ -290,4 +249,4 @@ const auditoria = can({ auditoria: ["ver"] })
       .limit(input.limite),
   );
 
-export const empresaModule = { consultarCnpj, conferirSocio, auditoria };
+export const empresaModule = { consultarCnpj, auditoria };
