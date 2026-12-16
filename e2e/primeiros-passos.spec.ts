@@ -382,3 +382,79 @@ test("without a CNPJ, and skipping to the panel", async ({ page }) => {
   await page.goto(`${app}/configuracoes/empresa`);
   await expect(page.getByLabel("Nome da empresa")).toHaveValue("Ana Martins");
 });
+
+test("the browser's back, forward and reload walk the steps", async ({
+  page,
+}) => {
+  test.skip(
+    !app || !log || !mockPort,
+    "needs E2E_APP_URL, E2E_SERVER_LOG and E2E_BRASILAPI_PORT",
+  );
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await newAccount(page, "onbhist");
+  const titulo = (name: string) => page.getByRole("heading", { name });
+  const saldo = titulo("Quanto você tem em caixa?");
+  const contas = titulo("Quanto a empresa fatura por mês?");
+  const projecao = titulo("O caixa aperta em 05/01.");
+  const planos = titulo(/Seu caixa aperta em 05\/01\./);
+
+  // Before the company, a link to a later step lands on the company.
+  await page.goto(`${app}/primeiros-passos?etapa=projecao`);
+  await expect(titulo("Qual é o CNPJ da sua empresa?")).toBeVisible();
+  await page.getByRole("button", { name: "Não tenho CNPJ" }).click();
+  await page.getByLabel("Seu nome ou o do negócio").fill("Ana Martins");
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await page.getByRole("button", { name: "Confirmar" }).click();
+  await expect(saldo).toBeVisible();
+  await expect(page).toHaveURL(/etapa=saldo/);
+
+  // Past the furthest step reached: the furthest one allowed.
+  await page.goto(`${app}/primeiros-passos?etapa=planos`);
+  await expect(saldo).toBeVisible();
+  await expect(page).toHaveURL(/etapa=saldo/);
+
+  // Three steps ahead...
+  await page.getByRole("button", { name: "R$ 20 mil" }).click();
+  await expect(contas).toBeVisible();
+  await page.getByRole("button", { name: "R$ 30 a 100 mil" }).click();
+  await page.getByRole("button", { name: "Ver projeção" }).click();
+  await expect(projecao).toBeVisible();
+  await page.getByRole("button", { name: "Conhecer planos" }).click();
+  await expect(planos).toBeVisible();
+
+  // ...and three back, each on the step before.
+  await page.goBack();
+  await expect(projecao).toBeVisible();
+  await page.goBack();
+  await expect(contas).toBeVisible();
+  await page.goBack();
+  await expect(saldo).toBeVisible();
+  await expect(page).toHaveURL(/\/primeiros-passos\?etapa=saldo/);
+
+  await page.goForward();
+  await expect(contas).toBeVisible();
+  await page.reload();
+  await expect(contas).toBeVisible();
+  await expect(page).toHaveURL(/etapa=contas/);
+
+  // The company exists: back from the balance (twice: the link above made
+  // one more entry) is the welcome, not the company step again, and a link
+  // to it lands there too.
+  await page.goBack();
+  await expect(saldo).toBeVisible();
+  await page.goBack();
+  await expect(saldo).toBeVisible();
+  await page.goBack();
+  await expect(
+    page.getByText(
+      "Ana Martins já está no Konto. Projete os próximos 30 dias.",
+    ),
+  ).toBeVisible();
+  await page.goto(`${app}/primeiros-passos?etapa=empresa`);
+  await expect(
+    page.getByText(
+      "Ana Martins já está no Konto. Projete os próximos 30 dias.",
+    ),
+  ).toBeVisible();
+});
