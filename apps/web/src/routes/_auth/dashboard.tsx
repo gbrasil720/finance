@@ -1,16 +1,11 @@
 import { projetar } from "@gestor-financeiro/auth/fluxo";
-import {
-  hasPermission,
-  type RoleName,
-} from "@gestor-financeiro/auth/permissions";
-import { Alert } from "@gestor-financeiro/ui/components/alert";
+import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import { Card } from "@gestor-financeiro/ui/components/card";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { Retry } from "@/features/company/common";
-import { Audit, Members } from "@/features/company/icons";
-import { profiles } from "@/features/company/profiles";
+import { Members } from "@/features/company/icons";
 import { Chart } from "@/features/fluxo/chart";
 import { shift } from "@/features/fluxo/periods";
 import { pausado } from "@/features/onboarding/rascunho";
@@ -34,9 +29,8 @@ export const Route = createFileRoute("/_auth/dashboard")({
   },
 });
 function Dashboard() {
-  const { active, primeirosPassos, role } = Route.useRouteContext();
-  // Partners: who entered as leitor without a match, whether any are left
-  // to invite, and this person's own reduced access. Never blocks the panel.
+  const { active, primeirosPassos } = Route.useRouteContext();
+  // Whether partners are left to invite. Never blocks the panel.
   const socios = useQuery({
     queryKey: ["socios", "painel", active?.id],
     queryFn: () => client.socios.painel(),
@@ -60,29 +54,11 @@ function Dashboard() {
     <section className="cash overview">
       <small>{active?.name}</small>
       <h1>Visão geral</h1>
-      {socios?.acesso && (
-        <p className="acesso">
-          {socios.acesso.revisado ? "Acesso revisado" : "Seu acesso"} ·{" "}
-          {profiles[role as RoleName]?.[0] ?? role}
-        </p>
-      )}
       {!primeirosPassos && (
         <Link className="underline" to="/primeiros-passos">
           Retomar primeiros passos
         </Link>
       )}
-      {socios?.avisos.map((a) => (
-        <Alert key={a.userId} className="socio-aviso">
-          <Audit />
-          <p>
-            {a.nome} entrou como leitor.{" "}
-            {a.situacao === "estrangeiro"
-              ? "Sócio estrangeiro, sem CPF para conferir."
-              : "Os dados não conferem."}{" "}
-            <Link to="/configuracoes/usuarios">Revisar acesso</Link>
-          </p>
-        </Alert>
-      ))}
       {socios?.convidar && (
         <Link className="convidar" to="/convidar-socios">
           <Members />

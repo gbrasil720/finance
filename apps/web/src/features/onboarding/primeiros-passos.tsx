@@ -55,7 +55,7 @@ import {
   telas,
 } from "./rascunho";
 import { Scene } from "./scene";
-import { type Escolha, semEscolha } from "./socios";
+import type { Escolha } from "./socios";
 import { faixaSugerida } from "./sugestao";
 import "./onboarding.css";
 
@@ -95,8 +95,8 @@ export function PrimeirosPassos() {
   const [s, setS] = useState(() => carregar(chave));
   const set = (patch: Partial<Rascunho>) => setS((r) => ({ ...r, ...patch }));
   const [erro, setErro] = useState("");
-  /** Level 1: who creates the company. Not in the draft: it holds the CPF. */
-  const [escolha, escolher] = useState<Escolha>(semEscolha);
+  /** Level 1: the partner who creates the company declares to be. */
+  const [escolha, escolher] = useState<Escolha>(null);
   const [editando, setEditando] = useState<number | null>(null);
   const [hoje] = useState(hojeBR);
   const action = useAction();
@@ -348,22 +348,13 @@ export function PrimeirosPassos() {
       ).id;
       const nova = { id: criada.current };
       unwrap(await org.setActive({ organizationId: nova.id }));
-      // The answer to "Qual destes sócios é você?", checked again on the
-      // server against the QSA the company kept. Never blocks the step.
-      const { socio } = escolha;
-      if (
-        socio === "nao" ||
-        (typeof socio === "number" &&
-          (s.socios[socio]?.tipo === "estrangeiro" ||
-            escolha.estado === "conferido"))
-      )
+      // The answer to "Qual destes sócios é você?", a declaration against
+      // the QSA the company kept. Never blocks the step.
+      if (escolha !== null)
         await client.socios
-          .identificar({
-            ordem: socio === "nao" ? null : socio,
-            cpf: escolha.cpf,
-          })
+          .declarar({ ordem: escolha === "nao" ? null : escolha })
           .catch(() => {});
-      escolher(semEscolha());
+      escolher(null);
       // Size and CNAE pre-select the band, unless bills were set already.
       const j = faixaSugerida(d);
       const semear = j !== null && !s.semeado;
@@ -581,12 +572,11 @@ export function PrimeirosPassos() {
                 cnpj={s.cnpj}
                 dados={s.dados}
                 socios={s.socios}
-                conta={user.name}
                 escolha={escolha}
                 escolher={escolher}
                 mudar={(cnpj, dados, socios = []) => {
                   set({ cnpj, dados, socios });
-                  if (cnpj !== s.cnpj || !socios.length) escolher(semEscolha());
+                  if (cnpj !== s.cnpj || !socios.length) escolher(null);
                 }}
                 confirmar={criarEmpresa}
                 voltar={() => go("boas-vindas")}

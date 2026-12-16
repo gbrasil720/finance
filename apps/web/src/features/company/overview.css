@@ -35,29 +35,7 @@
     text-decoration: underline;
   }
 }
-/* Partners: a review left for the admin, the invitation shortcut, and the
-   person's own reduced access. Orange only marks the review. */
-.overview .acesso {
-  margin: 6px 0 0;
-  color: var(--muted-foreground);
-}
-.workspace .overview .socio-aviso {
-  margin-top: 20px;
-  padding: 12px 14px;
-  font-size: 14px;
-  border-color: transparent;
-  border-left: 3px solid var(--orange);
-  background: color-mix(in srgb, var(--orange) 9%, var(--card));
-}
-.overview .socio-aviso p {
-  margin: 0;
-}
-.overview .socio-aviso a {
-  margin-left: 6px;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
+/* Partners: the invitation shortcut. */
 .overview .convidar {
   display: inline-flex;
   align-items: center;

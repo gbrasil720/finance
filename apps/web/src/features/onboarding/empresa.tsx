@@ -19,7 +19,7 @@ import { CompanyIcon } from "../company/icons";
 import { Arrow, Back } from "./comum";
 import { arrive, reduced } from "./motion";
 import { type DadosEmpresa, type SocioRascunho, semDados } from "./rascunho";
-import { Cadastro, type Escolha, QualSocio, socioPendente } from "./socios";
+import { Cadastro, type Escolha, QualSocio } from "./socios";
 import { faixaSugerida } from "./sugestao";
 
 type Modo =
@@ -88,7 +88,6 @@ export function EtapaEmpresa({
   cnpj,
   dados,
   socios,
-  conta,
   escolha,
   escolher,
   mudar,
@@ -100,8 +99,6 @@ export function EtapaEmpresa({
   cnpj: string;
   dados: DadosEmpresa | null;
   socios: SocioRascunho[];
-  /** The account's name, compared with the partner's. */
-  conta: string;
   escolha: Escolha;
   escolher: (e: Escolha) => void;
   mudar: (
@@ -176,38 +173,6 @@ export function EtapaEmpresa({
           : "A consulta demorou demais. Tente de novo ou preencha os dados manualmente.",
     );
     setModo("erro");
-  }
-
-  /** The CPF against the lookup's QSA, on the server; nothing is kept. */
-  async function conferir() {
-    if (typeof escolha.socio !== "number") return;
-    if (escolha.cpf.length < 11)
-      return escolher({
-        ...escolha,
-        estado: "erro",
-        erro: "Informe os 11 dígitos do CPF.",
-      });
-    const pedido = { ...escolha, estado: "conferindo" as const, erro: "" };
-    escolher(pedido);
-    const r = await client.empresa
-      .conferirSocio({ cnpj, ordem: escolha.socio, cpf: escolha.cpf })
-      .then(
-        ({ confere }) =>
-          confere
-            ? ({ estado: "conferido" } as const)
-            : ({
-                estado: "erro",
-                erro: "O nome da conta ou o CPF não confere. Confira o sócio selecionado.",
-              } as const),
-        (e) =>
-          ({
-            estado: "erro",
-            erro:
-              friendlyError(e) ??
-              "Não foi possível conferir agora. Tente de novo.",
-          }) as const,
-      );
-    escolher({ ...pedido, ...r });
   }
 
   const back = (
@@ -353,7 +318,6 @@ export function EtapaEmpresa({
         )}
       </>
     );
-    const conferirCpf = pergunta && socioPendente(socios, escolha);
     corpo = (
       <>
         <h1>
@@ -371,12 +335,7 @@ export function EtapaEmpresa({
             <Cadastro titulo={d.razaoSocial || d.nomeFantasia}>
               {cadastro}
             </Cadastro>
-            <QualSocio
-              socios={socios}
-              conta={conta}
-              escolha={escolha}
-              escolher={escolher}
-            />
+            <QualSocio socios={socios} escolha={escolha} escolher={escolher} />
           </>
         ) : (
           cadastro
@@ -384,19 +343,7 @@ export function EtapaEmpresa({
         {feedback}
         <div className="actions">
           {back}
-          {conferirCpf ? (
-            <button
-              type="submit"
-              className="primary"
-              disabled={escolha.estado !== "cpf" || busy}
-            >
-              Conferir CPF
-            </button>
-          ) : (
-            enviar(
-              busy ? "Criando empresa…" : pergunta ? "Continuar" : "Confirmar",
-            )
-          )}
+          {enviar(busy ? "Criando empresa…" : "Confirmar")}
           <button
             type="button"
             className="link"
@@ -577,14 +524,7 @@ export function EtapaEmpresa({
           );
           return ir("conferir");
         }
-        if (modo === "conferir") {
-          // A partner picked: the CPF is checked first, then "Continuar".
-          if (socioPendente(socios, escolha)) {
-            if (escolha.estado === "cpf") void conferir();
-            return;
-          }
-          return confirmar();
-        }
+        if (modo === "conferir") return confirmar();
         void buscar();
       }}
     >

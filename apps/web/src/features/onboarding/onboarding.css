@@ -1716,25 +1716,16 @@
   min-height: 0;
   padding: 0;
 }
-.onb .note.pj,
-.onb .note.ok {
+.onb .note.pj {
   display: flex;
   gap: 6px;
   align-items: flex-start;
 }
-.onb .note.pj svg,
-.onb .note.ok svg {
+.onb .note.pj svg {
   width: 17px;
   height: 17px;
   margin-top: 2px;
   color: #53616b;
-}
-.onb .cpf {
-  margin-top: 16px;
-}
-.onb .cpf input {
-  margin-top: 6px;
-  height: auto;
 }
 .onb #socios fieldset {
   border: 0;

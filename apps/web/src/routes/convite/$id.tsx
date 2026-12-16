@@ -31,7 +31,7 @@ export const Route = createFileRoute("/convite/$id")({
       // A partner invitation: who the person is, checked on accepting.
       client.convite.ver({ id: params.id, t: deps.t }),
     ]);
-    return { ...invite, socios: socio.socios, t: deps.t ?? "" };
+    return { ...invite, ...socio, t: deps.t ?? "" };
   },
   errorComponent: () => (
     <Center title="Convite indisponível">
@@ -47,7 +47,7 @@ function Invite() {
   const invite = Route.useLoaderData();
   const action = useAction();
   const data = { invitationId: invite.id };
-  if (invite.socios)
+  if (invite.deSocio)
     return (
       <AceiteSocio
         id={invite.id}
@@ -55,7 +55,7 @@ function Invite() {
         empresa={invite.organizationName}
         organizationId={invite.organizationId}
         papel={invite.role as RoleName}
-        socios={invite.socios}
+        socio={invite.socio}
       />
     );
   return (

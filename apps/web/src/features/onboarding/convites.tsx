@@ -132,8 +132,8 @@ export function ConvidarSocios() {
         </h1>
         {pessoas.length ? (
           <p>
-            Preencha o e-mail de quem quiser convidar. Você envia o link e cada
-            sócio confirma seus dados ao aceitar.
+            Preencha o e-mail de quem quiser convidar. Você envia cada link e
+            garante quem o recebe; o acesso é o que você escolher.
           </p>
         ) : (
           <p>Todos os sócios já estão na empresa ou foram convidados.</p>
@@ -174,12 +174,6 @@ export function ConvidarSocios() {
                   </Select>
                 </Label>
               </div>
-              {p.tipo === "estrangeiro" && (
-                <p className="note">
-                  Sem CPF no cadastro: entra como leitor até um administrador
-                  revisar o acesso.
-                </p>
-              )}
             </fieldset>
           );
         })}

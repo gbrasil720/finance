@@ -51,8 +51,8 @@ export type DadosEmpresa = {
 };
 
 /**
- * A partner from the lookup's QSA, in its order there. No CPF digits: the
- * server checks them against its own copy.
+ * A partner from the lookup's QSA, in its order there: name and
+ * qualification, nothing that identifies the person.
  */
 export type SocioRascunho = {
   nome: string;
