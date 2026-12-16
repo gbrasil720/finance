@@ -364,6 +364,8 @@ export function createAuth() {
               qualificacao: string | null;
               tipo: string;
             }[];
+            // The company exists already: a failure here is logged and the
+            // company goes on without partners (a retry would duplicate it).
             if (socios.length)
               await withTenant(organization.id, (tx) =>
                 tx.insert(socio).values(
@@ -374,6 +376,10 @@ export function createAuth() {
                     qualificacao: s.qualificacao,
                     tipo: s.tipo,
                   })),
+                ),
+              ).catch((e) =>
+                console.error(
+                  `[socios] QSA da empresa ${organization.id} não copiado: ${e instanceof Error ? e.message : e}`,
                 ),
               );
             await audit({
