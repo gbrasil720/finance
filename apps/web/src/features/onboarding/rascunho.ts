@@ -8,14 +8,16 @@ import {
   somarDias,
 } from "@gestor-financeiro/auth/primeiros-passos";
 
-export type Tela =
-  | "boas-vindas"
-  | "empresa"
-  | "saldo"
-  | "contas"
-  | "projecao"
-  | "planos"
-  | "pausa";
+export const telas = [
+  "boas-vindas",
+  "empresa",
+  "saldo",
+  "contas",
+  "projecao",
+  "planos",
+  "pausa",
+] as const;
+export type Tela = (typeof telas)[number];
 /** The stepper's five steps, in order. */
 export const etapas = [
   "empresa",

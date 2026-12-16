@@ -51,6 +51,7 @@ import {
   type Rascunho,
   salvar,
   type Tela,
+  telas,
 } from "./rascunho";
 import { Scene } from "./scene";
 import { faixaSugerida } from "./sugestao";
@@ -75,6 +76,9 @@ const linhaSugerida = (faixa: number, nome: Categoria): Linha => ({
 });
 const previa = ({ valor, dia, manual }: Linha) =>
   `${manual ? "" : "≈ "}${dinheiro(valor).replace(",00", "")} · dia ${dia || "—"}`;
+/** The step in the address (`?etapa=`), if it names one. */
+const daUrl = (search: { etapa?: unknown }) =>
+  telas.find((t) => t === search.etapa);
 const diaValido = (d: number) => Number.isInteger(d) && d >= 1 && d <= 31;
 
 export function PrimeirosPassos() {
@@ -100,6 +104,13 @@ export function PrimeirosPassos() {
   const montado = useRef(false);
   /** The company the Empresa step created, if a later call failed. */
   const criada = useRef<string | null>(null);
+  /** Puts `tela` in the address: a new history entry unless `replace`. */
+  const marcar = (tela: Tela, replace = false) =>
+    void navigate({
+      to: "/primeiros-passos",
+      search: { etapa: tela },
+      replace,
+    });
 
   useEffect(() => salvar(chave, s), [chave, s]);
   // The company exists: its draft (saved above) takes over the person's.
@@ -191,10 +202,19 @@ export function PrimeirosPassos() {
     }
     return true;
   }
-  /** `conferir`: run the current step's checks before moving forward. */
-  function go(tela: Tela, conferir = true) {
+  /**
+   * `conferir`: run the current step's checks before moving forward.
+   * `historico`: a new history entry; false when the address shows `tela`
+   * already (back, forward, a link), and then a refusal puts this step back.
+   */
+  function go(tela: Tela, conferir = true, historico = true) {
     const alvo = passo(tela);
-    if (conferir && alvo > etapa && etapa >= 0 && !valido()) return;
+    if (conferir && alvo > etapa && etapa >= 0 && !valido()) {
+      if (!historico) marcar(s.tela, true);
+      return;
+    }
+    // The plans only after a projection.
+    const destino = tela === "planos" && s.max < 2 ? "saldo" : tela;
     dir.current = alvo > etapa || s.tela === "boas-vindas" ? 1 : -1;
     if (etapa >= 0 && etapa < 3 && alvo >= 0 && alvo < 3 && alvo !== etapa)
       depart(work.current, dir.current);
@@ -202,12 +222,46 @@ export function PrimeirosPassos() {
     setEditando(null);
     setS((r) => ({
       ...r,
-      // The plans only after a projection.
-      tela: tela === "planos" && r.max < 2 ? "saldo" : tela,
+      tela: destino,
       max: alvo >= 0 ? Math.max(r.max, alvo) : r.max,
     }));
+    if (historico && destino !== s.tela) marcar(destino);
     scrollTo(0, 0);
   }
+  /**
+   * Where an address may land: never past the furthest step reached, never
+   * ahead of the company, and never back into creating it once it exists.
+   */
+  function permitida(t: Tela): Tela {
+    if (t === "boas-vindas" || t === "pausa") return t;
+    if (!orgId) return "empresa";
+    if (t === "empresa") return "boas-vindas";
+    return passo(t) > s.max ? (etapas[s.max + 1] ?? "saldo") : t;
+  }
+  /** A step reached through the address: back, forward, reload or a link. */
+  function chegar(t: Tela | undefined) {
+    const destino = t ? permitida(t) : s.tela;
+    if (destino !== t) marcar(destino, true);
+    if (destino !== s.tela) go(destino, true, false);
+  }
+  const seguir = useRef(chegar);
+  seguir.current = chegar;
+  // On arrival only. Leaving for the panel remounts this page (the shell
+  // brings its menu back) while the address already says /dashboard.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on arrival only
+  useEffect(() => {
+    const { pathname, search } = router.state.location;
+    if (pathname === "/primeiros-passos") seguir.current(daUrl(search));
+  }, []);
+  useEffect(
+    () =>
+      router.history.subscribe(({ location, action }) => {
+        if (action.type === "PUSH" || action.type === "REPLACE") return;
+        if (location.pathname !== "/primeiros-passos") return;
+        seguir.current(daUrl(router.parseLocation(location).search));
+      }),
+    [router],
+  );
   const proxima = () => go(etapas[Math.min(4, etapa + 2)] ?? "planos");
 
   function concluir(
@@ -299,6 +353,8 @@ export function PrimeirosPassos() {
       // Saved under the company before the route reloads with it.
       salvar(nova.id, next);
       setS(next);
+      // The company step leaves the history: back from here is the welcome.
+      marcar("saldo", true);
       dir.current = 1;
       scrollTo(0, 0);
       await router.invalidate();
