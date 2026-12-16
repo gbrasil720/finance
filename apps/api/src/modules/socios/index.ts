@@ -124,7 +124,8 @@ export const sociosModule = {
   identificar: orgProcedure
     .input(
       z.object({
-        socioId: z.uuid().nullable(),
+        // Its place in the QSA, as the lookup listed it; null: not a partner.
+        ordem: z.number().int().min(0).max(49).nullable(),
         cpf: z.string().max(20).default(""),
       }),
     )
@@ -139,11 +140,12 @@ export const sociosModule = {
         });
       }
       let situacao: "socio" | "nao_socio" | "estrangeiro" = "nao_socio";
-      if (input.socioId) {
+      let socioId: string | null = null;
+      if (input.ordem !== null) {
         const [s] = await context.tx
           .select()
           .from(socio)
-          .where(eq(socio.id, input.socioId));
+          .where(eq(socio.ordem, input.ordem));
         if (!s || s.tipo === "pj") {
           throw new ORPCError("NOT_FOUND", {
             message: "Sócio não encontrado",
@@ -165,14 +167,15 @@ export const sociosModule = {
           }
           situacao = "socio";
         }
+        socioId = s.id;
       }
       await context.tx.insert(membroSocio).values({
         organizationId: context.organizationId,
         userId: context.session.user.id,
-        socioId: situacao === "nao_socio" ? null : input.socioId,
+        socioId,
         situacao,
       });
-      await log(context, "identificar", "socio", input.socioId ?? "", {
+      await log(context, "identificar", "socio", socioId ?? "", {
         situacao,
       });
       return { situacao };

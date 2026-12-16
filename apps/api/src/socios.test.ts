@@ -142,19 +142,18 @@ describe.skipIf(!url)("sócios", () => {
     // No CPF digits reach the page.
     expect(JSON.stringify(pessoas)).not.toContain("123456");
 
-    const id = pessoas[0]?.id;
     await expect(
-      call(r().socios.identificar, { socioId: id, cpf: "00065432193" }, ana),
+      call(r().socios.identificar, { ordem: 0, cpf: "00065432193" }, ana),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(
       await call(
         r().socios.identificar,
-        { socioId: id, cpf: "000.123.456-01" },
+        { ordem: 0, cpf: "000.123.456-01" },
         ana,
       ),
     ).toEqual({ situacao: "socio" });
     await expect(
-      call(r().socios.identificar, { socioId: null }, ana),
+      call(r().socios.identificar, { ordem: null }, ana),
     ).rejects.toMatchObject({ code: "CONFLICT" });
     const left = await call<{ pessoas: { nome: string }[] }>(
       r().socios.convidaveis,
