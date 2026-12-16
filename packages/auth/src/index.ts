@@ -351,7 +351,6 @@ export function createAuth() {
             const socios = (consulta?.socios ?? []) as {
               nome: string;
               qualificacao: string | null;
-              cpf: string | null;
               tipo: string;
             }[];
             if (socios.length)
@@ -362,7 +361,6 @@ export function createAuth() {
                     ordem,
                     nome: s.nome,
                     qualificacao: s.qualificacao,
-                    cpf: s.cpf,
                     tipo: s.tipo,
                   })),
                 ),
@@ -397,6 +395,12 @@ export function createAuth() {
             });
           },
           afterRemoveMember: async ({ member, user, organization }) => {
+            // Whoever leaves stops being the partner they declared.
+            await withTenant(organization.id, (tx) =>
+              tx
+                .delete(membroSocio)
+                .where(eq(membroSocio.userId, member.userId)),
+            );
             await audit({
               organizationId: organization.id,
               userId: await actorId(),
@@ -441,79 +445,52 @@ export function createAuth() {
               data: { email: invitation.email, role: invitation.role },
             });
           },
-          // A partner invitation keeps its profile only when the server
-          // matched the person to the QSA (socios: convite.aceitar);
-          // otherwise, or when nobody checked, the member enters as leitor.
+          // A partner invitation is accepted only through convite.aceitar,
+          // which needs the secret of the link the admin copied: whoever
+          // signs up with the invited e-mail without it is refused. The
+          // profile is the one the admin gave (podeConceder on creation).
           beforeAcceptInvitation: async ({ invitation }) => {
             const [c] = await withTenant(invitation.organizationId, (tx) =>
               tx
-                .select({ resultado: conviteSocio.resultado })
+                .select({ aceiteEm: conviteSocio.aceiteEm })
                 .from(conviteSocio)
                 .where(eq(conviteSocio.invitationId, invitation.id)),
             );
-            // A partner invitation is accepted only through convite.aceitar,
-            // which needs the link's secret and records the check: whoever
-            // signs up with the invited e-mail without the link is refused.
-            if (c && !c.resultado)
+            if (c && !c.aceiteEm)
               throw new APIError("FORBIDDEN", {
                 message: "Abra o link do convite para aceitá-lo.",
               });
-            if (c && c.resultado !== "confere" && invitation.role !== "leitor")
-              await db
-                .update(schema.invitation)
-                .set({ role: "leitor" })
-                .where(eq(schema.invitation.id, invitation.id));
           },
           // Accepting an invitation adds the member without afterAddMember.
           afterAcceptInvitation: async ({ invitation, member, user }) => {
             await withTenant(invitation.organizationId, async (tx) => {
               const [c] = await tx
-                .select()
+                .select({ socioId: conviteSocio.socioId })
                 .from(conviteSocio)
                 .where(eq(conviteSocio.invitationId, invitation.id));
-              if (!c) return;
-              let situacao =
-                c.resultado === "confere"
-                  ? "socio"
-                  : c.resultado === "estrangeiro"
-                    ? "estrangeiro"
-                    : "divergente";
-              const vincular = (
-                q: typeof tx,
-                v: typeof membroSocio.$inferInsert,
-              ) =>
-                q
-                  .insert(membroSocio)
-                  .values(v)
-                  .onConflictDoUpdate({
-                    target: [membroSocio.organizationId, membroSocio.userId],
-                    set: v,
-                  });
-              const vinculo = {
-                organizationId: invitation.organizationId,
-                userId: user.id,
-                socioId: situacao === "socio" ? c.escolhidoId : null,
-                situacao,
-                // What the invitation offered: to review without a match.
-                papel: c.papel,
-                revisadoEm: null,
-              };
-              // Someone else matched this partner meanwhile (the unique
-              // index, in a savepoint): no match, for the admin to review.
-              await tx
-                .transaction((sp) => vincular(sp, vinculo))
-                .catch(async (e) => {
-                  if ((e?.code ?? e?.cause?.code) !== "23505") throw e;
-                  situacao = "divergente";
-                  await vincular(tx, { ...vinculo, socioId: null, situacao });
-                });
+              if (!c?.socioId) return;
+              // The invitee declares the partner the invitation was for,
+              // unless someone else declared it meanwhile (the unique index):
+              // then no declaration, and the admin sees who declared whom.
+              const declarado =
+                (
+                  await tx
+                    .insert(membroSocio)
+                    .values({
+                      organizationId: invitation.organizationId,
+                      userId: user.id,
+                      socioId: c.socioId,
+                    })
+                    .onConflictDoNothing()
+                    .returning({ socioId: membroSocio.socioId })
+                ).length > 0;
               await recordAudit(tx, {
                 organizationId: invitation.organizationId,
                 userId: user.id,
-                action: "conferir_socio",
-                entity: "membro",
-                entityId: member.id,
-                data: { situacao, convite: c.papel, role: member.role },
+                action: "declarar",
+                entity: "socio",
+                entityId: c.socioId,
+                data: { declarado, convite: invitation.id },
               });
             });
             await audit({
