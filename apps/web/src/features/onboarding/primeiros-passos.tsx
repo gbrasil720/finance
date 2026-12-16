@@ -1,3 +1,4 @@
+import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import {
   type Categoria,
   categoria,
@@ -83,7 +84,7 @@ const daUrl = (search: { etapa?: unknown }) =>
 const diaValido = (d: number) => Number.isInteger(d) && d >= 1 && d <= 31;
 
 export function PrimeirosPassos() {
-  const { active, user } = workspace.useRouteContext();
+  const { active, user, role } = workspace.useRouteContext();
   const orgId = active?.id ?? "";
   const empresa = active?.name ?? "sua empresa";
   // Until the company step creates the company, the draft is the person's.
@@ -309,7 +310,14 @@ export function PrimeirosPassos() {
           return;
         }
       }
-      await navigate({ to: "/dashboard" });
+      // Partners left to invite: the optional last step, else the panel.
+      const convidar =
+        hasPermission(role, { invitation: ["create"] }) &&
+        (await client.socios.convidaveis().then(
+          (r) => r.pessoas.length > 0,
+          () => false,
+        ));
+      await navigate({ to: convidar ? "/convidar-socios" : "/dashboard" });
     }, "Não foi possível salvar. Tente de novo.");
   }
 
