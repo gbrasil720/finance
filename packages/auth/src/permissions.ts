@@ -64,3 +64,26 @@ export function hasPermission(role: string, permissions: Permissions) {
         roles[r.trim() as RoleName]?.authorize(permissions as never).success,
     );
 }
+
+/**
+ * Whether `quem` (a member's role) may give `papel` to someone else: only a
+ * role whose permissions are all within the giver's, and admin only by an
+ * admin. Financeiro gives financeiro or leitor, never aprovador (it cannot
+ * approve payments itself).
+ */
+export function podeConceder(quem: string, papel: string) {
+  const meus = quem.split(",").map((r) => r.trim());
+  return papel
+    .split(",")
+    .map((r) => r.trim())
+    .every((r) => {
+      const alvo = roles[r as RoleName];
+      if (!alvo) return false;
+      if (r === "admin") return meus.includes("admin");
+      return Object.entries(alvo.statements).every(([recurso, acoes]) =>
+        (acoes as string[]).every((acao) =>
+          hasPermission(quem, { [recurso]: [acao] } as Permissions),
+        ),
+      );
+    });
+}
