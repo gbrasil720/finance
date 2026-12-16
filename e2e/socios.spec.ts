@@ -3,7 +3,7 @@
 //   E2E_APP_URL=http://localhost:3202 E2E_SERVER_URL=http://localhost:3201 \
 //   E2E_SERVER_LOG=/path/server.log E2E_BRASILAPI_PORT=3203 E2E_SHOTS=dir \
 //   pnpm exec playwright test e2e/socios.spec.ts --config e2e/live.config.ts
-// The lookup comes from brasilapi-mock.ts: Alfa (12.345.678/0001-95) lists
+// The lookup comes from brasilapi-mock.ts: Alfa (12.345.678/1xxx-xx) lists
 // Ana Martins (CPF 000.123.456-01), Bruno Lima (000.654.321-93) and Beta
 // Participações, a company. Fictitious numbers: only the six middle digits
 // are published, and the check compares them with the account's name.
@@ -22,6 +22,26 @@ test.beforeAll(async () => {
   if (mockPort) mock = await brasilApiMock(mockPort, 100);
 });
 test.afterAll(() => mock?.close());
+
+/**
+ * Alfa under a fresh branch (the mock answers any from 1000): the daily cap
+ * on checking a partner's CPF is per CNPJ, and runs must not share it.
+ */
+function alfaNova() {
+  const base = `123456781${String(Math.floor(Math.random() * 1000)).padStart(3, "0")}`;
+  const dv = (s: string) => {
+    const pesos =
+      s.length === 12
+        ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+        : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const r =
+      [...s].reduce((t, d, i) => t + Number(d) * (pesos[i] ?? 0), 0) % 11;
+    return r < 2 ? "0" : String(11 - r);
+  };
+  const c = base + dv(base);
+  const n = c + dv(c);
+  return `${n.slice(0, 2)}.${n.slice(2, 5)}.${n.slice(5, 8)}/${n.slice(8, 12)}-${n.slice(12)}`;
+}
 
 async function shot(page: Page, name: string, settle = 700) {
   if (!shots) return;
@@ -90,7 +110,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     const run = `${width}-${Date.now()}`;
     await conta(page, "Ana Martins", `ana-${run}@teste.dev`);
-    await buscar(page, "12.345.678/0001-95");
+    await buscar(page, alfaNova());
 
     // The registry folds under its name; the question takes the screen.
     await expect(
@@ -164,7 +184,7 @@ for (const [width, height] of [
     const link = await page
       .getByLabel("Link do convite de Bruno Lima")
       .inputValue();
-    expect(link).toMatch(/\/convite\/\w+$/);
+    expect(link).toMatch(/\/convite\/\w+\?t=[\w-]+$/);
     await expect(
       page.getByRole("link", { name: "Enviar no WhatsApp" }),
     ).toHaveAttribute("href", /^https:\/\/wa\.me\/\?text=.*convite/);
@@ -187,6 +207,10 @@ for (const [width, height] of [
     // Bruno accepts with a CPF that does not match: leitor.
     const bruno = await outraPessoa(browser, page);
     await conta(bruno, "Bruno Lima", brunoEmail);
+    // The invited e-mail alone is not enough: without the link's secret,
+    // nothing to see.
+    await bruno.goto(link.replace(/\?t=.*/, ""));
+    await expect(bruno.getByText("Convite indisponível")).toBeVisible();
     await bruno.goto(link);
     await expect(
       bruno.getByRole("heading", {
@@ -260,7 +284,7 @@ test("not a partner: invitations after the plans, a match keeps admin", async ({
     await page.setViewportSize({ width, height });
     const run = `${width}-${Date.now()}`;
     await conta(page, "Carla Souza", `carla-${run}@teste.dev`);
-    await buscar(page, "12.345.678/0001-95");
+    await buscar(page, alfaNova());
     await page.getByRole("radio", { name: /Não sou sócio/ }).click();
     await expect(page.getByText(/sem o selo de sócio/)).toBeVisible();
     await shot(page, "operador");

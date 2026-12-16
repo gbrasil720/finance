@@ -1,5 +1,7 @@
 // Integration test: needs a migrated Postgres. BrasilAPI is mocked.
 // Fictitious CPFs: 000.123.456-01 (Ana), 000.654.321-93 (Bruno).
+import { membroSocio, tentativaCpf } from "@gestor-financeiro/db/schema/socios";
+import { like } from "drizzle-orm";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { loadApp } from "./test-helpers";
 
@@ -50,6 +52,10 @@ describe.skipIf(!url)("sócios", () => {
 
   beforeAll(async () => {
     mod = await loadApp(url as string);
+    // The per-partner cap lasts a day and the CNPJ is fixed: start clean.
+    await mod.db
+      .delete(tentativaCpf)
+      .where(like(tentativaCpf.chave, `s:${cnpj}:%`));
     ana = await mod.signUp(`${run}-ana@teste.dev`, "Ána  MARTINS");
     vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
@@ -109,10 +115,16 @@ describe.skipIf(!url)("sócios", () => {
     await expect(conferir(2, "000.123.456-01")).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
-    const outra = await mod.signUp(`${run}-lim@teste.dev`, "Ana Martins");
-    for (let i = 0; i < 5; i++) await conferir(0, "000.000.000-00", outra);
-    await expect(conferir(0, "000.123.456-01", outra)).rejects.toMatchObject({
+    // The cap is per partner across accounts: free accounts do not add
+    // tries on the same partner's three unknown digits.
+    const [a, b, c] = await Promise.all(
+      ["a", "b", "c"].map((k) => mod.signUp(`${run}-lim${k}@teste.dev`, "X")),
+    );
+    for (let i = 0; i < 3; i++) await conferir(4, "000.000.000-00", a);
+    for (let i = 0; i < 2; i++) await conferir(4, "000.000.000-00", b);
+    await expect(conferir(4, "000.000.000-00", c)).rejects.toMatchObject({
       code: "TOO_MANY_REQUESTS",
+      message: "Não foi possível conferir o CPF agora. Tente mais tarde.",
     });
   });
 
@@ -190,9 +202,26 @@ describe.skipIf(!url)("sócios", () => {
       },
       ana,
     );
-    expect(links[0]?.link).toBe(
-      `http://localhost:3001/convite/${links[0]?.id}`,
+    // The link carries the secret; only its hash is kept.
+    expect(links[0]?.link).toMatch(
+      new RegExp(
+        `^http://localhost:3001/convite/${links[0]?.id}\\?t=[\\w-]{32}$`,
+      ),
     );
+    const t = links.map((l) => new URL(l.link).searchParams.get("t") ?? "");
+    // One invitation per partner per call.
+    await expect(
+      call(
+        r().socios.convidar,
+        {
+          convites: [
+            { socioId: de("X"), email: `${run}-d1@teste.dev`, papel: "leitor" },
+            { socioId: de("X"), email: `${run}-d2@teste.dev`, papel: "leitor" },
+          ],
+        },
+        ana,
+      ),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     // Already invited: not offered again.
     await expect(
       call(
@@ -211,11 +240,16 @@ describe.skipIf(!url)("sócios", () => {
     const intruso = await mod.signUp(`${run}-int@teste.dev`, "Bruno Lima");
     const [b, j, x] = links.map((l) => l.id);
     await expect(
-      call(r().convite.ver, { id: b }, intruso),
+      call(r().convite.ver, { id: b, t: t[0] }, intruso),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    // The invited e-mail without the link's secret sees nothing either.
+    for (const sem of [undefined, "x", t[1]])
+      await expect(
+        call(r().convite.ver, { id: b, t: sem }, bruno),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
     const visto = await call<{ socios: { nome: string }[]; papel: string }>(
       r().convite.ver,
-      { id: b },
+      { id: b, t: t[0] },
       bruno,
     );
     expect(visto.papel).toBe("admin");
@@ -230,7 +264,7 @@ describe.skipIf(!url)("sócios", () => {
     expect(
       await call(
         r().convite.aceitar,
-        { id: b, socioId: de("Bruno Lima"), cpf: "000.654.321-93" },
+        { id: b, t: t[0], socioId: de("Bruno Lima"), cpf: "000.654.321-93" },
         bruno,
       ),
     ).toMatchObject({ resultado: "confere", papel: "admin" });
@@ -240,18 +274,31 @@ describe.skipIf(!url)("sócios", () => {
     expect(
       await call(
         r().convite.aceitar,
-        { id: j, socioId: de("John Smith") },
+        { id: j, t: t[1], socioId: de("John Smith") },
         john,
       ),
     ).toMatchObject({ resultado: "estrangeiro", papel: "leitor" });
 
-    // Accepting through Better Auth directly skips the check: leitor too.
+    // Signing up with the invited e-mail and accepting through Better Auth,
+    // without the link: refused, not let in as leitor.
     const xh = await mod.signUp(emails.x, "X");
-    const aceito = await mod.auth.api.acceptInvitation({
-      headers: xh,
-      body: { invitationId: x as string },
-    });
-    expect(aceito?.member.role).toBe("leitor");
+    await expect(
+      mod.auth.api.acceptInvitation({
+        headers: xh,
+        body: { invitationId: x as string },
+      }),
+    ).rejects.toThrow("Abra o link do convite para aceitá-lo.");
+    await expect(
+      call(r().convite.aceitar, { id: x, t: t[0], socioId: de("X") }, xh),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    // Another partner than the invitation's: no match, leitor.
+    expect(
+      await call(
+        r().convite.aceitar,
+        { id: x, t: t[2], socioId: de("Bruno Lima"), cpf: "000.654.321-93" },
+        xh,
+      ),
+    ).toMatchObject({ resultado: "divergente", papel: "leitor" });
 
     const painel = await call<{
       avisos: { nome: string; papel: string; situacao: string }[];
@@ -311,6 +358,16 @@ describe.skipIf(!url)("sócios", () => {
         headers: xh,
         body: { email: `${run}-z@teste.dev`, role: "admin" },
       }),
+    ).rejects.toThrow();
+
+    // One member per matched partner, whatever the path.
+    await expect(
+      mod.withTenant(orgId, (tx) =>
+        tx
+          .update(membroSocio)
+          .set({ situacao: "socio", socioId: de("Bruno Lima") })
+          .where(mod.eq(membroSocio.userId, johnId as string)),
+      ),
     ).rejects.toThrow();
 
     // Every step is in the audit, with no CPF.
