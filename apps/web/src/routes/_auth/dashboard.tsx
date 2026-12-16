@@ -15,17 +15,18 @@ import "@/features/fluxo/cash.css";
 import "@/features/company/overview.css";
 export const Route = createFileRoute("/_auth/dashboard")({
   component: Dashboard,
-  // A new company's manager starts with the first steps, unless they paused
-  // them in this browser. A failed check never keeps anyone off the panel.
+  // A new company's creator starts with the first steps, unless they paused
+  // them in this browser; an invited admin never. A failed check never keeps
+  // anyone off the panel.
   beforeLoad: async ({ context: { active, role } }) => {
     if (!active || !hasPermission(role, { organization: ["update"] }))
       return { primeirosPassos: true };
-    const { feito } = await client.onboarding
+    const { feito, criador } = await client.onboarding
       .status()
-      .catch(() => ({ feito: true }));
-    if (!feito && !pausado(active.id))
+      .catch(() => ({ feito: true, criador: false }));
+    if (!feito && criador && !pausado(active.id))
       throw redirect({ to: "/primeiros-passos" });
-    return { primeirosPassos: feito };
+    return { primeirosPassos: feito || !criador };
   },
 });
 function Dashboard() {

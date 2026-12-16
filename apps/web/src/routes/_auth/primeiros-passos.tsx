@@ -11,14 +11,14 @@ export const Route = createFileRoute("/_auth/primeiros-passos")({
   validateSearch: z.object({
     etapa: z.enum(telas).optional().catch(undefined),
   }),
-  // Once per company, by whoever can manage it. Without a company yet, the
+  // Once per company, by whoever created it. Without a company yet, the
   // first step creates one (invited members always arrive with theirs).
   beforeLoad: async ({ context, cause }) => {
     // Moving between steps: checked on the way in already.
     if (cause === "stay" || !context.active) return;
     if (!hasPermission(context.role, { organization: ["update"] }))
       throw redirect({ to: "/dashboard" });
-    if ((await client.onboarding.status()).feito)
-      throw redirect({ to: "/dashboard" });
+    const { feito, criador } = await client.onboarding.status();
+    if (feito || !criador) throw redirect({ to: "/dashboard" });
   },
 });

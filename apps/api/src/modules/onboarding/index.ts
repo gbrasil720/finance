@@ -5,10 +5,12 @@ import {
   nomesCategoria,
   vencimentos,
 } from "@gestor-financeiro/auth/primeiros-passos";
+import { auditLog } from "@gestor-financeiro/db/schema/audit";
 import { onboarding } from "@gestor-financeiro/db/schema/onboarding";
 import { titulo } from "@gestor-financeiro/db/schema/pagar";
 import { contaFinanceira } from "@gestor-financeiro/db/schema/tesouraria";
 import { ORPCError } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { can, orgProcedure } from "../../index";
 import { log } from "../helpers";
@@ -40,7 +42,19 @@ export const onboardingModule = {
   /** Whether the company is past its first steps. */
   status: orgProcedure.handler(async ({ context }) => {
     const [row] = await context.tx.select().from(onboarding);
-    return { feito: !!row, situacao: row?.situacao ?? null };
+    // The first steps belong to whoever created the company (its audit
+    // entry); an invited admin is not sent there. Without the entry (a
+    // company older than the audit), any manager.
+    const [criacao] = await context.tx
+      .select({ userId: auditLog.userId })
+      .from(auditLog)
+      .where(and(eq(auditLog.action, "criar"), eq(auditLog.entity, "empresa")))
+      .limit(1);
+    return {
+      feito: !!row,
+      situacao: row?.situacao ?? null,
+      criador: !criacao || criacao.userId === context.session.user.id,
+    };
   }),
 
   /**

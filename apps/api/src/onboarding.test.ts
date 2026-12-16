@@ -58,6 +58,7 @@ describe.skipIf(!url)("primeiros passos", () => {
     expect(await call(o().status, {})).toEqual({
       feito: false,
       situacao: null,
+      criador: true,
     });
     const valores = {
       saldo: 2_000_000,
@@ -91,6 +92,8 @@ describe.skipIf(!url)("primeiros passos", () => {
     expect(await call(o().status, {}, leitor)).toEqual({
       feito: true,
       situacao: "concluido",
+      // Invited, not the creator: the first steps are not theirs.
+      criador: false,
     });
 
     const contas = await call<{ nome: string; saldoInicial: number }[]>(
@@ -154,6 +157,7 @@ describe.skipIf(!url)("primeiros passos", () => {
     expect(await call(o().status, {}, outra)).toEqual({
       feito: true,
       situacao: "pulado",
+      criador: true,
     });
   });
 });
