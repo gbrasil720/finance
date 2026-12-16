@@ -1,7 +1,13 @@
 import { getCurrentAuthContext } from "@better-auth/core/context";
 import { db } from "@gestor-financeiro/db";
 import * as schema from "@gestor-financeiro/db/schema/auth";
-import { audit } from "@gestor-financeiro/db/tenant";
+import {
+  consultaCnpj,
+  conviteSocio,
+  membroSocio,
+  socio,
+} from "@gestor-financeiro/db/schema/socios";
+import { audit, recordAudit, withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { APIError, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -15,8 +21,34 @@ import {
   normalizeCnpj,
   regimesTributarios,
 } from "./cnpj";
-import { ac, roles } from "./permissions";
+import { ac, podeConceder, roles } from "./permissions";
 import { planoDaEmpresa } from "./plano-empresa";
+
+/** The role `userId` holds in `organizationId`, "" when not a member. */
+async function papelDe(organizationId: string, userId: string | null) {
+  if (!userId) return "";
+  const m = await db.query.member.findFirst({
+    where: and(
+      eq(schema.member.organizationId, organizationId),
+      eq(schema.member.userId, userId),
+    ),
+    columns: { role: true },
+  });
+  return m?.role ?? "";
+}
+
+/** Only a profile within the giver's own, and admin only by an admin. */
+async function conferirConcessao(
+  organizationId: string,
+  userId: string | null,
+  papel: string,
+) {
+  if (!podeConceder(await papelDe(organizationId, userId), papel)) {
+    throw new APIError("FORBIDDEN", {
+      message: "Você só pode conceder um perfil igual ou menor que o seu.",
+    });
+  }
+}
 
 /** User who triggered the current better-auth endpoint (hooks only get the target). */
 async function actorId() {
@@ -99,6 +131,9 @@ async function sendInvitationEmail(data: {
   organization: { name: string };
   inviter: { user: { name: string } };
 }) {
+  // Without Resend in production the person copies the link from the
+  // partner invitations; there is nothing to deliver.
+  if (!env.RESEND_API_KEY && env.NODE_ENV === "production") return;
   const link = `${env.CORS_ORIGIN}/convite/${encodeURIComponent(data.id)}`;
   await deliver({
     to: data.email,
@@ -243,7 +278,12 @@ export function createAuth() {
           // Members plus pending invitations fit the plan's user limit.
           // ponytail: check-then-insert outside a lock; two parallel invites can
           // reserve one seat too many, and membershipLimit still caps members.
-          beforeCreateInvitation: async ({ invitation }) => {
+          beforeCreateInvitation: async ({ invitation, inviter }) => {
+            await conferirConcessao(
+              invitation.organizationId,
+              inviter.id,
+              invitation.role,
+            );
             const plano = await planoDaEmpresa(invitation.organizationId);
             const org = invitation.organizationId;
             const n =
@@ -293,7 +333,40 @@ export function createAuth() {
             }
             return { data: { ...organization, ...data } };
           },
+          beforeUpdateMemberRole: async ({ member, newRole }) => {
+            await conferirConcessao(
+              member.organizationId,
+              await actorId(),
+              newRole,
+            );
+          },
           afterCreateOrganization: async ({ organization, user }) => {
+            // The partners of the CNPJ's last lookup, if there was one.
+            const [consulta] = organization.cnpj
+              ? await db
+                  .select({ socios: consultaCnpj.socios })
+                  .from(consultaCnpj)
+                  .where(eq(consultaCnpj.cnpj, organization.cnpj))
+              : [];
+            const socios = (consulta?.socios ?? []) as {
+              nome: string;
+              qualificacao: string | null;
+              cpf: string | null;
+              tipo: string;
+            }[];
+            if (socios.length)
+              await withTenant(organization.id, (tx) =>
+                tx.insert(socio).values(
+                  socios.map((s, ordem) => ({
+                    organizationId: organization.id,
+                    ordem,
+                    nome: s.nome,
+                    qualificacao: s.qualificacao,
+                    cpf: s.cpf,
+                    tipo: s.tipo,
+                  })),
+                ),
+              );
             await audit({
               organizationId: organization.id,
               userId: user.id,
@@ -368,8 +441,63 @@ export function createAuth() {
               data: { email: invitation.email, role: invitation.role },
             });
           },
+          // A partner invitation keeps its profile only when the server
+          // matched the person to the QSA (socios: convite.aceitar);
+          // otherwise, or when nobody checked, the member enters as leitor.
+          beforeAcceptInvitation: async ({ invitation }) => {
+            const [c] = await withTenant(invitation.organizationId, (tx) =>
+              tx
+                .select({ resultado: conviteSocio.resultado })
+                .from(conviteSocio)
+                .where(eq(conviteSocio.invitationId, invitation.id)),
+            );
+            if (c && c.resultado !== "confere" && invitation.role !== "leitor")
+              await db
+                .update(schema.invitation)
+                .set({ role: "leitor" })
+                .where(eq(schema.invitation.id, invitation.id));
+          },
           // Accepting an invitation adds the member without afterAddMember.
           afterAcceptInvitation: async ({ invitation, member, user }) => {
+            await withTenant(invitation.organizationId, async (tx) => {
+              const [c] = await tx
+                .select()
+                .from(conviteSocio)
+                .where(eq(conviteSocio.invitationId, invitation.id));
+              if (!c) return;
+              const situacao =
+                c.resultado === "confere"
+                  ? "socio"
+                  : c.resultado === "estrangeiro"
+                    ? "estrangeiro"
+                    : "divergente";
+              const vinculo = {
+                socioId: situacao === "socio" ? c.escolhidoId : null,
+                situacao,
+                // The profile to review; nothing to review on a match.
+                papel: situacao === "socio" ? null : c.papel,
+                revisadoEm: null,
+              };
+              await tx
+                .insert(membroSocio)
+                .values({
+                  organizationId: invitation.organizationId,
+                  userId: user.id,
+                  ...vinculo,
+                })
+                .onConflictDoUpdate({
+                  target: [membroSocio.organizationId, membroSocio.userId],
+                  set: vinculo,
+                });
+              await recordAudit(tx, {
+                organizationId: invitation.organizationId,
+                userId: user.id,
+                action: "conferir_socio",
+                entity: "membro",
+                entityId: member.id,
+                data: { situacao, convite: c.papel, role: member.role },
+              });
+            });
             await audit({
               organizationId: invitation.organizationId,
               userId: user.id,

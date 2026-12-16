@@ -81,7 +81,7 @@ export function podeConceder(quem: string, papel: string) {
       if (!alvo) return false;
       if (r === "admin") return meus.includes("admin");
       return Object.entries(alvo.statements).every(([recurso, acoes]) =>
-        (acoes as string[]).every((acao) =>
+        (acoes as readonly string[]).every((acao) =>
           hasPermission(quem, { [recurso]: [acao] } as Permissions),
         ),
       );
