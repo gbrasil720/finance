@@ -10,6 +10,8 @@ import {
   useAction,
 } from "@/features/company/common";
 import { profiles } from "@/features/company/profiles";
+import { AceiteSocio } from "@/features/onboarding/aceite";
+import { client } from "@/utils/orpc";
 export const Route = createFileRoute("/convite/$id")({
   beforeLoad: async ({ location }) => {
     if (!(await authClient.getSession()).data)
@@ -17,8 +19,14 @@ export const Route = createFileRoute("/convite/$id")({
         href: `/login?redirect=${encodeURIComponent(location.pathname)}`,
       });
   },
-  loader: async ({ params }) =>
-    unwrap(await org.getInvitation({ query: { id: params.id } })),
+  loader: async ({ params }) => {
+    const [invite, socio] = await Promise.all([
+      org.getInvitation({ query: { id: params.id } }).then(unwrap),
+      // A partner invitation: who the person is, checked on accepting.
+      client.convite.ver({ id: params.id }),
+    ]);
+    return { ...invite, socios: socio.socios };
+  },
   errorComponent: () => (
     <Center title="Convite indisponível">
       <p>
@@ -33,6 +41,16 @@ function Invite() {
   const invite = Route.useLoaderData();
   const action = useAction();
   const data = { invitationId: invite.id };
+  if (invite.socios)
+    return (
+      <AceiteSocio
+        id={invite.id}
+        empresa={invite.organizationName}
+        organizationId={invite.organizationId}
+        papel={invite.role as RoleName}
+        socios={invite.socios}
+      />
+    );
   return (
     <Center title={invite.organizationName}>
       <p>
