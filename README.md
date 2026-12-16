@@ -87,7 +87,8 @@ Concluding calls `onboarding.concluir` once per company and writes a row to
 `onboarding` (`concluido` or `pulado`). Only with "Usar estes valores" does it
 save the simulation: a "Conta principal" with the opening balance (when the
 company has no account yet) and 12 monthly títulos per bill, marked as
-estimates in `observacao`. The example and "Só explorar" save nothing.
+estimates in `observacao`. "Só explorar" saves nothing. There is no
+ready-made example: the steps run on the company's own numbers.
 Companies that existed before the migration are marked `pulado`.
 
 Picking a plan stores it in `onboarding.plano`. When that plan is on sale

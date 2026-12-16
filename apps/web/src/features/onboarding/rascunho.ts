@@ -8,14 +8,16 @@ import {
   somarDias,
 } from "@gestor-financeiro/auth/primeiros-passos";
 
-export type Tela =
-  | "boas-vindas"
-  | "empresa"
-  | "saldo"
-  | "contas"
-  | "projecao"
-  | "planos"
-  | "pausa";
+export const telas = [
+  "boas-vindas",
+  "empresa",
+  "saldo",
+  "contas",
+  "projecao",
+  "planos",
+  "pausa",
+] as const;
+export type Tela = (typeof telas)[number];
 /** The stepper's five steps, in order. */
 export const etapas = [
   "empresa",
@@ -88,15 +90,9 @@ export type Rascunho = {
   linhas: Linha[];
   edicoes: Partial<Record<Categoria, Linha>>;
   dias: 30 | 60;
-  exemplo: boolean;
   /** Consent: save the balance and bills as the company's own forecast. */
   usar: boolean;
   plano: PlanoId | null;
-  /** The person's own values, set aside while the example is on. */
-  meus?: Pick<
-    Rascunho,
-    "saldo" | "informado" | "faixa" | "semeado" | "linhas" | "edicoes"
-  >;
 };
 
 export const novo = (): Rascunho => ({
@@ -113,7 +109,6 @@ export const novo = (): Rascunho => ({
   linhas: [],
   edicoes: {},
   dias: 30,
-  exemplo: false,
   usar: true,
   plano: null,
 });
@@ -127,7 +122,10 @@ const conhecida = (l: Linha) => nomesCategoria.includes(l?.nome);
 export function carregar(orgId: string): Rascunho {
   try {
     const salvo = JSON.parse(localStorage.getItem(chave(orgId)) ?? "null");
-    if (!salvo || typeof salvo !== "object") return novo();
+    // A draft from the removed example mode holds made-up values: start over.
+    if (!salvo || typeof salvo !== "object" || salvo.exemplo) return novo();
+    delete salvo.exemplo;
+    delete salvo.meus;
     const r = { ...novo(), ...salvo } as Rascunho;
     r.cnpj = typeof r.cnpj === "string" ? r.cnpj.slice(0, 14) : "";
     r.dados =
@@ -141,10 +139,6 @@ export function carregar(orgId: string): Rascunho {
         : null;
     // A category renamed or removed since the draft was saved drops out.
     r.linhas = Array.isArray(r.linhas) ? r.linhas.filter(conhecida) : [];
-    if (r.meus)
-      r.meus.linhas = Array.isArray(r.meus.linhas)
-        ? r.meus.linhas.filter(conhecida)
-        : [];
     return r;
   } catch {
     return novo();
