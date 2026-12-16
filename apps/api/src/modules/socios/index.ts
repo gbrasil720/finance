@@ -250,8 +250,8 @@ export const sociosModule = {
   /**
    * What the panel shows about partners: for whoever manages members, the
    * people who entered as leitor through a partner invitation without a
-   * match; for whoever invites, whether partners are left; for the person,
-   * their own access when it came in reduced.
+   * match; for whoever invites, whether partners are left; for whoever came
+   * in through a partner invitation, that their access is shown.
    */
   painel: orgProcedure.handler(async ({ context }) => {
     const gerir = hasPermission(context.member.role, { member: ["update"] });
@@ -289,7 +289,7 @@ export const sociosModule = {
     );
     const [meu] = await context.tx
       .select({
-        situacao: membroSocio.situacao,
+        papel: membroSocio.papel,
         revisado: membroSocio.revisadoEm,
       })
       .from(membroSocio)
@@ -300,10 +300,8 @@ export const sociosModule = {
         convidar &&
         (await convidaveis(context.tx, context.organizationId)).pessoas.length >
           0,
-      acesso:
-        meu && (meu.situacao === "divergente" || meu.situacao === "estrangeiro")
-          ? { revisado: !!meu.revisado }
-          : null,
+      // Only for who came in through a partner invitation.
+      acesso: meu?.papel ? { revisado: !!meu.revisado } : null,
     };
   }),
 
@@ -323,6 +321,7 @@ export const sociosModule = {
             and(
               eq(membroSocio.userId, input.userId),
               isNull(membroSocio.revisadoEm),
+              ne(membroSocio.situacao, "socio"),
             ),
           ),
       );

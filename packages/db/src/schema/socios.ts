@@ -45,8 +45,9 @@ export const socio = pgTable(
  * socio: name and the six public CPF digits matched (not proof of identity).
  * nao_socio: the person said they are not a partner.
  * divergente / estrangeiro: came in through a partner invitation without a
- * match (or without a CPF to match) and entered as leitor; `papel` is the
- * role the invitation offered, until an admin reviews it (`revisadoEm`).
+ * match (or without a CPF to match) and entered as leitor, until an admin
+ * reviews it (`revisadoEm`). `papel`: what a partner invitation offered;
+ * null for who did not come in through one.
  */
 export const membroSocio = pgTable(
   "membro_socio",

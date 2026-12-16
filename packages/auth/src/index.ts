@@ -474,8 +474,8 @@ export function createAuth() {
               const vinculo = {
                 socioId: situacao === "socio" ? c.escolhidoId : null,
                 situacao,
-                // The profile to review; nothing to review on a match.
-                papel: situacao === "socio" ? null : c.papel,
+                // What the invitation offered: to review without a match.
+                papel: c.papel,
                 revisadoEm: null,
               };
               await tx
