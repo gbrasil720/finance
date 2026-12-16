@@ -12,6 +12,7 @@ import { onboardingModule } from "./modules/onboarding";
 import { orcamentoModule } from "./modules/orcamento";
 import { pagarModule, receberModule } from "./modules/pagar";
 import { relatoriosModule } from "./modules/relatorios";
+import { conviteModule, sociosModule } from "./modules/socios";
 import { tesourariaModule } from "./modules/tesouraria";
 
 export const appRouter = {
@@ -29,6 +30,8 @@ export const appRouter = {
   assinatura: assinaturaModule,
   integracao: integracaoModule,
   onboarding: onboardingModule,
+  socios: sociosModule,
+  convite: conviteModule,
 };
 export type AppRouter = typeof appRouter;
 

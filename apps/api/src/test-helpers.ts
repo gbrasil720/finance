@@ -20,9 +20,9 @@ export async function loadApp(url: string) {
   const mod = { auth, withTenant, auditLog, call, appRouter, db, user, eq };
 
   /** Signs up, checks unverified sign-in fails, verifies, returns cookie headers. */
-  async function signUp(email: string) {
+  async function signUp(email: string, name = email) {
     const password = "senha-forte-123";
-    await auth.api.signUpEmail({ body: { email, password, name: email } });
+    await auth.api.signUpEmail({ body: { email, password, name } });
     await expect(
       auth.api.signInEmail({ body: { email, password } }),
     ).rejects.toThrow();
@@ -45,6 +45,7 @@ export async function loadApp(url: string) {
   const ctx = async (headers: Headers) => ({
     auth: null,
     session: await auth.api.getSession({ headers }),
+    headers: Object.fromEntries(headers) as Record<string, string>,
   });
 
   return { ...mod, signUp, ctx };
