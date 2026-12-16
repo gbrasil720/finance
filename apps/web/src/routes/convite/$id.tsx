@@ -1,7 +1,6 @@
 import type { RoleName } from "@gestor-financeiro/auth/permissions";
 import { Button } from "@gestor-financeiro/ui/components/button";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { z } from "zod";
 import { authClient } from "@/features/auth/lib/auth-client";
 import {
   activate,
@@ -11,27 +10,26 @@ import {
   useAction,
 } from "@/features/company/common";
 import { profiles } from "@/features/company/profiles";
-import { AceiteSocio } from "@/features/onboarding/aceite";
+import { AceiteSocio, segredoDoConvite } from "@/features/onboarding/aceite";
 import { client } from "@/utils/orpc";
 export const Route = createFileRoute("/convite/$id")({
-  // A partner invitation's link carries its secret.
-  validateSearch: z.object({
-    t: z.string().max(64).optional().catch(undefined),
-  }),
-  loaderDeps: ({ search }) => ({ t: search.t }),
-  beforeLoad: async ({ location }) => {
+  beforeLoad: async ({ location, params }) => {
+    // A partner invitation's secret, read off the address before anything.
+    segredoDoConvite(params.id);
     if (!(await authClient.getSession()).data)
+      // Without the secret: it waits in this tab.
       throw redirect({
-        href: `/login?redirect=${encodeURIComponent(location.href)}`,
+        href: `/login?redirect=${encodeURIComponent(location.pathname)}`,
       });
   },
-  loader: async ({ params, deps }) => {
+  loader: async ({ params }) => {
+    const t = segredoDoConvite(params.id);
     const [invite, socio] = await Promise.all([
       org.getInvitation({ query: { id: params.id } }).then(unwrap),
-      // A partner invitation: who the person is, checked on accepting.
-      client.convite.ver({ id: params.id, t: deps.t }),
+      // A partner invitation: the partner it was made for.
+      client.convite.ver({ id: params.id, t }),
     ]);
-    return { ...invite, ...socio, t: deps.t ?? "" };
+    return { ...invite, ...socio, t: t ?? "" };
   },
   errorComponent: () => (
     <Center title="Convite indisponível">

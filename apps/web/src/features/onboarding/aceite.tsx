@@ -4,6 +4,23 @@ import { activate, useAction } from "../company/common";
 import { profiles } from "../company/profiles";
 import { ListaSocios, Moldura } from "./socios";
 
+const chave = (id: string) => `convite:${id}`;
+
+/**
+ * The secret of a partner invitation's link. It comes in the fragment
+ * (#t=…), which never reaches a server, log or the sign-in redirect; kept
+ * for this tab under the invitation's id and taken off the address.
+ */
+export function segredoDoConvite(id: string) {
+  const t = new URLSearchParams(window.location.hash.slice(1)).get("t");
+  if (t) {
+    sessionStorage.setItem(chave(id), t);
+    const { pathname, search } = window.location;
+    history.replaceState(history.state, "", pathname + search);
+  }
+  return sessionStorage.getItem(chave(id)) ?? undefined;
+}
+
 type Socio = NonNullable<
   Awaited<ReturnType<typeof client.convite.ver>>["socio"]
 >;
@@ -38,6 +55,7 @@ export function AceiteSocio({
           e.preventDefault();
           action.run(async () => {
             const r = await client.convite.aceitar({ id, t });
+            sessionStorage.removeItem(chave(id));
             await activate(r.organizationId ?? organizationId);
           });
         }}
