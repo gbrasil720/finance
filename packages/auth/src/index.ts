@@ -472,29 +472,40 @@ export function createAuth() {
                 .from(conviteSocio)
                 .where(eq(conviteSocio.invitationId, invitation.id));
               if (!c) return;
-              const situacao =
+              let situacao =
                 c.resultado === "confere"
                   ? "socio"
                   : c.resultado === "estrangeiro"
                     ? "estrangeiro"
                     : "divergente";
+              const vincular = (
+                q: typeof tx,
+                v: typeof membroSocio.$inferInsert,
+              ) =>
+                q
+                  .insert(membroSocio)
+                  .values(v)
+                  .onConflictDoUpdate({
+                    target: [membroSocio.organizationId, membroSocio.userId],
+                    set: v,
+                  });
               const vinculo = {
+                organizationId: invitation.organizationId,
+                userId: user.id,
                 socioId: situacao === "socio" ? c.escolhidoId : null,
                 situacao,
                 // What the invitation offered: to review without a match.
                 papel: c.papel,
                 revisadoEm: null,
               };
+              // Someone else matched this partner meanwhile (the unique
+              // index, in a savepoint): no match, for the admin to review.
               await tx
-                .insert(membroSocio)
-                .values({
-                  organizationId: invitation.organizationId,
-                  userId: user.id,
-                  ...vinculo,
-                })
-                .onConflictDoUpdate({
-                  target: [membroSocio.organizationId, membroSocio.userId],
-                  set: vinculo,
+                .transaction((sp) => vincular(sp, vinculo))
+                .catch(async (e) => {
+                  if ((e?.code ?? e?.cause?.code) !== "23505") throw e;
+                  situacao = "divergente";
+                  await vincular(tx, { ...vinculo, socioId: null, situacao });
                 });
               await recordAudit(tx, {
                 organizationId: invitation.organizationId,
