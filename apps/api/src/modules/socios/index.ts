@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { auth } from "@gestor-financeiro/auth";
 import {
   hasPermission,
@@ -30,11 +31,33 @@ import {
   protectedProcedure,
 } from "../../index";
 import { log } from "../helpers";
-import { tentarCpf } from "./tentativas";
+import { chaveSocio, tentarCpf } from "./tentativas";
 
 const papel = z.enum(roleNames as [RoleName, ...RoleName[]]);
-const linkConvite = (id: string) =>
-  `${env.CORS_ORIGIN}/convite/${encodeURIComponent(id)}`;
+/** The link carries the secret; convite_socio keeps only its hash. */
+const linkConvite = (id: string, token: string) =>
+  `${env.CORS_ORIGIN}/convite/${encodeURIComponent(id)}?t=${token}`;
+const hash = (token: string) =>
+  createHash("sha256").update(token).digest("hex");
+
+/** The company's CNPJ, the partner key's first half (see chaveSocio). */
+async function cnpjDa(organizationId: string) {
+  const [o] = await db
+    .select({ cnpj: organization.cnpj })
+    .from(organization)
+    .where(eq(organization.id, organizationId));
+  return o?.cnpj ?? organizationId;
+}
+
+/** Postgres unique violation: here, a partner already matched to a member. */
+const duplicado = (e: unknown) => {
+  const x = e as { code?: string; cause?: { code?: string } };
+  return (x?.code ?? x?.cause?.code) === "23505";
+};
+const jaVinculado = () =>
+  new ORPCError("CONFLICT", {
+    message: "Este sócio já está vinculado a outro usuário.",
+  });
 
 /** Partners a person can be (PF and foreigners), with nothing to identify them. */
 const publico = {
@@ -94,6 +117,24 @@ async function convidaveis(tx: Tx, organizationId: string) {
   };
 }
 
+/**
+ * A partner invitation needs the secret of its link: whoever signs up with
+ * the invited e-mail without the link gets the same answer as for no
+ * invitation. Undefined: not a partner invitation.
+ */
+async function doLink(tx: Tx, id: string, t: string | undefined) {
+  const [cs] = await tx
+    .select()
+    .from(conviteSocio)
+    .where(eq(conviteSocio.invitationId, id));
+  if (cs && (!t || !cs.tokenHash || hash(t) !== cs.tokenHash)) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "Este convite não existe mais ou já expirou.",
+    });
+  }
+  return cs;
+}
+
 /** A pending, unexpired invitation addressed to the signed-in person. */
 async function conviteValido(id: string, email: string) {
   const [c] = await db
@@ -151,14 +192,13 @@ export const sociosModule = {
             message: "Sócio não encontrado",
           });
         }
-        if ((await vinculados(context.tx)).has(s.id)) {
-          throw new ORPCError("CONFLICT", {
-            message: "Este sócio já está vinculado a outro usuário.",
-          });
-        }
+        if ((await vinculados(context.tx)).has(s.id)) throw jaVinculado();
         if (s.tipo === "estrangeiro") situacao = "estrangeiro";
         else {
-          await tentarCpf([`u:${context.session.user.id}`]);
+          await tentarCpf([
+            `u:${context.session.user.id}`,
+            chaveSocio(await cnpjDa(context.organizationId), s.ordem),
+          ]);
           if (!socioConfere(s, context.session.user.name, input.cpf)) {
             throw new ORPCError("BAD_REQUEST", {
               message:
@@ -169,12 +209,17 @@ export const sociosModule = {
         }
         socioId = s.id;
       }
-      await context.tx.insert(membroSocio).values({
-        organizationId: context.organizationId,
-        userId: context.session.user.id,
-        socioId,
-        situacao,
-      });
+      await context.tx
+        .insert(membroSocio)
+        .values({
+          organizationId: context.organizationId,
+          userId: context.session.user.id,
+          socioId,
+          situacao,
+        })
+        .catch((e) => {
+          throw duplicado(e) ? jaVinculado() : e;
+        });
       await log(context, "identificar", "socio", socioId ?? "", {
         situacao,
       });
@@ -210,15 +255,24 @@ export const sociosModule = {
       }),
     )
     .handler(async ({ context, input }) => {
-      const livres = await withTenant(context.organizationId, (tx) =>
-        convidaveis(tx, context.organizationId),
-      );
+      const ids = input.convites.map((c) => c.socioId);
+      if (new Set(ids).size !== ids.length) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Cada sócio recebe um convite só.",
+        });
+      }
+      const livre = async (socioId: string) =>
+        (
+          await withTenant(context.organizationId, (tx) =>
+            convidaveis(tx, context.organizationId),
+          )
+        ).pessoas.some((s) => s.id === socioId);
+      const ocupado = () =>
+        new ORPCError("CONFLICT", {
+          message: "Um dos sócios já foi convidado ou já está na empresa.",
+        });
       for (const c of input.convites) {
-        if (!livres.pessoas.some((s) => s.id === c.socioId)) {
-          throw new ORPCError("CONFLICT", {
-            message: "Um dos sócios já foi convidado ou já está na empresa.",
-          });
-        }
+        if (!(await livre(c.socioId))) throw ocupado();
         if (!podeConceder(context.member.role, c.papel)) {
           throw new ORPCError("FORBIDDEN", {
             message:
@@ -230,19 +284,37 @@ export const sociosModule = {
       // ponytail: one by one; a failure halfway keeps the ones made, which
       // then show as invited.
       for (const c of input.convites) {
+        // Again: a parallel call may have invited them meanwhile.
+        if (!(await livre(c.socioId))) throw ocupado();
         const convite = await auth.api.createInvitation({
           headers: new Headers(context.headers),
           body: { email: c.email, role: c.papel },
         });
-        await withTenant(context.organizationId, (tx) =>
-          tx.insert(conviteSocio).values({
-            invitationId: convite.id,
-            organizationId: context.organizationId,
-            socioId: c.socioId,
-            papel: c.papel,
-          }),
-        );
-        links.push({ ...c, id: convite.id, link: linkConvite(convite.id) });
+        const token = randomBytes(24).toString("base64url");
+        try {
+          await withTenant(context.organizationId, (tx) =>
+            tx.insert(conviteSocio).values({
+              invitationId: convite.id,
+              organizationId: context.organizationId,
+              socioId: c.socioId,
+              papel: c.papel,
+              tokenHash: hash(token),
+            }),
+          );
+        } catch (e) {
+          // Never leave a Better Auth invitation with the offered profile
+          // and no partner check behind it.
+          await auth.api.cancelInvitation({
+            headers: new Headers(context.headers),
+            body: { invitationId: convite.id },
+          });
+          throw e;
+        }
+        links.push({
+          ...c,
+          id: convite.id,
+          link: linkConvite(convite.id, token),
+        });
       }
       return links;
     }),
@@ -371,7 +443,9 @@ export const conviteModule = {
    * invited account, only while the invitation is valid.
    */
   ver: protectedProcedure
-    .input(z.object({ id: z.string().max(64) }))
+    .input(
+      z.object({ id: z.string().max(64), t: z.string().max(64).optional() }),
+    )
     .handler(async ({ context, input }) => {
       const c = await conviteValido(input.id, context.session.user.email);
       return withTenant(c.organizationId, async (tx) => {
@@ -379,10 +453,7 @@ export const conviteModule = {
           .select({ name: organization.name })
           .from(organization)
           .where(eq(organization.id, c.organizationId));
-        const [socioConvite] = await tx
-          .select({ id: conviteSocio.invitationId })
-          .from(conviteSocio)
-          .where(eq(conviteSocio.invitationId, c.id));
+        const socioConvite = await doLink(tx, c.id, input.t);
         const ja = await vinculados(tx);
         const socios = socioConvite
           ? (
@@ -406,40 +477,50 @@ export const conviteModule = {
    * Accepts a partner invitation: the server checks the chosen partner
    * against the stored QSA (account name and six public CPF digits), then
    * accepts through Better Auth, whose hook keeps the profile only on a
-   * match. Capped per person and per invitation; the CPF is not stored.
+   * match. Needs the link's secret; capped per person, per invitation and
+   * per partner; the CPF is not stored.
    */
   aceitar: protectedProcedure
     .input(
       z.object({
         id: z.string().max(64),
+        t: z.string().max(64),
         socioId: z.uuid(),
         cpf: z.string().max(20).default(""),
       }),
     )
     .handler(async ({ context, input }) => {
       const c = await conviteValido(input.id, context.session.user.email);
-      await tentarCpf([`u:${context.session.user.id}`, `c:${c.id}`]);
-      const resultado = await withTenant(c.organizationId, async (tx) => {
+      const { cs, s } = await withTenant(c.organizationId, async (tx) => {
+        const cs = await doLink(tx, c.id, input.t);
         const [s] = await tx
           .select()
           .from(socio)
           .where(eq(socio.id, input.socioId));
-        const [cs] = await tx
-          .select({ id: conviteSocio.invitationId })
-          .from(conviteSocio)
-          .where(eq(conviteSocio.invitationId, c.id));
         if (!s || s.tipo === "pj" || !cs) {
           throw new ORPCError("NOT_FOUND", {
             message: "Sócio não encontrado",
           });
         }
+        return { cs, s };
+      });
+      if (s.tipo === "pf")
+        await tentarCpf([
+          `u:${context.session.user.id}`,
+          `c:${c.id}`,
+          chaveSocio(await cnpjDa(c.organizationId), s.ordem),
+        ]);
+      const resultado = await withTenant(c.organizationId, async (tx) => {
+        // Only the partner the invitation was made for can match.
         const r =
-          s.tipo === "estrangeiro"
-            ? ("estrangeiro" as const)
-            : !(await vinculados(tx)).has(s.id) &&
-                socioConfere(s, context.session.user.name, input.cpf)
-              ? ("confere" as const)
-              : ("divergente" as const);
+          cs.socioId !== s.id
+            ? ("divergente" as const)
+            : s.tipo === "estrangeiro"
+              ? ("estrangeiro" as const)
+              : !(await vinculados(tx)).has(s.id) &&
+                  socioConfere(s, context.session.user.name, input.cpf)
+                ? ("confere" as const)
+                : ("divergente" as const);
         await tx
           .update(conviteSocio)
           .set({ escolhidoId: s.id, resultado: r })

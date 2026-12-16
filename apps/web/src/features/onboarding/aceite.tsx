@@ -20,12 +20,15 @@ type Socio = Awaited<ReturnType<typeof client.convite.ver>>["socios"] extends
  */
 export function AceiteSocio({
   id,
+  t,
   empresa,
   organizationId,
   papel,
   socios,
 }: {
   id: string;
+  /** The secret of the invitation link. */
+  t: string;
   empresa: string;
   organizationId: string;
   papel: RoleName;
@@ -72,6 +75,7 @@ export function AceiteSocio({
           action.run(async () => {
             const r = await client.convite.aceitar({
               id,
+              t,
               socioId: socio.id,
               cpf: socio.tipo === "pf" ? cpf : "",
             });

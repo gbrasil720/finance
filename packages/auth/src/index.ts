@@ -451,6 +451,13 @@ export function createAuth() {
                 .from(conviteSocio)
                 .where(eq(conviteSocio.invitationId, invitation.id)),
             );
+            // A partner invitation is accepted only through convite.aceitar,
+            // which needs the link's secret and records the check: whoever
+            // signs up with the invited e-mail without the link is refused.
+            if (c && !c.resultado)
+              throw new APIError("FORBIDDEN", {
+                message: "Abra o link do convite para aceitá-lo.",
+              });
             if (c && c.resultado !== "confere" && invitation.role !== "leitor")
               await db
                 .update(schema.invitation)
