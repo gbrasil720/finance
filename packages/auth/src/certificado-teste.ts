@@ -70,14 +70,10 @@ function emitir(
 
 const par = () => pki.rsa.generateKeyPair({ bits: 2048 });
 
-/** A test CA and a holder certificate for `cnpj`; `pfx` is the file's bytes. */
-export function pkiDeTeste(
-  cnpj: string,
-  { senha = "senha-do-certificado", vencido = false } = {},
-) {
+/** A test root and intermediate, reusable for many holders. */
+export function acDeTeste() {
   const raiz = par();
   const meio = par();
-  const titular = par();
   const ac = emitir(
     "AC Raiz de Teste",
     raiz.publicKey,
@@ -90,10 +86,45 @@ export function pkiDeTeste(
     { nome: "AC Raiz de Teste", chave: raiz.privateKey },
     { ca: true },
   );
+  return { raizPem: pki.certificateToPem(ac), meio, intermediaria };
+}
+export type AcDeTeste = ReturnType<typeof acDeTeste>;
+
+/** The CA as PEM text, to hand to another process (the E2E's specs). */
+export const acParaPem = (a: AcDeTeste) =>
+  JSON.stringify({
+    raizPem: a.raizPem,
+    chave: pki.privateKeyToPem(a.meio.privateKey),
+    intermediaria: pki.certificateToPem(a.intermediaria),
+  });
+export function acDePem(texto: string): AcDeTeste {
+  const j = JSON.parse(texto);
+  const privateKey = pki.privateKeyFromPem(j.chave) as forge.pki.rsa.PrivateKey;
+  const intermediaria = pki.certificateFromPem(j.intermediaria);
+  return {
+    raizPem: j.raizPem,
+    meio: {
+      privateKey,
+      publicKey: intermediaria.publicKey as forge.pki.rsa.PublicKey,
+    },
+    intermediaria,
+  };
+}
+
+/** A holder certificate for `cnpj` (a new test CA unless one is given); `pfx` is the file's bytes. */
+export function pkiDeTeste(
+  cnpj: string,
+  {
+    senha = "senha-do-certificado",
+    vencido = false,
+    ac = acDeTeste(),
+  }: { senha?: string; vencido?: boolean; ac?: AcDeTeste } = {},
+) {
+  const titular = par();
   const cert = emitir(
-    "ALFA COMERCIO LTDA:12345678000195",
+    `ALFA COMERCIO LTDA:${cnpj}`,
     titular.publicKey,
-    { nome: "AC Teste RFB", chave: meio.privateKey },
+    { nome: "AC Teste RFB", chave: ac.meio.privateKey },
     vencido
       ? {
           cnpj,
@@ -104,7 +135,7 @@ export function pkiDeTeste(
   );
   const p12 = forge.pkcs12.toPkcs12Asn1(
     titular.privateKey,
-    [cert, intermediaria],
+    [cert, ac.intermediaria],
     senha,
     {
       algorithm: "3des",
@@ -112,7 +143,7 @@ export function pkiDeTeste(
   );
   const bytes = asn1.toDer(p12).getBytes();
   return {
-    raizPem: pki.certificateToPem(ac),
+    raizPem: ac.raizPem,
     pfx: Uint8Array.from(bytes, (c) => c.charCodeAt(0)),
     senha,
   };
