@@ -2,6 +2,7 @@
 import { and, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Http } from "./modules/integracao/erp/tipos";
+import { nfeDeTeste } from "./nfe-fixture";
 import { loadApp } from "./test-helpers";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -121,10 +122,6 @@ describe.skipIf(!url)("conectores de ERP", () => {
         if (resposta === "perdida") throw new Error("socket hang up");
         return json({ codigo_status: "0", codigo_baixa: codigos.size });
       }
-      case "ListarEmpresas":
-        return json({
-          empresas_cadastro: [{ cnpj: "11.222.333/0001-81" }],
-        });
       case "CancelarRecebimento":
       case "CancelarPagamento":
         if (cancelarRecusa)
@@ -301,9 +298,16 @@ describe.skipIf(!url)("conectores de ERP", () => {
     );
   });
 
-  test("an ERP account with the company's CNPJ confirms it", async () => {
+  test("Omie never confirms the company: it cannot tell its own NF-e", async () => {
     const { organization } = await import("@gestor-financeiro/db/schema/auth");
     const sem = { confirmacaoMetodo: null, confirmadaCnpj: null };
+    const [antes] = await mod.db
+      .select({
+        confirmacaoMetodo: organization.confirmacaoMetodo,
+        confirmadaCnpj: organization.confirmadaCnpj,
+      })
+      .from(organization)
+      .where(mod.eq(organization.id, orgA));
     await mod.db
       .update(organization)
       .set(sem)
@@ -313,7 +317,11 @@ describe.skipIf(!url)("conectores de ERP", () => {
       .select({ metodo: organization.confirmacaoMetodo })
       .from(organization)
       .where(mod.eq(organization.id, orgA));
-    expect(o?.metodo).toBe("erp");
+    expect(o?.metodo).toBeNull();
+    await mod.db
+      .update(organization)
+      .set(antes as NonNullable<typeof antes>)
+      .where(mod.eq(organization.id, orgA));
   });
 
   test("a sync reading too much from the ERP fails instead of filling memory", async () => {
@@ -917,6 +925,61 @@ describe.skipIf(!url)("conectores de ERP", () => {
       .where(mod.eq(schema.erpConexao.id, row.id));
     sync.transporte.http = omie;
   });
+
+  test("Bling: a NF-e it sent confirms the company; imported or failing, the sync goes on", async () => {
+    const { organization } = await import("@gestor-financeiro/db/schema/auth");
+    const bling = async () =>
+      (
+        await mod.db
+          .select()
+          .from(schema.erpConexao)
+          .where(mod.eq(schema.erpConexao.organizationId, orgA))
+      ).find((r) => r.erp === "bling") as typeof schema.erpConexao.$inferSelect;
+    const metodo = async () =>
+      (
+        await mod.db
+          .select({ m: organization.confirmacaoMetodo })
+          .from(organization)
+          .where(mod.eq(organization.id, orgA))
+      )[0]?.m;
+    await mod.db
+      .update(organization)
+      .set({ confirmacaoMetodo: null, confirmadaCnpj: null })
+      .where(mod.eq(organization.id, orgA));
+    const nota = nfeDeTeste("11222333000181");
+    const http =
+      (situacao: number, status = 200): Http =>
+      async (u) => {
+        const n = { id: 1, tipo: 1, situacao, chaveAcesso: nota.chave };
+        const json = (j: unknown, s = 200) => ({
+          status: s,
+          texto: JSON.stringify(j),
+          cookies: [],
+        });
+        if (u.includes("situacao=5") && status !== 200) return json({}, status);
+        if (u.includes("/nfe?")) return json({ data: [n] });
+        if (u.endsWith("/nfe/1"))
+          return json({ data: { ...n, xml: nota.xml } });
+        return json({ data: [] });
+      };
+    const status = async () =>
+      (await call<{ erp: string }>(mod.appRouter.confirmacao.status, {})).erp;
+    // An imported note, then a broken answer: not confirmed, sync fine.
+    for (const h of [http(7), http(5, 500)]) {
+      await sync.sincronizarConexao(await bling(), h);
+      expect(await metodo()).toBeNull();
+      expect((await bling()).status).toBe("conectada");
+      expect(await status()).toBe("conectado");
+    }
+    // No scope for NF-e: said, with what to do.
+    await sync.sincronizarConexao(await bling(), http(5, 403));
+    expect(await metodo()).toBeNull();
+    expect((await bling()).status).toBe("conectada");
+    expect((await bling()).ultimoErro).toMatch(/escopo "Notas Fiscais"/);
+    await sync.sincronizarConexao(await bling(), http(5));
+    expect(await metodo()).toBe("erp");
+    // The connector waits 350 ms between calls (Bling's 3 per second).
+  }, 30_000);
 
   test("a run whose log cannot be written still frees the connection", async () => {
     const { sql } = await import("drizzle-orm");

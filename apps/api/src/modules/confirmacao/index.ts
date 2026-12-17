@@ -19,11 +19,12 @@ import {
   confirmacaoDesafio,
   confirmacaoProva,
 } from "@gestor-financeiro/db/schema/confirmacao";
+import { erpConexao } from "@gestor-financeiro/db/schema/integracao";
 import { withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { produtos } from "@gestor-financeiro/payments/lib/abacatepay";
 import { ORPCError } from "@orpc/server";
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, lt, ne } from "drizzle-orm";
 import { z } from "zod";
 import {
   orgProcedure,
@@ -159,9 +160,23 @@ const semCnpj = () =>
 
 export const confirmacaoModule = {
   /** How and when the company was confirmed, and which ways are open. */
-  status: orgProcedure.handler(({ context }) => ({
+  status: orgProcedure.handler(async ({ context }) => ({
     confirmacao: context.empresa.confirmacao,
     cnpj: context.empresa.cnpj || null,
+    // Only Bling tells the NF-e it sent from imported ones (Adaptador.
+    // emitiuNota), and only plans with "api" sync. null: not offered.
+    erp: !context.plano.recursos.includes("api")
+      ? null
+      : (await context.tx.$count(
+            erpConexao,
+            and(
+              eq(erpConexao.organizationId, context.organizationId),
+              eq(erpConexao.erp, "bling"),
+              ne(erpConexao.status, "pendente"),
+            ),
+          ))
+        ? ("conectado" as const)
+        : ("conectar" as const),
     // The subscription's Pix confirms when the payer's CNPJ matches: open
     // to whoever manages the plan, while a plan is on sale.
     pix:
