@@ -37,6 +37,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { org, Retry, unwrap, useAction } from "@/features/company/common";
+import { pedirConfirmacao } from "@/features/company/pedido-confirmacao";
 import { profiles } from "@/features/company/profiles";
 import { client } from "@/utils/orpc";
 export const Route = createFileRoute("/_auth/configuracoes/usuarios")({
@@ -54,6 +55,15 @@ function Users() {
   const [open, setOpen] = useState(false);
   const [profile, select] = useState<RoleName>("leitor");
   const [offset, page] = useState(0);
+  // The secret link of the invitation just made (or renewed), to copy.
+  const [link, setLink] = useState<{
+    email: string;
+    url: string;
+    enviado?: boolean;
+  } | null>(null);
+  const confirmada = !!(
+    active?.confirmadaEm && active.confirmadaCnpj === active.cnpj
+  );
   const action = useAction();
   const send = useAction();
   const members = useQuery({
@@ -77,10 +87,21 @@ function Users() {
       (i) => i.status === "pending" && new Date(i.expiresAt) > new Date(),
     ) ?? [];
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(o) => !o && setLink(null)}
+    >
       <div className="line">
         <h1>Usuários</h1>
-        {invite && <DialogTrigger render={<Button />}>Convidar</DialogTrigger>}
+        {invite &&
+          (confirmada ? (
+            <DialogTrigger render={<Button />}>Convidar</DialogTrigger>
+          ) : (
+            <Button onClick={() => pedirConfirmacao("convite")}>
+              Convidar
+            </Button>
+          ))}
       </div>
       {action.feedback}
       {!!declaracoes.data?.length && (
@@ -250,20 +271,35 @@ function Users() {
                     {i.email}
                     <p>{profiles[i.role as RoleName]?.[0]}</p>
                   </div>
-                  <Button
-                    variant="outline"
-                    disabled={action.busy}
-                    onClick={() =>
-                      action.run(async () => {
-                        unwrap(
-                          await org.cancelInvitation({ invitationId: i.id }),
-                        );
-                        await invitations.refetch();
-                      })
-                    }
-                  >
-                    Cancelar convite
-                  </Button>
+                  <div className="line">
+                    <Button
+                      variant="outline"
+                      disabled={action.busy}
+                      onClick={() =>
+                        action.run(async () => {
+                          const r = await client.convite.novoLink({ id: i.id });
+                          setLink({ email: i.email, url: r.link });
+                          setOpen(true);
+                        })
+                      }
+                    >
+                      Copiar novo link
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={action.busy}
+                      onClick={() =>
+                        action.run(async () => {
+                          unwrap(
+                            await org.cancelInvitation({ invitationId: i.id }),
+                          );
+                          await invitations.refetch();
+                        })
+                      }
+                    >
+                      Cancelar convite
+                    </Button>
+                  </div>
                 </div>
               ))
             ) : (
@@ -271,60 +307,115 @@ function Users() {
             )}
           </Card>
           <DialogContent className="workspace modal">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const email = String(new FormData(form).get("email"));
-                send.run(async () => {
-                  unwrap(await org.inviteMember({ email, role: profile }));
-                  setOpen(false);
-                  form.reset();
-                  select("leitor");
-                  await invitations.refetch();
-                }, "Não foi possível enviar o convite. Confira se o e-mail já está na lista.");
-              }}
-            >
-              <DialogTitle>Convidar para a empresa</DialogTitle>
-              <Label>
-                E-mail
-                <Input
-                  placeholder="nome@empresa.com.br"
-                  name="email"
-                  type="email"
-                  required
-                />
-              </Label>
-              <Label>
-                Perfil de acesso
-                <Select
-                  value={profile}
-                  aria-label="Perfil de acesso"
-                  onValueChange={(value) => select(value as RoleName)}
-                >
-                  {options}
-                </Select>
-              </Label>
-              <DialogDescription aria-live="polite">
-                {profiles[profile][1]}
-              </DialogDescription>
-              {send.feedback}
-              <div className="line">
-                <Button
-                  variant="ghost"
-                  type="button"
-                  onClick={() => setOpen(false)}
-                >
-                  Voltar
-                </Button>
-                <Button type="submit" disabled={send.busy}>
-                  {send.busy ? "Enviando…" : "Enviar convite"}
-                </Button>
-              </div>
-            </form>
+            {link ? (
+              <LinkConvite {...link} fechar={() => setOpen(false)} />
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const email = String(new FormData(form).get("email"));
+                  send.run(async () => {
+                    const r = await client.convite.criar({
+                      email,
+                      papel: profile,
+                    });
+                    form.reset();
+                    select("leitor");
+                    setLink({ email, url: r.link, enviado: r.enviado });
+                    await invitations.refetch();
+                  }, "Não foi possível criar o convite. Confira se o e-mail já está na lista.");
+                }}
+              >
+                <DialogTitle>Convidar para a empresa</DialogTitle>
+                <Label>
+                  E-mail
+                  <Input
+                    placeholder="nome@empresa.com.br"
+                    name="email"
+                    type="email"
+                    required
+                  />
+                </Label>
+                <Label>
+                  Perfil de acesso
+                  <Select
+                    value={profile}
+                    aria-label="Perfil de acesso"
+                    onValueChange={(value) => select(value as RoleName)}
+                  >
+                    {options}
+                  </Select>
+                </Label>
+                <DialogDescription aria-live="polite">
+                  {profiles[profile][1]}
+                </DialogDescription>
+                {send.feedback}
+                <div className="line">
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    onClick={() => setOpen(false)}
+                  >
+                    Voltar
+                  </Button>
+                  <Button type="submit" disabled={send.busy}>
+                    {send.busy ? "Criando…" : "Criar convite"}
+                  </Button>
+                </div>
+              </form>
+            )}
           </DialogContent>
         </>
       )}
     </Dialog>
+  );
+}
+
+/** The invitation's secret link: only the invited account can use it. */
+function LinkConvite({
+  email,
+  url,
+  enviado,
+  fechar,
+}: {
+  email: string;
+  url: string;
+  enviado?: boolean;
+  fechar: () => void;
+}) {
+  const [copiado, copiar] = useState(false);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        navigator.clipboard.writeText(url).then(
+          () => copiar(true),
+          () => copiar(false),
+        );
+      }}
+    >
+      <DialogTitle>Link do convite</DialogTitle>
+      <DialogDescription>
+        {enviado
+          ? `Enviamos o convite para ${email}. Você também pode copiar o link e enviá-lo.`
+          : `Copie o link e envie para ${email}. Só essa conta consegue aceitar o convite.`}
+      </DialogDescription>
+      <Label>
+        Link
+        <Input readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+      </Label>
+      {enviado === undefined && (
+        <p className="hint">O link anterior deste convite deixou de valer.</p>
+      )}
+      <div className="line">
+        <Button variant="ghost" type="button" onClick={fechar}>
+          Fechar
+        </Button>
+        <Button type="submit">
+          {copiado ? "Link copiado" : "Copiar link"}
+        </Button>
+      </div>
+    </form>
   );
 }
