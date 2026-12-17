@@ -10,11 +10,15 @@ import {
   useAction,
 } from "@/features/company/common";
 import { profiles } from "@/features/company/profiles";
-import { AceiteSocio, segredoDoConvite } from "@/features/onboarding/aceite";
+import {
+  AceiteSocio,
+  esquecerConvite,
+  segredoDoConvite,
+} from "@/features/onboarding/aceite";
 import { client } from "@/utils/orpc";
 export const Route = createFileRoute("/convite/$id")({
   beforeLoad: async ({ location, params }) => {
-    // A partner invitation's secret, read off the address before anything.
+    // The invitation's secret, read off the address before anything.
     segredoDoConvite(params.id);
     if (!(await authClient.getSession()).data)
       // Without the secret: it waits in this tab.
@@ -26,7 +30,7 @@ export const Route = createFileRoute("/convite/$id")({
     const t = segredoDoConvite(params.id);
     const [invite, socio] = await Promise.all([
       org.getInvitation({ query: { id: params.id } }).then(unwrap),
-      // A partner invitation: the partner it was made for.
+      // Checks the secret; for a partner invitation, the partner it was made for.
       client.convite.ver({ id: params.id, t }),
     ]);
     return { ...invite, ...socio, t: t ?? "" };
@@ -72,8 +76,12 @@ function Invite() {
         disabled={action.busy}
         onClick={() =>
           action.run(async () => {
-            unwrap(await org.acceptInvitation(data));
-            await activate(invite.organizationId);
+            const r = await client.convite.aceitar({
+              id: invite.id,
+              t: invite.t,
+            });
+            esquecerConvite(invite.id);
+            await activate(r.organizationId);
           })
         }
       >
