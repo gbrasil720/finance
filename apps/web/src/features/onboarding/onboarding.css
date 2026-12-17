@@ -1868,7 +1868,10 @@
   flex: 1;
   min-width: 0;
 }
-.onb .actions.escolha {
+.onb #content .actions.escolha {
   display: grid;
   grid-template-columns: 1fr 1fr;
+}
+.onb #content .actions.escolha button {
+  padding-inline: 10px;
 }
