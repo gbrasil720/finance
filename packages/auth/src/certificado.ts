@@ -58,6 +58,9 @@ export function assinarDesafio(
   desafio: string,
 ) {
   const bytes = forge.util.binary.raw.encode(new Uint8Array(arquivo));
+  // A certificate in PEM (.cer, .crt, .pem): no key either.
+  if (bytes.trimStart().startsWith("-----BEGIN CERTIFICATE"))
+    throw new CertificadoInvalido("token");
   let asn1: forge.asn1.Asn1;
   try {
     asn1 = forge.asn1.fromDer(bytes);

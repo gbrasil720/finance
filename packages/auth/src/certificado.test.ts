@@ -42,6 +42,10 @@ describe("e-CNPJ certificate", () => {
     expect(() =>
       assinarDesafio(cerBytes.buffer as ArrayBuffer, "", desafio),
     ).toThrow(expect.objectContaining({ motivo: "token" }));
+    const pem = new TextEncoder().encode(pki.raizPem);
+    expect(() =>
+      assinarDesafio(pem.buffer as ArrayBuffer, "", desafio),
+    ).toThrow(expect.objectContaining({ motivo: "token" }));
     expect(() =>
       assinarDesafio(new Uint8Array([1, 2, 3]).buffer, "", desafio),
     ).toThrow(expect.objectContaining({ motivo: "formato" }));
