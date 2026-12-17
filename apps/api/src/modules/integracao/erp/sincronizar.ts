@@ -345,11 +345,15 @@ export async function sincronizarConexao(
       ...(await jaTemos(org, row.erp, notas)),
     });
     // A confirmation hiccup (DB, audit, the ERP's call) never fails the sync.
-    await confirmarPeloErp(row, a).catch((e: unknown) =>
-      console.error(
-        `[erp] confirmação da empresa ${row.organizationId} não verificada: ${e instanceof Error ? e.message : e}`,
-      ),
-    );
+    // Without the scope for NF-e it would never confirm: said as a warning.
+    await confirmarPeloErp(row, a).catch((e: unknown) => {
+      if (e instanceof ErroErp && e.codigo === "escopo")
+        dados.avisos = [...new Set([...(dados.avisos ?? []), e.message])];
+      else
+        console.error(
+          `[erp] confirmação da empresa ${row.organizationId} não verificada: ${e instanceof Error ? e.message : e}`,
+        );
+    });
     // What the ERP sent lands only if the connection is still this run's:
     // the share lock holds off a reconnect or disconnect until commit.
     const r = await withTenant(org, async (tx) => {
@@ -885,18 +889,15 @@ async function gravarNotas(
   return { n, outroCnpj };
 }
 
-/** The company row is not a tenant table: read with the owner pool. */
 /**
- * The ERP account belongs to the company's own CNPJ: the company is
- * confirmed. Never fails the sync (an ERP without the call, a missing
- * scope or a hiccup just leave it as it was).
+ * The ERP account sent SEFAZ a NF-e issued by the company's CNPJ: the
+ * company is confirmed. The caller keeps its errors out of the sync.
  */
 async function confirmarPeloErp(row: Conexao, a: Adaptador) {
   const org = row.organizationId;
-  if (!a.cnpj || (await confirmacaoDaEmpresa(org))) return;
+  if (!a.emitiuNota || (await confirmacaoDaEmpresa(org))) return;
   const cnpj = await cnpjDe(org);
-  const daConta = cnpj ? await a.cnpj().catch(() => null) : null;
-  if (!cnpj || daConta !== cnpj) return;
+  if (!cnpj || !(await a.emitiuNota(cnpj))) return;
   if (await confirmarEmpresa(org, cnpj, "erp", row.criadoPor))
     await withTenant(org, (tx) =>
       recordAudit(tx, {
@@ -910,6 +911,7 @@ async function confirmarPeloErp(row: Conexao, a: Adaptador) {
     );
 }
 
+/** The company row is not a tenant table: read with the owner pool. */
 async function cnpjDe(org: string) {
   const [o] = await db
     .select({ cnpj: organization.cnpj })

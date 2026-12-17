@@ -120,11 +120,13 @@ export type Adaptador = {
   /** The ERP refuses a second payment with the same codigo. */
   idempotente?: boolean;
   /**
-   * The CNPJ of the company this ERP account belongs to, when the ERP says
-   * it: equal to the company's, it confirms the company. Absent where the
-   * API has no such call (Protheus and SAP are the company's own servers).
+   * Whether this ERP account itself sent SEFAZ a NF-e issued by `cnpj`
+   * (saída, production, authorized, not cancelled): it confirms the company.
+   * Only where the API tells notes the ERP sent from notes whose XML was
+   * imported (any customer holds those). Absent otherwise: fail closed. The
+   * CNPJ typed in the account proves nothing.
    */
-  cnpj?: () => Promise<string | null>;
+  emitiuNota?: (cnpj: string) => Promise<boolean>;
 };
 
 /**

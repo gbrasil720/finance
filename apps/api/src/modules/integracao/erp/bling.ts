@@ -22,6 +22,7 @@
 // cancelada, 5 autorizada, 6 emitida DANFE) and GET /nfe/{id} with `xml`.
 // A token without a resource's scope gets 403 insufficient_scope
 // (https://developer.bling.com.br/erros-comuns#forbidden).
+import { emitenteDaChave, nfeEmitidaPor } from "@gestor-financeiro/auth/nfe";
 import {
   type Adaptador,
   type Baixa,
@@ -156,6 +157,8 @@ export const semEscopo = (caminho: string) => {
 export const MAX_DETALHES = 100;
 // NF-e of the last 90 days each sync; older ones go by XML upload.
 const DIAS_NFE = 90;
+/** Notes opened per sync looking for the one that confirms the company. */
+const MAX_PROVAS = 3;
 
 type Conta = {
   id: number;
@@ -430,12 +433,40 @@ export function bling(
       return "Conectado ao Bling";
     },
 
-    async cnpj() {
-      const r = await get<{ data?: { cnpj?: string } }>(
-        "/empresas/me/dados-basicos",
+    /**
+     * Only "5 Autorizada": the OpenAPI defines it as "Sucesso no envio", and
+     * "Registrada" as "Notas importadas no sistema" (situações da nota
+     * fiscal, schema ContasReceberDadosOrigemDTO, which numbers them one
+     * higher than /nfe). "6 Emitida DANFE" is left out: the docs do not say
+     * whether printing an imported note's DANFE leads there.
+     * One list and at most MAX_PROVAS notes, stopping at the first proof.
+     */
+    async emitiuNota(cnpj) {
+      const r = await get<{
+        data?: {
+          id: number;
+          tipo?: number;
+          situacao?: number;
+          chaveAcesso?: string;
+        }[];
+      }>(
+        `/nfe?tipo=1&situacao=5&dataEmissaoInicial=${iso(dias(-364))} 00:00:00&dataEmissaoFinal=${iso(dias(0))} 23:59:59&pagina=1&limite=100`,
       );
-      const cnpj = String(r?.data?.cnpj ?? "").replace(/\D/g, "");
-      return cnpj.length === 14 ? cnpj : null;
+      const candidatas = (r?.data ?? []).filter(
+        (n) =>
+          n.tipo === 1 &&
+          n.situacao === 5 &&
+          emitenteDaChave(String(n.chaveAcesso ?? "")) === cnpj,
+      );
+      for (const n of candidatas.slice(0, MAX_PROVAS)) {
+        const d = await get<{ data?: { situacao?: number; xml?: string } }>(
+          `/nfe/${n.id}`,
+        );
+        if (d?.data?.situacao !== 5) continue;
+        const xml = await conteudo(d.data.xml);
+        if (xml && nfeEmitidaPor(xml, String(n.chaveAcesso), cnpj)) return true;
+      }
+      return false;
     },
 
     async importar(pedido?: Pedido) {

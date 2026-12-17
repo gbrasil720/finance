@@ -19,6 +19,7 @@ import {
 } from "./modules/integracao/erp/tipos";
 import { totvs } from "./modules/integracao/erp/totvs";
 import type { Resposta } from "./modules/integracao/webhooks";
+import { nfeDeTeste } from "./nfe-fixture";
 
 type Pedido = {
   url: string;
@@ -1580,5 +1581,98 @@ describe("fase 2: categorias, centros de custo e NF-e", () => {
       "tpNF",
     ]);
     expect(param("ObterNfe")).toEqual({ nIdNfe: 11 });
+  });
+});
+
+// GET /nfe and GET /nfe/{id} as in Bling's OpenAPI (situacao: 2 Cancelada,
+// 5 Autorizada, 6 Emitida DANFE, 7 Registrada, i.e. imported).
+describe("Bling: a NF-e the account sent confirms the company", () => {
+  const cnpj = "11222333000181";
+  const cred = {
+    clientId: "c",
+    clientSecret: "s",
+    accessToken: "t",
+    refreshToken: "r",
+    expiraEm: Date.now() + 3_600_000,
+  };
+  type Nota = {
+    situacao?: number;
+    tipo?: number;
+    detalhe?: number;
+    nota?: { chave: string; xml: string };
+  };
+  async function testar(notas: Nota[]) {
+    const lista = notas.map((n, i) => ({
+      id: i + 1,
+      tipo: n.tipo ?? 1,
+      situacao: n.situacao ?? 5,
+      chaveAcesso: (n.nota ?? nfeDeTeste(cnpj)).chave,
+    }));
+    const f = falso([
+      [(p) => p.url.includes("/nfe?"), { json: { data: lista } }],
+      ...notas.map((n, i): [(p: Pedido) => boolean, { json: unknown }] => [
+        (p) => p.url.endsWith(`/nfe/${i + 1}`),
+        {
+          json: {
+            data: {
+              ...lista[i],
+              situacao: n.detalhe ?? n.situacao ?? 5,
+              xml: (n.nota ?? nfeDeTeste(cnpj)).xml,
+            },
+          },
+        },
+      ]),
+    ]);
+    const ok = await bling(cred, f.http, async () => {}, 0).emitiuNota?.(cnpj);
+    return { ok, pedidos: f.pedidos };
+  }
+
+  test("its own authorized note does, and the search stops there", async () => {
+    const r = await testar([{}, {}]);
+    expect(r.ok).toBe(true);
+    expect(r.pedidos).toHaveLength(2);
+    expect(r.pedidos[0]?.url).toMatch(/\/nfe\?tipo=1&situacao=5&/);
+  });
+
+  test.each<[string, Nota]>([
+    ["imported (Registrada)", { situacao: 7 }],
+    ["cancelled", { situacao: 2 }],
+    ["cancelled since the list", { detalhe: 2 }],
+    ["DANFE printed (origin not documented)", { situacao: 6 }],
+    ["entrada", { tipo: 0 }],
+    ["homologação", { nota: nfeDeTeste(cnpj, { tpAmb: "2" }) }],
+    ["another CNPJ's", { nota: nfeDeTeste("99888777000166") }],
+    [
+      "a key with a wrong check digit",
+      {
+        nota: {
+          ...nfeDeTeste(cnpj),
+          chave: nfeDeTeste(cnpj).chave.replace(/.$/, (d) =>
+            String((Number(d) + 1) % 10),
+          ),
+        },
+      },
+    ],
+    ["without the XML", { nota: { ...nfeDeTeste(cnpj), xml: "" } }],
+  ])("%s does not", async (_nome, nota) => {
+    expect((await testar([nota])).ok).toBe(false);
+  });
+
+  test("at most one list and three notes a sync", async () => {
+    const nota = nfeDeTeste(cnpj, { tpAmb: "2" });
+    const r = await testar(Array.from({ length: 10 }, () => ({ nota })));
+    expect(r.ok).toBe(false);
+    expect(r.pedidos).toHaveLength(4);
+  });
+
+  test("Omie, Protheus and SAP cannot tell: they never confirm", () => {
+    const http = falso([]).http;
+    expect(
+      omie({ appKey: "1", appSecret: "s" } as never, http).emitiuNota,
+    ).toBeUndefined();
+    expect(
+      totvs({ url: "https://x" } as never, http).emitiuNota,
+    ).toBeUndefined();
+    expect(sap({ url: "https://x" } as never, http).emitiuNota).toBeUndefined();
   });
 });
