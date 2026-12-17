@@ -140,7 +140,12 @@ export function Moldura({ children }: { children: ReactNode }) {
     <div className="onb">
       <div id="canvas" className="empty" data-stage={-1}>
         <div id="frame">
-          <img src="/fjord.webp" alt="Veleiro no fiorde sob o sol laranja" />
+          <div id="fjord">
+            <img
+              src="/onboarding/fiorde-etapa-1.webp"
+              alt="Veleiro no fiorde sob o sol laranja"
+            />
+          </div>
         </div>
         <div id="content">
           <div className="row">
