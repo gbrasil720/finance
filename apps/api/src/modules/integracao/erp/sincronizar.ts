@@ -344,7 +344,12 @@ export async function sincronizarConexao(
       notas,
       ...(await jaTemos(org, row.erp, notas)),
     });
-    await confirmarPeloErp(row, a);
+    // A confirmation hiccup (DB, audit, the ERP's call) never fails the sync.
+    await confirmarPeloErp(row, a).catch((e: unknown) =>
+      console.error(
+        `[erp] confirmação da empresa ${row.organizationId} não verificada: ${e instanceof Error ? e.message : e}`,
+      ),
+    );
     // What the ERP sent lands only if the connection is still this run's:
     // the share lock holds off a reconnect or disconnect until commit.
     const r = await withTenant(org, async (tx) => {
