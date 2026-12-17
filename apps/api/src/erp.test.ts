@@ -121,6 +121,10 @@ describe.skipIf(!url)("conectores de ERP", () => {
         if (resposta === "perdida") throw new Error("socket hang up");
         return json({ codigo_status: "0", codigo_baixa: codigos.size });
       }
+      case "ListarEmpresas":
+        return json({
+          empresas_cadastro: [{ cnpj: "11.222.333/0001-81" }],
+        });
       case "CancelarRecebimento":
       case "CancelarPagamento":
         if (cancelarRecusa)
@@ -295,6 +299,21 @@ describe.skipIf(!url)("conectores de ERP", () => {
     expect(t2.map((t) => t.atualizadoEm.getTime()).sort()).toEqual(
       t1.map((t) => t.atualizadoEm.getTime()).sort(),
     );
+  });
+
+  test("an ERP account with the company's CNPJ confirms it", async () => {
+    const { organization } = await import("@gestor-financeiro/db/schema/auth");
+    const sem = { confirmacaoMetodo: null, confirmadaCnpj: null };
+    await mod.db
+      .update(organization)
+      .set(sem)
+      .where(mod.eq(organization.id, orgA));
+    await sync.sincronizarConexao(await conexao());
+    const [o] = await mod.db
+      .select({ metodo: organization.confirmacaoMetodo })
+      .from(organization)
+      .where(mod.eq(organization.id, orgA));
+    expect(o?.metodo).toBe("erp");
   });
 
   test("a sync reading too much from the ERP fails instead of filling memory", async () => {

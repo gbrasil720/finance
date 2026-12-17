@@ -1,5 +1,9 @@
 import crypto from "node:crypto";
 import { cifrar, decifrar } from "@gestor-financeiro/auth/cofre";
+import {
+  confirmacaoDaEmpresa,
+  confirmarEmpresa,
+} from "@gestor-financeiro/auth/confirmacao";
 import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import { planoDaEmpresa } from "@gestor-financeiro/auth/plano-empresa";
 import type { Situacao } from "@gestor-financeiro/auth/planos";
@@ -46,6 +50,7 @@ import {
 import { devolverBaixas } from "./baixas";
 import { blingToken, type CredBling } from "./bling";
 import {
+  type Adaptador,
   ErroErp,
   type Http,
   MAX_PAGINAS,
@@ -339,6 +344,7 @@ export async function sincronizarConexao(
       notas,
       ...(await jaTemos(org, row.erp, notas)),
     });
+    await confirmarPeloErp(row, a);
     // What the ERP sent lands only if the connection is still this run's:
     // the share lock holds off a reconnect or disconnect until commit.
     const r = await withTenant(org, async (tx) => {
@@ -875,6 +881,30 @@ async function gravarNotas(
 }
 
 /** The company row is not a tenant table: read with the owner pool. */
+/**
+ * The ERP account belongs to the company's own CNPJ: the company is
+ * confirmed. Never fails the sync (an ERP without the call, a missing
+ * scope or a hiccup just leave it as it was).
+ */
+async function confirmarPeloErp(row: Conexao, a: Adaptador) {
+  const org = row.organizationId;
+  if (!a.cnpj || (await confirmacaoDaEmpresa(org))) return;
+  const cnpj = await cnpjDe(org);
+  const daConta = cnpj ? await a.cnpj().catch(() => null) : null;
+  if (!cnpj || daConta !== cnpj) return;
+  if (await confirmarEmpresa(org, cnpj, "erp", row.criadoPor))
+    await withTenant(org, (tx) =>
+      recordAudit(tx, {
+        organizationId: org,
+        userId: row.criadoPor,
+        action: "confirmar",
+        entity: "empresa",
+        entityId: org,
+        data: { metodo: "erp", erp: row.erp, cnpj },
+      }),
+    );
+}
+
 async function cnpjDe(org: string) {
   const [o] = await db
     .select({ cnpj: organization.cnpj })

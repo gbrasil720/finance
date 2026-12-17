@@ -119,6 +119,12 @@ export type Adaptador = {
   procurar?: (b: Baixa) => Promise<string | null>;
   /** The ERP refuses a second payment with the same codigo. */
   idempotente?: boolean;
+  /**
+   * The CNPJ of the company this ERP account belongs to, when the ERP says
+   * it: equal to the company's, it confirms the company. Absent where the
+   * API has no such call (Protheus and SAP are the company's own servers).
+   */
+  cnpj?: () => Promise<string | null>;
 };
 
 /**

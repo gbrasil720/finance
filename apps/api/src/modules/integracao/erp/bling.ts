@@ -430,6 +430,14 @@ export function bling(
       return "Conectado ao Bling";
     },
 
+    async cnpj() {
+      const r = await get<{ data?: { cnpj?: string } }>(
+        "/empresas/me/dados-basicos",
+      );
+      const cnpj = String(r?.data?.cnpj ?? "").replace(/\D/g, "");
+      return cnpj.length === 14 ? cnpj : null;
+    },
+
     async importar(pedido?: Pedido) {
       const truncados: string[] = [];
       const avisos: string[] = [];

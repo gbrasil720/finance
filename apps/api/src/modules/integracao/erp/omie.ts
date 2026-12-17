@@ -273,6 +273,20 @@ export function omie(c: CredOmie, http: Http): Adaptador {
       return "Conectado ao Omie";
     },
 
+    // One Omie app key per company: the account's company comes first.
+    async cnpj() {
+      const r = await chamar<{ empresas_cadastro?: { cnpj?: string }[] }>(
+        "geral/empresas",
+        "ListarEmpresas",
+        { pagina: 1, registros_por_pagina: 1, apenas_importado_api: "N" },
+      );
+      const cnpj = String(r?.empresas_cadastro?.[0]?.cnpj ?? "").replace(
+        /\D/g,
+        "",
+      );
+      return cnpj.length === 14 ? cnpj : null;
+    },
+
     async importar(pedido?: Pedido) {
       const truncados: string[] = [];
       const avisos: string[] = [];
