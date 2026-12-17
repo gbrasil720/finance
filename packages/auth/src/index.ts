@@ -443,16 +443,13 @@ export function createAuth() {
               .where(eq(schema.organization.id, member.organizationId));
             // A new CNPJ follows the creation rule (and undoes a confirmation
             // of the old one: confirmacaoDe compares them).
-            if (data.cnpj && data.cnpj !== atual?.cnpj) {
+            const novoCnpj = !!data.cnpj && data.cnpj !== atual?.cnpj;
+            if (data.cnpj && novoCnpj)
               await conferirCnpjLivre(
                 data.cnpj,
                 user.id,
                 member.organizationId,
               );
-              // So that A, then B, then A again does not bring back the
-              // first confirmation without new proof.
-              await desfazerConfirmacao(member.organizationId);
-            }
             // Blank only fills in later: a CNPJ or regime once set stays
             // (the ERP import and the tax files depend on them).
             if (data.cnpj === null || data.regimeTributario === null) {
@@ -467,6 +464,9 @@ export function createAuth() {
                     "Escolha o regime tributário: ele não pode ficar em branco.",
                 });
             }
+            // After the checks, so a refused change keeps the confirmation.
+            // A, then B, then A again does not bring it back without proof.
+            if (novoCnpj) await desfazerConfirmacao(member.organizationId);
             return { data: { ...organization, ...data } };
           },
           beforeUpdateMemberRole: async ({ member, newRole }) => {

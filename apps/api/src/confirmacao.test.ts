@@ -286,6 +286,20 @@ describe.skipIf(!url)("confirmação da empresa", () => {
       "@gestor-financeiro/auth/confirmacao"
     );
     expect(await confirmarEmpresa(orgId, b, "erp", null)).toBe(true);
+    // A refused change (regime left blank) keeps the confirmation.
+    await expect(
+      mod.auth.api.updateOrganization({
+        headers: ana,
+        body: {
+          organizationId: orgId,
+          data: { cnpj: cnpjNovo(), regimeTributario: "" },
+        },
+      }),
+    ).rejects.toThrow("regime");
+    expect(await call(r().confirmacao.status, {}, ana)).toMatchObject({
+      cnpj: b,
+      confirmacao: { metodo: "erp" },
+    });
     for (const c of [cnpjNovo(), b])
       await mod.auth.api.updateOrganization({
         headers: ana,
