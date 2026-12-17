@@ -39,6 +39,7 @@ import { useEffect, useState } from "react";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { SubscriptionBanner } from "../assinatura/status";
 import { activate, Brand, unwrap, useAction } from "./common";
+import { ConfirmacaoEmpresa, MarcaConfirmada } from "./confirmacao";
 import {
   Audit,
   Bank,
@@ -166,6 +167,20 @@ export function Shell() {
         {active && (
           <Select
             icon={<CompanyIcon />}
+            trailing={
+              <MarcaConfirmada
+                confirmacao={
+                  active.confirmadaEm &&
+                  active.confirmadaCnpj &&
+                  active.confirmadaCnpj === active.cnpj
+                    ? {
+                        metodo: active.confirmacaoMetodo ?? null,
+                        em: active.confirmadaEm,
+                      }
+                    : null
+                }
+              />
+            }
             popupClassName={tips ? "min-w-60" : undefined}
             aria-label="Empresa ativa"
             disabled={action.busy}
@@ -253,7 +268,13 @@ export function Shell() {
       </div>
     );
   };
-  if (bare) return <Outlet />;
+  if (bare)
+    return (
+      <>
+        <Outlet />
+        {active && <ConfirmacaoEmpresa empresa={active.name} />}
+      </>
+    );
   return (
     <div className="workspace layout" data-rail={rail || undefined}>
       <aside id="sidebar">
@@ -315,6 +336,7 @@ export function Shell() {
           </p>
         )}
         {active && <SubscriptionBanner />}
+        {active && <ConfirmacaoEmpresa empresa={active.name} />}
         <Outlet />
       </main>
     </div>

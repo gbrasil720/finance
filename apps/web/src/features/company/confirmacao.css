@@ -1,0 +1,128 @@
+/* The confirmation panel: a sheet from the right, over the page. */
+.workspace.confirmar {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  width: min(100vw, 470px);
+  min-height: 0;
+  padding: 26px 34px;
+  background: #fffefa;
+  overscroll-behavior: contain;
+  transform: translateX(var(--drawer-swipe-movement-x, 0px));
+  transition:
+    transform calc(500ms * var(--drawer-swipe-strength, 1)) var(--ease-drawer),
+    opacity 200ms var(--ease-out);
+}
+.workspace.confirmar[data-swiping] {
+  transition: none;
+}
+.workspace.confirmar:is([data-starting-style], [data-ending-style]) {
+  transform: translateX(100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace.confirmar:is([data-starting-style], [data-ending-style]) {
+    transform: none;
+    opacity: 0;
+  }
+}
+.workspace.confirmar > .line {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.workspace.confirmar h2 {
+  font:
+    normal 30px / 1.13 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+}
+.workspace.confirmar p:not([role="alert"]) {
+  color: #526572;
+}
+.workspace.confirmar .metodo {
+  justify-content: flex-start;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  text-align: left;
+}
+.workspace.confirmar .sub {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+  color: #526572;
+}
+.workspace.confirmar .grow {
+  flex: 1;
+  min-width: 0;
+}
+.workspace.confirmar :is(.metodo, .item) svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.workspace.confirmar .tile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 9px;
+  background: #f1f2ec;
+}
+.workspace.confirmar .item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+  border-block: 1px solid var(--rule);
+}
+.workspace.confirmar .hero {
+  display: grid;
+  place-items: center;
+  width: 49px;
+  height: 49px;
+  margin-top: 20px;
+  border-radius: 14px;
+  background: #e5eee9;
+  color: #286756;
+}
+.workspace.confirmar .hero svg {
+  width: 26px;
+  height: 26px;
+}
+.workspace.confirmar .spin {
+  animation: confirmar-giro 1s linear infinite;
+}
+@keyframes confirmar-giro {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace.confirmar .spin {
+    animation: none;
+  }
+}
+@media (max-width: 700px) {
+  .workspace.confirmar {
+    padding: 18px 22px;
+  }
+  .workspace.confirmar h2 {
+    font-size: 27px;
+  }
+}
+
+/* The check by a confirmed company's name. */
+.confirmada {
+  display: inline-flex;
+  flex: none;
+  color: #286756;
+}
+.confirmada svg {
+  width: 16px;
+  height: 16px;
+}
