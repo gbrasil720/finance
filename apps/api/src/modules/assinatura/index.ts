@@ -4,7 +4,9 @@ import {
   planoIds,
   planos,
 } from "@gestor-financeiro/auth/planos";
+import { db } from "@gestor-financeiro/db";
 import { assinatura } from "@gestor-financeiro/db/schema/abacatepay";
+import { organization } from "@gestor-financeiro/db/schema/auth";
 import { contaFinanceira } from "@gestor-financeiro/db/schema/tesouraria";
 import {
   cancelarFiscal,
@@ -19,6 +21,23 @@ import { z } from "zod";
 import { can, orgProcedure } from "../../index";
 
 const gerenciar = can({ plano: ["gerenciar"] });
+
+/** The paying customer: the company, by its CNPJ (see confirmarPorPix). */
+async function cliente(context: {
+  organizationId: string;
+  session: { user: { email: string } };
+  empresa: { cnpj: string };
+}) {
+  const [o] = await db
+    .select({ nome: organization.name })
+    .from(organization)
+    .where(eq(organization.id, context.organizationId));
+  return {
+    email: context.session.user.email,
+    nome: o?.nome ?? "",
+    cnpj: context.empresa.cnpj || null,
+  };
+}
 const limite = (n: number) => (Number.isFinite(n) ? n : null);
 
 /** Plans on sale (a product is configured), with limits; null = unlimited. */
@@ -88,6 +107,7 @@ export const assinaturaModule = {
         context.organizationId,
         input.plano,
         produto,
+        await cliente(context),
       ).catch(() => {
         throw new ORPCError("BAD_GATEWAY", {
           message:
@@ -117,6 +137,7 @@ export const assinaturaModule = {
       context.organizationId,
       "fiscal",
       produtoFiscal,
+      await cliente(context),
     ).catch(() => {
       throw new ORPCError("BAD_GATEWAY", {
         message:

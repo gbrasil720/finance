@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { confirmarEmpresa } from "@gestor-financeiro/auth/confirmacao";
 import { type PlanoId, planoIds } from "@gestor-financeiro/auth/planos";
 import { db } from "@gestor-financeiro/db";
 import {
@@ -6,6 +7,7 @@ import {
   abacatePayWebhookEvent,
   assinatura,
 } from "@gestor-financeiro/db/schema/abacatepay";
+import { audit } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { eq, sql } from "drizzle-orm";
 
@@ -62,20 +64,86 @@ async function abacatepay<T>(path: string, body: unknown): Promise<T> {
  * Hosted checkout for a monthly plan. The externalId carries the company and
  * plan back in every webhook; the nonce makes each attempt a new checkout
  * (AbacatePay returns the existing one for a repeated externalId).
+ *
+ * With a CNPJ, the customer is the company (taxId = CNPJ, the CNPJ also at
+ * the end of the externalId) and Pix is offered: a Pix paid from that same
+ * CNPJ confirms the company (confirmarPorPix). No ensureSameTaxId: a MEI
+ * owner may pay from a personal account, which only confirms nothing.
  */
 export async function checkoutAssinatura(
   organizationId: string,
   plano: PlanoId | "fiscal",
   produto: string,
+  cliente?: { email: string; nome: string; cnpj: string | null },
 ) {
+  const customerId = cliente?.cnpj
+    ? await abacatepay<{ id: string }>("/customers/create", {
+        email: cliente.email,
+        name: cliente.nome,
+        taxId: cliente.cnpj,
+      }).then(
+        (c) => c.id,
+        // The payment matters more than the confirmation it may bring.
+        () => undefined,
+      )
+    : undefined;
   const checkout = await abacatepay<{ url: string }>("/subscriptions/create", {
     items: [{ id: produto, quantity: 1 }],
-    externalId: `${organizationId}.${plano}.${crypto.randomUUID()}`,
+    externalId: `${organizationId}.${plano}.${crypto.randomUUID()}${customerId ? `.${cliente?.cnpj}` : ""}`,
     returnUrl: env.ABACATEPAY_RETURN_URL,
     completionUrl: env.ABACATEPAY_COMPLETION_URL,
+    ...(customerId ? { customerId, methods: ["CARD", "PIX"] } : {}),
   });
   return checkout.url;
 }
+
+/**
+ * A paid Pix whose payer is the customer itself (AbacatePay's
+ * payerInformation.PIX.isSameAsCustomer) confirms the company, when the
+ * customer was the company's CNPJ (the externalId's 4th part) and that is
+ * still its CNPJ. Called after the webhook's signature check.
+ */
+export async function confirmarPorPix(e: EventoPix) {
+  if (
+    !e.event ||
+    !["checkout.completed", "transparent.completed"].includes(e.event) ||
+    e.data?.payerInformation?.PIX?.isSameAsCustomer !== true
+  )
+    return "ignorado";
+  const externalId =
+    e.data.checkout?.externalId ??
+    e.data.transparent?.externalId ??
+    e.data.externalId ??
+    "";
+  const [organizationId, , , cnpj] = externalId.split(".");
+  const taxId = e.data.customer?.taxId?.replace(/\D/g, "");
+  if (!organizationId || !cnpj || !/^\d{14}$/.test(cnpj)) return "ignorado";
+  // When the event shows the customer's document, it must be that CNPJ.
+  if (taxId && taxId.length === 14 && taxId !== cnpj) return "ignorado";
+  if (!(await confirmarEmpresa(organizationId, cnpj, "pix", null)))
+    return "ignorado";
+  await audit({
+    organizationId,
+    userId: null,
+    action: "confirmar",
+    entity: "empresa",
+    entityId: organizationId,
+    data: { metodo: "pix", cnpj, evento: e.id ?? null },
+  });
+  return "confirmada";
+}
+
+export type EventoPix = {
+  id?: string;
+  event?: string;
+  data?: {
+    externalId?: string;
+    checkout?: { externalId?: string };
+    transparent?: { externalId?: string };
+    customer?: { taxId?: string };
+    payerInformation?: { PIX?: { isSameAsCustomer?: boolean } };
+  };
+};
 
 /** Customer portal: payments, card change and cancellation. */
 export async function portalCliente(customerId: string, checkoutId: string) {
