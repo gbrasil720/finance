@@ -127,6 +127,16 @@ export const organization = pgTable("organization", {
   // Accounting codes for COD_CTA (EFD-Contribuições 0500), Real mostly.
   contaContabilReceita: text("conta_contabil_receita"),
   contaContabilCompras: text("conta_contabil_compras"),
+  /**
+   * "Confirmação da empresa": someone proved they represent it (e-CNPJ
+   * certificate, an ERP account with this CNPJ, a Pix from this CNPJ).
+   * Valid only while `confirmadaCnpj` is the company's CNPJ: changing the
+   * CNPJ undoes it. Written by the server only (no tenant grant).
+   */
+  confirmacaoMetodo: text("confirmacao_metodo"),
+  confirmadaEm: timestamp("confirmada_em", { withTimezone: true }),
+  confirmadaCnpj: text("confirmada_cnpj"),
+  confirmadaPor: text("confirmada_por"),
   createdAt: timestamp("created_at").notNull(),
 });
 
