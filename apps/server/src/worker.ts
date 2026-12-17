@@ -18,7 +18,7 @@ type Bindings = {
 // answer "this CNPJ takes a certificate" (probing which CNPJs are taken);
 // the API also limits those per person (packages/auth/src/limite.ts).
 const tentativas =
-  /^\/(api\/auth\/(sign-in|sign-up|two-factor|forget-password|reset-password|request-password-reset|send-verification-email|organization\/create$|organization\/update$)|rpc\/confirmacao\/)/;
+  /^\/(api\/auth\/(sign-in|sign-up|two-factor|forget-password|reset-password|request-password-reset|send-verification-email|organization\/create$|organization\/update$)|(rpc|api-reference)\/confirmacao\/(desafio|certificado))/;
 
 export default {
   async fetch(
