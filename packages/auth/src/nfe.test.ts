@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ladoDaEmpresa, lerNfe } from "./nfe";
+import { emitenteDaChave, ladoDaEmpresa, lerNfe, nfeEmitidaPor } from "./nfe";
 
 const chave = "35261211222333000181550010000012341000012345";
 export const xmlNfe = (
@@ -215,5 +215,50 @@ describe("CT-e", () => {
       lerNfe(`<infCte Id="CTe${"1".repeat(44)}">${"<toma4>".repeat(200_000)}`),
     ).toThrow();
     expect(Date.now() - inicio).toBeLessThan(1000);
+  });
+});
+
+describe("nota emitida pelo CNPJ", () => {
+  // Bling's documented example key, check digit included.
+  const real = "42260290209032000194550010012900751642381235";
+
+  test("the issuer comes from the key, check digit checked", () => {
+    expect(emitenteDaChave(real)).toBe("90209032000194");
+    expect(emitenteDaChave(`${real.slice(0, 43)}6`)).toBeNull();
+    // One digit of the CNPJ changed: the check digit no longer matches.
+    expect(emitenteDaChave(real.replace("90209032", "90209033"))).toBeNull();
+    // A NFC-e (modelo 65), valid in itself, and garbage.
+    expect(
+      emitenteDaChave("35250145752681000182650010000266371238060760"),
+    ).toBeNull();
+    expect(emitenteDaChave("")).toBeNull();
+  });
+
+  const xml = (o: { amb?: string; tpNF?: string; emit?: string } = {}) =>
+    xmlNfe({ emit: o.emit ?? "90209032000194", tpNF: o.tpNF })
+      .replace(/Id="NFe\w{44}"/, `Id="NFe${real}"`)
+      .replace("<ide>", `<ide><tpAmb>${o.amb ?? "1"}</tpAmb>`)
+      .replace(
+        "<infProt>",
+        `<infProt><tpAmb>${o.amb ?? "1"}</tpAmb><chNFe>${real}</chNFe>`,
+      );
+
+  test("only saída, production, authorized, of this CNPJ and key", () => {
+    const cnpj = "90209032000194";
+    expect(nfeEmitidaPor(xml(), real, cnpj)).toBe(true);
+    expect(nfeEmitidaPor(xml({ amb: "2" }), real, cnpj)).toBe(false);
+    expect(nfeEmitidaPor(xml({ tpNF: "0" }), real, cnpj)).toBe(false);
+    expect(nfeEmitidaPor(xml({ emit: "11222333000181" }), real, cnpj)).toBe(
+      false,
+    );
+    expect(nfeEmitidaPor(xml(), real, "11222333000181")).toBe(false);
+    // No authorization, no environment, not a NF-e.
+    expect(
+      nfeEmitidaPor(xml().replace("<cStat>100", "<cStat>110"), real, cnpj),
+    ).toBe(false);
+    expect(
+      nfeEmitidaPor(xml().replaceAll("<tpAmb>1</tpAmb>", ""), real, cnpj),
+    ).toBe(false);
+    expect(nfeEmitidaPor("<x/>", real, cnpj)).toBe(false);
   });
 });
