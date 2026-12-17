@@ -494,13 +494,6 @@ export function PrimeirosPassos() {
         className={
           etapa < 0 || (etapa === 0 && !s.informado) ? "empty" : undefined
         }
-        style={
-          {
-            "--shift": `${[0, 2, -3][etapa] ?? 0}%`,
-            "--lift": `${[0, -2, 2][etapa] ?? 0}%`,
-            "--zoom": [1, 1.08, 1.13][etapa] ?? 1,
-          } as React.CSSProperties
-        }
       >
         <Lake
           saldos={p.saldos}

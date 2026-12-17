@@ -28,6 +28,9 @@ export function Lake({
   const revealed = useRef(false);
   const prevLow = useRef<number | null>(null);
   const frame = useRef(0);
+  /** Scenes mounted: the step's and the next one; the ones seen stay, to fade back. */
+  const cenas = useRef(0);
+  cenas.current = Math.max(cenas.current, etapa + 3);
   const [cursor, setCursor] = useState<number | null>(null);
   const padrao = etapa === 0 ? 0 : n;
   const atual = cursor ?? padrao;
@@ -184,7 +187,15 @@ export function Lake({
 
   return (
     <div id="frame">
-      <img src="/fjord.webp" alt="Veleiro no fiorde sob o sol laranja" />
+      <div id="fjord">
+        {[1, 2, 3, 4].slice(0, cenas.current).map((i) => (
+          <img
+            key={i}
+            src={`/onboarding/fiorde-etapa-${i}.webp`}
+            alt={i === 1 ? "Veleiro no fiorde sob o sol laranja" : ""}
+          />
+        ))}
+      </div>
       <div id="sea">
         <div className="row">
           <div id="read">
