@@ -181,17 +181,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: scale(var(--zoom, 1.045));
-  object-position: var(--pan, 50%) center;
-  transition:
-    object-position 1s var(--settle),
-    transform 1s var(--settle);
-  animation: onb-fjord 1.8s var(--settle);
-}
-@keyframes onb-fjord {
-  from {
-    transform: scale(1.09);
-  }
 }
 .onb #sea {
   position: absolute;
@@ -333,9 +322,6 @@
     height: 212px;
     transition: height 0.5s var(--settle);
   }
-  .onb #frame img {
-    object-position: 50% 30%;
-  }
   .onb #sea {
     padding: 42px 18px 10px;
   }
@@ -431,9 +417,6 @@
 .onb #canvas.empty #sea {
   transform: translateY(102%);
 }
-.onb #canvas.empty #frame img {
-  transform: scale(1);
-}
 .onb #sea {
   background: linear-gradient(transparent, #142f45bb 34%, #142f45 78%);
 }
@@ -466,30 +449,9 @@
 .onb #nav button:not(:disabled):hover {
   border-color: var(--orange);
 }
-@media (min-width: 961px) {
-  .onb #frame img {
-    height: 86%;
-    object-position: var(--pan, 50%) 20%;
-  }
-  .onb #canvas.empty #frame img {
-    height: 100%;
-  }
-  .onb #frame img {
-    transition:
-      height 0.65s var(--settle),
-      object-position 1s var(--settle),
-      transform 1s var(--settle);
-  }
-}
 @media (max-width: 960px) {
   .onb #canvas.empty #frame {
     height: 224px;
-  }
-  .onb #canvas.empty #frame img {
-    object-position: 50% 60%;
-  }
-  .onb #frame img {
-    transition: object-position 0.6s var(--settle);
   }
   .onb #content .actions {
     display: grid;
@@ -588,15 +550,44 @@
 .onb #nav i.filled:after {
   transform: scaleX(1);
 }
-.onb #frame img,
-.onb #canvas.empty #frame img {
-  height: 100%;
-  object-position: center;
-  transition: transform 1800ms var(--settle);
-  transform: translate(var(--shift, 0), var(--lift, 0)) scale(var(--zoom, 1));
+/* One scene per step, stacked: the water line stays put while they crossfade. */
+.onb #fjord {
+  position: absolute;
+  inset: -5% 0 22%;
+  overflow: hidden;
+  mask-image: linear-gradient(black 85%, transparent);
 }
-.onb #canvas.empty #frame img {
-  transform: none;
+.onb #fjord img {
+  position: absolute;
+  inset: 0;
+  object-position: 48% center;
+  opacity: 0;
+}
+.onb #fjord img:first-child,
+.onb
+  #canvas:is([data-stage="0"], [data-stage="1"], [data-stage="2"])
+  #fjord
+  img:nth-child(2),
+.onb #canvas:is([data-stage="1"], [data-stage="2"]) #fjord img:nth-child(3),
+.onb #canvas[data-stage="2"] #fjord img:nth-child(4) {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .onb #fjord img {
+    transition: opacity 1400ms cubic-bezier(0.22, 0.65, 0.32, 1);
+  }
+}
+@media (max-width: 960px) {
+  @media (min-height: 700px) {
+    .onb #canvas[data-stage="2"] #frame {
+      height: 296px;
+    }
+  }
+  .onb #fjord {
+    inset: auto 0;
+    top: calc(108px - 48vw);
+    height: 66.667vw;
+  }
 }
 .onb #sea {
   transition: transform 650ms var(--settle);
@@ -737,10 +728,6 @@
   }
   .onb #period button {
     padding: 6px 9px;
-  }
-  .onb #frame img,
-  .onb #canvas.empty #frame img {
-    object-position: center 36%;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
