@@ -60,7 +60,7 @@ describe.skipIf(!url)("retenções na fonte", () => {
       [admin, `a-${run}`],
       [outra, `o-${run}`],
     ] as const)
-      await mod.auth.api.createOrganization({
+      await mod.criarEmpresa({
         headers: h,
         body: {
           name: slug,

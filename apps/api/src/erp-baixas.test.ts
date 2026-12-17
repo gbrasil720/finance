@@ -24,7 +24,7 @@ describe.skipIf(!url)("baixas devolvidas ao ERP", () => {
     pagar = await import("@gestor-financeiro/db/schema/pagar");
     admin = await mod.signUp(`a${run}@teste.dev`);
     org = (
-      await mod.auth.api.createOrganization({
+      await mod.criarEmpresa({
         headers: admin,
         body: {
           name: run,

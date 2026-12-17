@@ -84,7 +84,7 @@ describe.skipIf(!url)("sócios", () => {
   });
 
   test("the company keeps the QSA; the operator declares a partner once", async () => {
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers: ana,
       body: { name: "Alfa", slug: `${run}-alfa`, cnpj } as never,
     });
@@ -268,7 +268,7 @@ describe.skipIf(!url)("sócios", () => {
     ).toEqual({ convidar: false });
 
     // A partner invitation is refused without its link even before its
-    // convite_socio row exists; a common one is still e-mailed.
+    // convite_socio row exists; Better Auth e-mails none of them.
     const solta = await mod.auth.api.createInvitation({
       headers: ana,
       body: { email: `${run}-solta@teste.dev`, role: "leitor", socio: true },
@@ -284,7 +284,7 @@ describe.skipIf(!url)("sócios", () => {
       headers: ana,
       body: { email: `${run}-comum@teste.dev`, role: "leitor" },
     });
-    expect(avisos.mock.calls.flat().join("\n")).toContain(
+    expect(avisos.mock.calls.flat().join("\n")).not.toContain(
       `${run}-comum@teste.dev`,
     );
     expect(avisos.mock.calls.flat().join("\n")).not.toContain(

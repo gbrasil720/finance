@@ -60,7 +60,7 @@ describe.skipIf(!url)("EFD-Reinf", () => {
     mod = await loadApp(url as string);
     admin = await mod.signUp(`a${run}@teste.dev`);
     outra = await mod.signUp(`o${run}@teste.dev`);
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers: admin,
       body: {
         name: `a-${run}`,
@@ -70,7 +70,7 @@ describe.skipIf(!url)("EFD-Reinf", () => {
       },
     });
     orgId = org?.id as string;
-    await mod.auth.api.createOrganization({
+    await mod.criarEmpresa({
       headers: outra,
       body: {
         name: `o-${run}`,
@@ -602,7 +602,7 @@ describe.skipIf(!url)("EFD-Reinf", () => {
 
   test("a company without regime or CNPJ is asked for them, not guessed", async () => {
     const sem = await mod.signUp(`s${run}@teste.dev`);
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers: sem,
       body: { name: `s-${run}`, slug: `s-${run}` } as never,
     });

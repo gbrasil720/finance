@@ -160,7 +160,7 @@ describe.skipIf(!url)("empresa", () => {
 
   test("creates the company from the lookup, or with a name only", async () => {
     const criar = (body: Record<string, unknown>) =>
-      mod.auth.api.createOrganization({
+      mod.criarEmpresa({
         headers,
         body: {
           slug: `${run}-${Math.random().toString(36).slice(2)}`,
@@ -211,6 +211,8 @@ describe.skipIf(!url)("empresa", () => {
     await expect(editar(org?.id, { regimeTributario: "" })).rejects.toThrow(
       /regime tributário/,
     );
+    // Another account has this CNPJ: it takes the certificate first.
+    await mod.provar(headers, "11222333000181");
     expect(await editar(ana?.id, { cnpj: "11222333000181" })).toMatchObject({
       cnpj: "11222333000181",
     });

@@ -24,7 +24,7 @@ describe.skipIf(!url)("cadastros", () => {
     b = await mod.signUp(`b${run}@teste.dev`);
     leitor = await mod.signUp(`l${run}@teste.dev`);
     const org = (headers: Headers, slug: string) =>
-      mod.auth.api.createOrganization({
+      mod.criarEmpresa({
         headers,
         body: {
           name: slug,
@@ -43,7 +43,7 @@ describe.skipIf(!url)("cadastros", () => {
         organizationId: orgA,
       },
     });
-    await mod.auth.api.acceptInvitation({
+    await mod.aceitarConvite({
       headers: leitor,
       body: { invitationId: inv.id },
     });

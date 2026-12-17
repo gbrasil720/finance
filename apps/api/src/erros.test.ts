@@ -103,7 +103,7 @@ describe.skipIf(!url)("repetição", () => {
   beforeAll(async () => {
     mod = await loadApp(url as string);
     headers = await mod.signUp(`${run}@teste.dev`);
-    const criada = await mod.auth.api.createOrganization({
+    const criada = await mod.criarEmpresa({
       headers,
       body: { name: run, slug: run },
     });

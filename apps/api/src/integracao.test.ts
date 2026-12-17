@@ -22,7 +22,7 @@ describe.skipIf(!url)("integração (API pública)", () => {
     mod = await loadApp(url as string);
     api = (await import("./modules/integracao/api")).apiPublica;
     admin = await mod.signUp(`a${run}@teste.dev`);
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers: admin,
       body: {
         name: run,

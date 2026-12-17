@@ -46,7 +46,7 @@ describe.skipIf(!url)("assinatura", () => {
     mod = await loadApp(url as string);
     pay = await import("@gestor-financeiro/payments/lib/abacatepay");
     admin = await mod.signUp(`a${run}@teste.dev`);
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers: admin,
       body: {
         name: run,

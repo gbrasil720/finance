@@ -148,7 +148,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
     outro = await mod.signUp(`o${run}@teste.dev`);
     const criar = async (h: Headers, slug: string) =>
       (
-        await mod.auth.api.createOrganization({
+        await mod.criarEmpresa({
           headers: h,
           body: {
             name: slug,
@@ -168,7 +168,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
         organizationId: orgA,
       },
     });
-    await mod.auth.api.acceptInvitation({
+    await mod.aceitarConvite({
       headers: leitor,
       body: { invitationId: inv.id },
     });
