@@ -9,7 +9,7 @@ import forge from "node-forge";
 /** ICP-Brasil: the holder company's CNPJ, in subjectAltName otherName. */
 export const OID_CNPJ = "2.16.76.1.3.3";
 
-export type ErroCertificado = "senha" | "token" | "formato";
+export type ErroCertificado = "senha" | "token" | "formato" | "algoritmo";
 
 export class CertificadoInvalido extends Error {
   constructor(readonly motivo: ErroCertificado) {
@@ -80,8 +80,13 @@ export function assinarDesafio(
     p12 = forge.pkcs12.pkcs12FromAsn1(asn1, false, senha);
   } catch (e) {
     const m = e instanceof Error ? e.message : "";
+    // An encryption forge does not read is not a wrong password.
     throw new CertificadoInvalido(
-      /mac|password|decrypt|invalid/i.test(m) ? "senha" : "formato",
+      /unsupported|not supported/i.test(m)
+        ? "algoritmo"
+        : /mac|password/i.test(m)
+          ? "senha"
+          : "formato",
     );
   }
   const certs = (p12.getBags({ bagType: CERT_BAG })[CERT_BAG] ?? [])

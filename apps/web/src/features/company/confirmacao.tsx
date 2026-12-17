@@ -108,6 +108,8 @@ const erros = {
   senha: "Senha incorreta. Confira a senha do certificado e tente novamente.",
   formato:
     "Não foi possível ler o certificado. Escolha o arquivo .pfx ou .p12 do e-CNPJ.",
+  algoritmo:
+    "Certificado em formato não suportado. Exporte o .pfx de novo com criptografia AES-256 ou 3DES (padrão do Windows e do OpenSSL) e tente outra vez.",
 };
 
 /**
