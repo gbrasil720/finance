@@ -13,17 +13,19 @@ import { Card } from "@gestor-financeiro/ui/components/card";
 import { Input } from "@gestor-financeiro/ui/components/input";
 import { Label } from "@gestor-financeiro/ui/components/label";
 import { Select, SelectItem } from "@gestor-financeiro/ui/components/select";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { client } from "@/utils/orpc";
 import {
   activate,
   friendlyError,
+  MSG_CNPJ_CERTIFICADO,
   org,
   UserError,
   unwrap,
   useAction,
 } from "./common";
-import { textoConfirmada } from "./confirmacao";
+import { PainelConfirmacao, textoConfirmada } from "./confirmacao";
+import { Statement } from "./icons";
 import { pedirConfirmacao } from "./pedido-confirmacao";
 import { workspace } from "./shell";
 
@@ -74,6 +76,11 @@ export function Company({ create = false }: { create?: boolean }) {
   const exigeRegime = create || !!initial?.regimeTributario;
   const valid = isValidCnpj(cnpj) || (!exigeCnpj && !cnpj);
   const action = useAction();
+  // A CNPJ another account has: "aviso" shows the way, "painel" opens it.
+  const [certificado, setCertificado] = useState<"" | "aviso" | "painel">("");
+  const formulario = useRef<HTMLFormElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new CNPJ only
+  useEffect(() => setCertificado(""), [cnpj]);
   useEffect(() => {
     if (!create || !valid) return;
     let current = true;
@@ -102,6 +109,7 @@ export function Company({ create = false }: { create?: boolean }) {
       <h1>{create ? "Nova empresa" : "Dados da empresa"}</h1>
       <Card className="panel settings">
         <form
+          ref={formulario}
           onSubmit={(e) => {
             e.preventDefault();
             if (!valid || !edit) return;
@@ -112,9 +120,14 @@ export function Company({ create = false }: { create?: boolean }) {
                 regimeTributario: regime,
               };
               if (create) {
-                const company = unwrap(
-                  await org.create({ ...data, slug: slug ?? slugify(name) }),
-                );
+                const r = await org.create({
+                  ...data,
+                  slug: slug ?? slugify(name),
+                });
+                // Another account has this CNPJ: the certificate's path.
+                if (r.error?.code === "CNPJ_EXIGE_CERTIFICADO")
+                  return setCertificado("aviso");
+                const company = unwrap(r);
                 await activate(company.id);
               } else {
                 const { invalido } = normalizarCadastroFiscal(fiscal);
@@ -122,12 +135,13 @@ export function Company({ create = false }: { create?: boolean }) {
                   throw new UserError(
                     `Confira o campo ${nomesCampoFiscal[invalido]}.`,
                   );
-                unwrap(
-                  await org.update({
-                    organizationId: active?.id,
-                    data: { ...data, ...fiscal },
-                  }),
-                );
+                const r = await org.update({
+                  organizationId: active?.id,
+                  data: { ...data, ...fiscal },
+                });
+                if (r.error?.code === "CNPJ_EXIGE_CERTIFICADO")
+                  return setCertificado("aviso");
+                unwrap(r);
                 location.reload();
               }
             }, "Não foi possível salvar. Confira o CNPJ e os dados da empresa.");
@@ -254,6 +268,19 @@ export function Company({ create = false }: { create?: boolean }) {
               </>
             )}
             {action.feedback}
+            {certificado && (
+              <Alert>
+                <p>{MSG_CNPJ_CERTIFICADO}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setCertificado("painel")}
+                >
+                  <Statement />
+                  Certificado digital (e-CNPJ)
+                </Button>
+              </Alert>
+            )}
             {edit && (
               <Button
                 type="submit"
@@ -269,6 +296,21 @@ export function Company({ create = false }: { create?: boolean }) {
           </fieldset>
         </form>
       </Card>
+      <PainelConfirmacao
+        aberto={certificado === "painel"}
+        fechar={() => setCertificado("aviso")}
+        comecarNoArquivo
+        pedir={() => client.confirmacao.desafioCadastro({ cnpj })}
+        enviar={(a) => client.confirmacao.certificadoCadastro(a)}
+        sucesso={{
+          texto: "O certificado digital corresponde a este CNPJ.",
+          botao: create ? "Criar minha empresa" : "Salvar alterações",
+        }}
+        concluir={() => {
+          setCertificado("");
+          formulario.current?.requestSubmit();
+        }}
+      />
       {!create && active?.cnpj && (
         <Card className="panel">
           <h2>Confirmação da empresa</h2>
