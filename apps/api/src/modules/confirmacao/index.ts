@@ -37,12 +37,26 @@ const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /**
  * Authorities trusted besides the ICP-Brasil bundle: a test CA, for the
- * tests and the E2E. Never in production.
+ * tests and the E2E. Deny by default: only with ICP_TESTE=1 set explicitly,
+ * outside production, and never on Workers (where the app is deployed).
+ * Neither variable belongs in wrangler.jsonc.
  */
-const extras = () =>
-  env.NODE_ENV !== "production" && process.env.ICP_TESTE_PEM
-    ? process.env.ICP_TESTE_PEM.split(/(?<=-----END CERTIFICATE-----)/)
-    : [];
+export function extras(e: Record<string, string | undefined> = process.env) {
+  const worker =
+    typeof navigator !== "undefined" &&
+    navigator.userAgent === "Cloudflare-Workers";
+  if (
+    worker ||
+    e.ICP_TESTE !== "1" ||
+    e.NODE_ENV === "production" ||
+    env.NODE_ENV === "production" ||
+    !e.ICP_TESTE_PEM
+  )
+    return [];
+  return e.ICP_TESTE_PEM.split(/(?<=-----END CERTIFICATE-----)/).filter((p) =>
+    p.includes("BEGIN CERTIFICATE"),
+  );
+}
 
 const mensagens: Record<FalhaCertificado, string> = {
   formato:
