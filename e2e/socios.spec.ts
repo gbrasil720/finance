@@ -6,7 +6,7 @@
 // The lookup comes from brasilapi-mock.ts: Alfa (branch 0001, a fresh base
 // each run) lists Ana Martins, Bruno Lima and Beta Participações, a company.
 // Inviting takes a confirmed company: the server trusts the test CA of
-// icp-teste.ts (ICP_TESTE_PEM), and E2E_ICP points the specs at it.
+// icp-teste.ts (ICP_TESTE=1 and ICP_TESTE_PEM), and E2E_ICP points the specs at it.
 import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { brasilApiMock, mascara, novoCnpj } from "./brasilapi-mock";
@@ -32,7 +32,7 @@ async function shot(page: Page, name: string, settle = 700) {
 }
 
 async function verificationLink(email: string) {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     const line = readFileSync(log as string, "utf8")
       .split("\n")
       .findLast((l) => l.includes(`[email] ${email}: Confirme`));

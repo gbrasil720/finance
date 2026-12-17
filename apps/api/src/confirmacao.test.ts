@@ -1,5 +1,5 @@
 // Integration test: needs a migrated Postgres. A test CA stands in for
-// ICP-Brasil (ICP_TESTE_PEM, honoured outside production only).
+// ICP-Brasil (ICP_TESTE=1 and ICP_TESTE_PEM, never in production).
 import { assinarDesafio } from "@gestor-financeiro/auth/certificado";
 import { pkiDeTeste } from "@gestor-financeiro/auth/certificado-teste";
 import { organization } from "@gestor-financeiro/db/schema/auth";
@@ -45,6 +45,7 @@ describe.skipIf(!url)("confirmação da empresa", () => {
   beforeAll(async () => {
     mod = await loadApp(url as string);
     pki = pkiDeTeste(cnpj);
+    process.env.ICP_TESTE = "1";
     process.env.ICP_TESTE_PEM = pki.raizPem;
     ana = await mod.signUp(`${run}-ana@teste.dev`, "Ana Martins");
     // Not through criarEmpresa: this one starts unconfirmed.
@@ -53,6 +54,17 @@ describe.skipIf(!url)("confirmação da empresa", () => {
       body: { name: run, slug: run, cnpj, regimeTributario: "simples" },
     });
     orgId = org?.id as string;
+  });
+
+  test("the test CA is trusted only with ICP_TESTE=1, never in production", async () => {
+    const { extras } = await import("./modules/confirmacao");
+    const pem = pki.raizPem;
+    expect(extras({ ICP_TESTE_PEM: pem })).toEqual([]);
+    expect(
+      extras({ ICP_TESTE: "1", ICP_TESTE_PEM: pem, NODE_ENV: "production" }),
+    ).toEqual([]);
+    expect(extras({ ICP_TESTE: "true", ICP_TESTE_PEM: pem })).toEqual([]);
+    expect(extras({ ICP_TESTE: "1", ICP_TESTE_PEM: pem })).toHaveLength(1);
   });
 
   test("an unconfirmed company invites no one, makes no keys or webhooks", async () => {
@@ -76,11 +88,33 @@ describe.skipIf(!url)("confirmação da empresa", () => {
     ).rejects.toMatchObject(recusa);
     // Better Auth directly, any profile: refused by its own hook too.
     await expect(
-      mod.auth.api.createInvitation({
+      mod.convidar({
         headers: ana,
         body: { email: `${run}-y@teste.dev`, role: "leitor" },
       }),
     ).rejects.toThrow("Confirme que você representa a empresa");
+    // Outside convite.criar / socios.convidar, no invitation at all: not
+    // through auth.api, not through the HTTP endpoint.
+    await expect(
+      mod.auth.api.createInvitation({
+        headers: ana,
+        body: { email: `${run}-raw@teste.dev`, role: "leitor" },
+      }),
+    ).rejects.toThrow("Convide pela página Usuários.");
+    const http = await mod.auth.handler(
+      new Request("http://localhost:3000/api/auth/organization/invite-member", {
+        method: "POST",
+        headers: {
+          ...Object.fromEntries(ana),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          email: `${run}-raw2@teste.dev`,
+          role: "leitor",
+        }),
+      }),
+    );
+    expect(http.status).toBe(403);
     expect(await call(r().confirmacao.status, {}, ana)).toMatchObject({
       confirmacao: null,
       cnpj,
@@ -233,7 +267,7 @@ describe.skipIf(!url)("confirmação da empresa", () => {
     ).rejects.toMatchObject({ body: { code: "CNPJ_EXIGE_CERTIFICADO" } });
   });
 
-  test("changing the CNPJ undoes the confirmation", async () => {
+  test("changing the CNPJ undoes the confirmation, for good", async () => {
     await mod.auth.api.updateOrganization({
       headers: ana,
       body: { organizationId: orgId, data: { cnpj: cnpjNovo() } },
@@ -241,6 +275,56 @@ describe.skipIf(!url)("confirmação da empresa", () => {
     expect(await call(r().confirmacao.status, {}, ana)).toMatchObject({
       confirmacao: null,
     });
+    // B confirmed, then C, then B again: still unconfirmed, new proof
+    // needed (A is another account's now, see the test above).
+    const b = cnpjNovo();
+    await mod.auth.api.updateOrganization({
+      headers: ana,
+      body: { organizationId: orgId, data: { cnpj: b } },
+    });
+    const { confirmarEmpresa } = await import(
+      "@gestor-financeiro/auth/confirmacao"
+    );
+    expect(await confirmarEmpresa(orgId, b, "erp", null)).toBe(true);
+    for (const c of [cnpjNovo(), b])
+      await mod.auth.api.updateOrganization({
+        headers: ana,
+        body: { organizationId: orgId, data: { cnpj: c } },
+      });
+    expect(await call(r().confirmacao.status, {}, ana)).toMatchObject({
+      confirmacao: null,
+      cnpj: b,
+    });
+    const [o] = await mod.db
+      .select({
+        c: organization.confirmadaCnpj,
+        m: organization.confirmacaoMetodo,
+      })
+      .from(organization)
+      .where(mod.eq(organization.id, orgId));
+    expect(o).toEqual({ c: null, m: null });
+    // A certificate signed for the CNPJ the company no longer has: no
+    // success without a confirmation.
+    await mod.db
+      .update(organization)
+      .set({ cnpj })
+      .where(mod.eq(organization.id, orgId));
+    const { desafio } = await call<{ desafio: string }>(
+      r().confirmacao.desafio,
+      {},
+      ana,
+    );
+    await mod.db
+      .update(organization)
+      .set({ cnpj: cnpjNovo() })
+      .where(mod.eq(organization.id, orgId));
+    await expect(
+      call(r().confirmacao.certificado, { desafio, ...assinar(desafio) }, ana),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await mod.db
+      .update(organization)
+      .set({ cnpj })
+      .where(mod.eq(organization.id, orgId));
     await expect(
       call(r().integracao.chaves.criar, { nome: "ERP" }, ana),
     ).rejects.toMatchObject({ data: { confirmar: true } });

@@ -31,7 +31,7 @@ async function shot(page: Page, width: number, name: string, settle = 900) {
 }
 
 async function verificationLink(email: string) {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     const line = readFileSync(log as string, "utf8")
       .split("\n")
       .findLast((l) => l.includes(`[email] ${email}:`));

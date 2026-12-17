@@ -1,7 +1,7 @@
 // End to end: confirming the company with the e-CNPJ, against a running
 // app, like socios.spec.ts (same variables, E2E_ICP included):
 //   apps/server/node_modules/.bin/tsx e2e/icp-teste.ts /tmp/ac.json > /tmp/raiz.pem
-//   (server with ICP_TESTE_PEM="$(cat /tmp/raiz.pem)")
+//   (server with ICP_TESTE=1 ICP_TESTE_PEM="$(cat /tmp/raiz.pem)", never in production)
 //   E2E_APP_URL=… E2E_SERVER_URL=… E2E_SERVER_LOG=… E2E_BRASILAPI_PORT=…
 //   E2E_ICP=/tmp/ac.json E2E_SHOTS=dir \
 //   pnpm exec playwright test e2e/confirmacao.spec.ts --config e2e/live.config.ts
@@ -33,7 +33,7 @@ async function shot(page: Page, name: string, settle = 700) {
 }
 
 async function verificationLink(email: string) {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     const line = readFileSync(log as string, "utf8")
       .split("\n")
       .findLast((l) => l.includes(`[email] ${email}: Confirme`));
@@ -216,7 +216,7 @@ for (const [width, height] of [
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText(convidado)).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Copiar novo link" }),
+      page.getByRole("button", { name: "Gerar novo link" }),
     ).toBeVisible();
     await shot(page, "usuarios");
 
@@ -264,6 +264,32 @@ for (const [width, height] of [
     await shot(carla, "duplicado-sucesso");
     await carla.getByRole("button", { name: "Criar minha empresa" }).click();
     await aoPainel(carla);
+    await carla.goto(`${app}/configuracoes/empresa`);
+    await expect(
+      carla.getByText(/Confirmada pelo certificado digital em/).last(),
+    ).toBeVisible();
+
+    // "Nova empresa" in the workspace: the same path, from the settings form.
+    await carla.goto(`${app}/onboarding/empresa`);
+    await carla.getByLabel("CNPJ").fill(mascara(cnpj));
+    await expect(
+      carla.getByText("Confira os dados antes de continuar."),
+    ).toBeVisible();
+    // The identifier is unique across accounts: one per run.
+    await carla.getByLabel("Identificador da empresa").fill(`alfa-${run}`);
+    await carla.getByRole("button", { name: "Criar empresa" }).click();
+    await expect(
+      carla.getByText(
+        "Para continuar com este CNPJ, confirme que você representa a empresa com o certificado digital.",
+      ),
+    ).toBeVisible();
+    await shot(carla, "nova-empresa");
+    await carla
+      .getByRole("button", { name: /Certificado digital \(e-CNPJ\)/ })
+      .click();
+    await assinar(carla, certificado(cnpj));
+    await carla.getByRole("button", { name: "Criar minha empresa" }).click();
+    await expect(carla).toHaveURL(/\/dashboard/);
     await carla.goto(`${app}/configuracoes/empresa`);
     await expect(
       carla.getByText(/Confirmada pelo certificado digital em/).last(),
