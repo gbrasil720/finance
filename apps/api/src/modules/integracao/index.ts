@@ -7,7 +7,7 @@ import {
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
-import { can, exige } from "../../index";
+import { can, confirmada, exige } from "../../index";
 import { log } from "../helpers";
 import { hashChave } from "./api";
 import { erpModule } from "./erp";
@@ -33,6 +33,7 @@ const listar = admin.handler(({ context }) =>
 /** New key; the full value is returned only here. */
 const criar = admin
   .use(exige("api"))
+  .use(confirmada)
   .input(z.object({ nome: z.string().trim().min(1, "Dê um nome").max(80) }))
   .handler(async ({ context, input }) => {
     const chave = `gf_${crypto.randomBytes(24).toString("base64url")}`;
@@ -133,6 +134,7 @@ const webhooks = {
    */
   criar: admin
     .use(exige("api"))
+    .use(confirmada)
     .input(z.object({ url: webhookUrl }))
     .handler(async ({ context, input }) => {
       // Serializes creations of one company so the limit holds.
