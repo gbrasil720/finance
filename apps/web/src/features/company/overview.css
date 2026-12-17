@@ -35,3 +35,21 @@
     text-decoration: underline;
   }
 }
+/* Partners: the invitation shortcut. */
+.overview .convidar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.overview .convidar svg {
+  width: 18px;
+  height: 18px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .overview .convidar:hover {
+    text-decoration: underline;
+  }
+}

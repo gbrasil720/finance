@@ -9,4 +9,5 @@ export * from "./onboarding";
 export * from "./orcamento";
 export * from "./pagar";
 export * from "./relatorios";
+export * from "./socios";
 export * from "./tesouraria";

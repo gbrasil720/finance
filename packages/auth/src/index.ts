@@ -1,7 +1,13 @@
 import { getCurrentAuthContext } from "@better-auth/core/context";
 import { db } from "@gestor-financeiro/db";
 import * as schema from "@gestor-financeiro/db/schema/auth";
-import { audit } from "@gestor-financeiro/db/tenant";
+import {
+  consultaCnpj,
+  conviteSocio,
+  membroSocio,
+  socio,
+} from "@gestor-financeiro/db/schema/socios";
+import { audit, recordAudit, withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { APIError, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -15,8 +21,34 @@ import {
   normalizeCnpj,
   regimesTributarios,
 } from "./cnpj";
-import { ac, roles } from "./permissions";
+import { ac, podeConceder, roles } from "./permissions";
 import { planoDaEmpresa } from "./plano-empresa";
+
+/** The role `userId` holds in `organizationId`, "" when not a member. */
+async function papelDe(organizationId: string, userId: string | null) {
+  if (!userId) return "";
+  const m = await db.query.member.findFirst({
+    where: and(
+      eq(schema.member.organizationId, organizationId),
+      eq(schema.member.userId, userId),
+    ),
+    columns: { role: true },
+  });
+  return m?.role ?? "";
+}
+
+/** Only a profile within the giver's own, and admin only by an admin. */
+async function conferirConcessao(
+  organizationId: string,
+  userId: string | null,
+  papel: string,
+) {
+  if (!podeConceder(await papelDe(organizationId, userId), papel)) {
+    throw new APIError("FORBIDDEN", {
+      message: "Você só pode conceder um perfil igual ou menor que o seu.",
+    });
+  }
+}
 
 /** User who triggered the current better-auth endpoint (hooks only get the target). */
 async function actorId() {
@@ -98,7 +130,11 @@ async function sendInvitationEmail(data: {
   role: string;
   organization: { name: string };
   inviter: { user: { name: string } };
+  invitation: { id: string };
 }) {
+  // A partner invitation is never e-mailed: its link carries a secret only
+  // the admin who generated it has (socios.convidar).
+  if ((data.invitation as { socio?: boolean }).socio) return;
   const link = `${env.CORS_ORIGIN}/convite/${encodeURIComponent(data.id)}`;
   await deliver({
     to: data.email,
@@ -238,12 +274,27 @@ export function createAuth() {
               contaContabilCompras: { type: "string", required: false },
             },
           },
+          invitation: {
+            additionalFields: {
+              // Set by socios.convidar; see the invitation table.
+              socio: {
+                type: "boolean",
+                required: false,
+                defaultValue: false,
+              },
+            },
+          },
         },
         organizationHooks: {
           // Members plus pending invitations fit the plan's user limit.
           // ponytail: check-then-insert outside a lock; two parallel invites can
           // reserve one seat too many, and membershipLimit still caps members.
-          beforeCreateInvitation: async ({ invitation }) => {
+          beforeCreateInvitation: async ({ invitation, inviter }) => {
+            await conferirConcessao(
+              invitation.organizationId,
+              inviter.id,
+              invitation.role,
+            );
             const plano = await planoDaEmpresa(invitation.organizationId);
             const org = invitation.organizationId;
             const n =
@@ -293,7 +344,44 @@ export function createAuth() {
             }
             return { data: { ...organization, ...data } };
           },
+          beforeUpdateMemberRole: async ({ member, newRole }) => {
+            await conferirConcessao(
+              member.organizationId,
+              await actorId(),
+              newRole,
+            );
+          },
           afterCreateOrganization: async ({ organization, user }) => {
+            // The partners of the CNPJ's last lookup, if there was one.
+            const [consulta] = organization.cnpj
+              ? await db
+                  .select({ socios: consultaCnpj.socios })
+                  .from(consultaCnpj)
+                  .where(eq(consultaCnpj.cnpj, organization.cnpj))
+              : [];
+            const socios = (consulta?.socios ?? []) as {
+              nome: string;
+              qualificacao: string | null;
+              tipo: string;
+            }[];
+            // The company exists already: a failure here is logged and the
+            // company goes on without partners (a retry would duplicate it).
+            if (socios.length)
+              await withTenant(organization.id, (tx) =>
+                tx.insert(socio).values(
+                  socios.map((s, ordem) => ({
+                    organizationId: organization.id,
+                    ordem,
+                    nome: s.nome,
+                    qualificacao: s.qualificacao,
+                    tipo: s.tipo,
+                  })),
+                ),
+              ).catch((e) =>
+                console.error(
+                  `[socios] QSA da empresa ${organization.id} não copiado: ${e instanceof Error ? e.message : e}`,
+                ),
+              );
             await audit({
               organizationId: organization.id,
               userId: user.id,
@@ -324,6 +412,12 @@ export function createAuth() {
             });
           },
           afterRemoveMember: async ({ member, user, organization }) => {
+            // Whoever leaves stops being the partner they declared.
+            await withTenant(organization.id, (tx) =>
+              tx
+                .delete(membroSocio)
+                .where(eq(membroSocio.userId, member.userId)),
+            );
             await audit({
               organizationId: organization.id,
               userId: await actorId(),
@@ -368,8 +462,57 @@ export function createAuth() {
               data: { email: invitation.email, role: invitation.role },
             });
           },
+          // A partner invitation is accepted only through convite.aceitar,
+          // which needs the secret of the link the admin copied: whoever
+          // signs up with the invited e-mail without it is refused. The
+          // profile is the one the admin gave (podeConceder on creation).
+          beforeAcceptInvitation: async ({ invitation }) => {
+            const [c] = await withTenant(invitation.organizationId, (tx) =>
+              tx
+                .select({ aceiteEm: conviteSocio.aceiteEm })
+                .from(conviteSocio)
+                .where(eq(conviteSocio.invitationId, invitation.id)),
+            );
+            // Marked on creation: refused even before convite_socio exists.
+            const socio =
+              (invitation as { socio?: boolean }).socio === true || !!c;
+            if (socio && !c?.aceiteEm)
+              throw new APIError("FORBIDDEN", {
+                message: "Abra o link do convite para aceitá-lo.",
+              });
+          },
           // Accepting an invitation adds the member without afterAddMember.
           afterAcceptInvitation: async ({ invitation, member, user }) => {
+            await withTenant(invitation.organizationId, async (tx) => {
+              const [c] = await tx
+                .select({ socioId: conviteSocio.socioId })
+                .from(conviteSocio)
+                .where(eq(conviteSocio.invitationId, invitation.id));
+              if (!c?.socioId) return;
+              // The invitee declares the partner the invitation was for,
+              // unless someone else declared it meanwhile (the unique index):
+              // then no declaration, and the admin sees who declared whom.
+              const declarado =
+                (
+                  await tx
+                    .insert(membroSocio)
+                    .values({
+                      organizationId: invitation.organizationId,
+                      userId: user.id,
+                      socioId: c.socioId,
+                    })
+                    .onConflictDoNothing()
+                    .returning({ socioId: membroSocio.socioId })
+                ).length > 0;
+              await recordAudit(tx, {
+                organizationId: invitation.organizationId,
+                userId: user.id,
+                action: "declarar",
+                entity: "socio",
+                entityId: c.socioId,
+                data: { declarado, convite: invitation.id },
+              });
+            });
             await audit({
               organizationId: invitation.organizationId,
               userId: user.id,

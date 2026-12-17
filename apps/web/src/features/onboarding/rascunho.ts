@@ -50,6 +50,16 @@ export type DadosEmpresa = {
   situacao: string;
 };
 
+/**
+ * A partner from the lookup's QSA, in its order there: name and
+ * qualification, nothing that identifies the person.
+ */
+export type SocioRascunho = {
+  nome: string;
+  qualificacao: string;
+  tipo: "pf" | "pj" | "estrangeiro";
+};
+
 /** A bill in the simulation; `manual` once the person typed its value or day. */
 export type Linha = ContaPrevista & { manual: boolean };
 
@@ -81,6 +91,8 @@ export type Rascunho = {
   cnpj: string;
   /** The company to create, once looked up or typed. */
   dados: DadosEmpresa | null;
+  /** The lookup's partners; [] typed by hand, without CNPJ or QSA. */
+  socios: SocioRascunho[];
   /** The band was picked from the company's size and CNAE, not by the person. */
   sugerida: boolean;
   saldo: number;
@@ -101,6 +113,7 @@ export const novo = (): Rascunho => ({
   max: 0,
   cnpj: "",
   dados: null,
+  socios: [],
   sugerida: false,
   saldo: 0,
   informado: false,
@@ -137,6 +150,21 @@ export function carregar(orgId: string): Rascunho {
             }),
           ) as DadosEmpresa)
         : null;
+    r.socios = Array.isArray(r.socios)
+      ? r.socios
+          .filter(
+            (x) =>
+              x &&
+              typeof x.nome === "string" &&
+              ["pf", "pj", "estrangeiro"].includes(x.tipo),
+          )
+          .map((x) => ({
+            nome: x.nome,
+            qualificacao:
+              typeof x.qualificacao === "string" ? x.qualificacao : "",
+            tipo: x.tipo,
+          }))
+      : [];
     // A category renamed or removed since the draft was saved drops out.
     r.linhas = Array.isArray(r.linhas) ? r.linhas.filter(conhecida) : [];
     return r;

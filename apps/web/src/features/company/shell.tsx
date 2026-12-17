@@ -99,9 +99,11 @@ export function Shell() {
     return () => desktop.removeEventListener("change", close);
   }, []);
   const action = useAction();
-  // The first steps take the whole screen, without the menu.
+  // The first steps (and the partner invitations) take the whole screen,
+  // without the menu.
   const bare = useRouterState({
-    select: (r) => r.location.pathname === "/primeiros-passos",
+    select: (r) =>
+      ["/primeiros-passos", "/convidar-socios"].includes(r.location.pathname),
   });
   // `tips` is true only in the collapsed desktop rail, where labels are hidden.
   function tip(tips: boolean, label: string, trigger: ReactElement) {

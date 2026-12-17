@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { Retry } from "@/features/company/common";
+import { Members } from "@/features/company/icons";
 import { Chart } from "@/features/fluxo/chart";
 import { shift } from "@/features/fluxo/periods";
 import { pausado } from "@/features/onboarding/rascunho";
@@ -14,21 +15,28 @@ import "@/features/fluxo/cash.css";
 import "@/features/company/overview.css";
 export const Route = createFileRoute("/_auth/dashboard")({
   component: Dashboard,
-  // A new company's manager starts with the first steps, unless they paused
-  // them in this browser. A failed check never keeps anyone off the panel.
+  // A new company's creator starts with the first steps, unless they paused
+  // them in this browser; an invited admin never. A failed check never keeps
+  // anyone off the panel.
   beforeLoad: async ({ context: { active, role } }) => {
     if (!active || !hasPermission(role, { organization: ["update"] }))
       return { primeirosPassos: true };
-    const { feito } = await client.onboarding
+    const { feito, criador } = await client.onboarding
       .status()
-      .catch(() => ({ feito: true }));
-    if (!feito && !pausado(active.id))
+      .catch(() => ({ feito: true, criador: false }));
+    if (!feito && criador && !pausado(active.id))
       throw redirect({ to: "/primeiros-passos" });
-    return { primeirosPassos: feito };
+    return { primeirosPassos: feito || !criador };
   },
 });
 function Dashboard() {
   const { active, primeirosPassos } = Route.useRouteContext();
+  // Whether partners are left to invite. Never blocks the panel.
+  const socios = useQuery({
+    queryKey: ["socios", "painel", active?.id],
+    queryFn: () => client.socios.painel(),
+    enabled: !!active,
+  }).data;
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "America/Sao_Paulo",
   }).format(new Date());
@@ -50,6 +58,12 @@ function Dashboard() {
       {!primeirosPassos && (
         <Link className="underline" to="/primeiros-passos">
           Retomar primeiros passos
+        </Link>
+      )}
+      {socios?.convidar && (
+        <Link className="convidar" to="/convidar-socios">
+          <Members />
+          Convide os sócios
         </Link>
       )}
       <div className="overview-grid">

@@ -19,6 +19,7 @@ import { Route as AuthConciliacaoRouteImport } from './routes/_auth/conciliacao'
 import { Route as AuthContasRouteImport } from './routes/_auth/contas'
 import { Route as AuthContasAPagarRouteImport } from './routes/_auth/contas-a-pagar'
 import { Route as AuthContasAReceberRouteImport } from './routes/_auth/contas-a-receber'
+import { Route as AuthConvidarSociosRouteImport } from './routes/_auth/convidar-socios'
 import { Route as AuthDashboardRouteImport } from './routes/_auth/dashboard'
 import { Route as AuthFiscalRouteImport } from './routes/_auth/fiscal'
 import { Route as AuthFluxoCaixaRouteImport } from './routes/_auth/fluxo-caixa'
@@ -80,6 +81,11 @@ const AuthContasAPagarRoute = AuthContasAPagarRouteImport.update({
 const AuthContasAReceberRoute = AuthContasAReceberRouteImport.update({
   id: '/contas-a-receber',
   path: '/contas-a-receber',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const AuthConvidarSociosRoute = AuthConvidarSociosRouteImport.update({
+  id: '/convidar-socios',
+  path: '/convidar-socios',
   getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthDashboardRoute = AuthDashboardRouteImport.update({
@@ -163,6 +169,7 @@ export interface FileRoutesByFullPath {
   '/contas': typeof AuthContasRoute
   '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/contas-a-receber': typeof AuthContasAReceberRoute
+  '/convidar-socios': typeof AuthConvidarSociosRoute
   '/dashboard': typeof AuthDashboardRoute
   '/fiscal': typeof AuthFiscalRoute
   '/fluxo-caixa': typeof AuthFluxoCaixaRoute
@@ -187,6 +194,7 @@ export interface FileRoutesByTo {
   '/contas': typeof AuthContasRoute
   '/contas-a-pagar': typeof AuthContasAPagarRoute
   '/contas-a-receber': typeof AuthContasAReceberRoute
+  '/convidar-socios': typeof AuthConvidarSociosRoute
   '/dashboard': typeof AuthDashboardRoute
   '/fiscal': typeof AuthFiscalRoute
   '/fluxo-caixa': typeof AuthFluxoCaixaRoute
@@ -213,6 +221,7 @@ export interface FileRoutesById {
   '/_auth/contas': typeof AuthContasRoute
   '/_auth/contas-a-pagar': typeof AuthContasAPagarRoute
   '/_auth/contas-a-receber': typeof AuthContasAReceberRoute
+  '/_auth/convidar-socios': typeof AuthConvidarSociosRoute
   '/_auth/dashboard': typeof AuthDashboardRoute
   '/_auth/fiscal': typeof AuthFiscalRoute
   '/_auth/fluxo-caixa': typeof AuthFluxoCaixaRoute
@@ -239,6 +248,7 @@ export interface FileRouteTypes {
     | '/contas'
     | '/contas-a-pagar'
     | '/contas-a-receber'
+    | '/convidar-socios'
     | '/dashboard'
     | '/fiscal'
     | '/fluxo-caixa'
@@ -263,6 +273,7 @@ export interface FileRouteTypes {
     | '/contas'
     | '/contas-a-pagar'
     | '/contas-a-receber'
+    | '/convidar-socios'
     | '/dashboard'
     | '/fiscal'
     | '/fluxo-caixa'
@@ -288,6 +299,7 @@ export interface FileRouteTypes {
     | '/_auth/contas'
     | '/_auth/contas-a-pagar'
     | '/_auth/contas-a-receber'
+    | '/_auth/convidar-socios'
     | '/_auth/dashboard'
     | '/_auth/fiscal'
     | '/_auth/fluxo-caixa'
@@ -381,6 +393,13 @@ declare module '@tanstack/react-router' {
       path: '/contas-a-receber'
       fullPath: '/contas-a-receber'
       preLoaderRoute: typeof AuthContasAReceberRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/convidar-socios': {
+      id: '/_auth/convidar-socios'
+      path: '/convidar-socios'
+      fullPath: '/convidar-socios'
+      preLoaderRoute: typeof AuthConvidarSociosRouteImport
       parentRoute: typeof AuthRouteRoute
     }
     '/_auth/dashboard': {
@@ -484,6 +503,7 @@ interface AuthRouteRouteChildren {
   AuthContasRoute: typeof AuthContasRoute
   AuthContasAPagarRoute: typeof AuthContasAPagarRoute
   AuthContasAReceberRoute: typeof AuthContasAReceberRoute
+  AuthConvidarSociosRoute: typeof AuthConvidarSociosRoute
   AuthDashboardRoute: typeof AuthDashboardRoute
   AuthFiscalRoute: typeof AuthFiscalRoute
   AuthFluxoCaixaRoute: typeof AuthFluxoCaixaRoute
@@ -505,6 +525,7 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthContasRoute: AuthContasRoute,
   AuthContasAPagarRoute: AuthContasAPagarRoute,
   AuthContasAReceberRoute: AuthContasAReceberRoute,
+  AuthConvidarSociosRoute: AuthConvidarSociosRoute,
   AuthDashboardRoute: AuthDashboardRoute,
   AuthFiscalRoute: AuthFiscalRoute,
   AuthFluxoCaixaRoute: AuthFluxoCaixaRoute,

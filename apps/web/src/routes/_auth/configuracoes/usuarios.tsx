@@ -38,6 +38,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { org, Retry, unwrap, useAction } from "@/features/company/common";
 import { profiles } from "@/features/company/profiles";
+import { client } from "@/utils/orpc";
 export const Route = createFileRoute("/_auth/configuracoes/usuarios")({
   component: Users,
 });
@@ -65,6 +66,12 @@ function Users() {
     queryKey: ["invites", active?.id],
     queryFn: async () => unwrap(await org.listInvitations()),
   });
+  // Who declared which partner: a declaration grants nothing; undo it here.
+  const declaracoes = useQuery({
+    enabled: manage,
+    queryKey: ["socios", "declaracoes", active?.id],
+    queryFn: () => client.socios.declaracoes(),
+  });
   const pending =
     invitations.data?.filter(
       (i) => i.status === "pending" && new Date(i.expiresAt) > new Date(),
@@ -76,6 +83,30 @@ function Users() {
         {invite && <DialogTrigger render={<Button />}>Convidar</DialogTrigger>}
       </div>
       {action.feedback}
+      {!!declaracoes.data?.length && (
+        <Card className="panel">
+          <h2>Sócios declarados</h2>
+          {declaracoes.data.map((d) => (
+            <div key={d.userId} className="line">
+              <p>
+                <b>{d.nome}</b> declarou ser {d.socio}.
+              </p>
+              <Button
+                variant="outline"
+                disabled={action.busy}
+                onClick={() =>
+                  action.run(async () => {
+                    await client.socios.desfazer({ userId: d.userId });
+                    await declaracoes.refetch();
+                  })
+                }
+              >
+                Desfazer
+              </Button>
+            </div>
+          ))}
+        </Card>
+      )}
       <Card className="panel">
         <h2>Membros da empresa</h2>
         {members.isError ? (

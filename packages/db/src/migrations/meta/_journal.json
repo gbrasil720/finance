@@ -330,6 +330,20 @@
       "when": 1797372131634,
       "tag": "0046_empresa_sem_cnpj",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797385411826,
+      "tag": "0047_socios",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797385412130,
+      "tag": "0048_socios_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -10,15 +10,27 @@ import {
   useAction,
 } from "@/features/company/common";
 import { profiles } from "@/features/company/profiles";
+import { AceiteSocio, segredoDoConvite } from "@/features/onboarding/aceite";
+import { client } from "@/utils/orpc";
 export const Route = createFileRoute("/convite/$id")({
-  beforeLoad: async ({ location }) => {
+  beforeLoad: async ({ location, params }) => {
+    // A partner invitation's secret, read off the address before anything.
+    segredoDoConvite(params.id);
     if (!(await authClient.getSession()).data)
+      // Without the secret: it waits in this tab.
       throw redirect({
         href: `/login?redirect=${encodeURIComponent(location.pathname)}`,
       });
   },
-  loader: async ({ params }) =>
-    unwrap(await org.getInvitation({ query: { id: params.id } })),
+  loader: async ({ params }) => {
+    const t = segredoDoConvite(params.id);
+    const [invite, socio] = await Promise.all([
+      org.getInvitation({ query: { id: params.id } }).then(unwrap),
+      // A partner invitation: the partner it was made for.
+      client.convite.ver({ id: params.id, t }),
+    ]);
+    return { ...invite, ...socio, t: t ?? "" };
+  },
   errorComponent: () => (
     <Center title="Convite indisponível">
       <p>
@@ -33,6 +45,17 @@ function Invite() {
   const invite = Route.useLoaderData();
   const action = useAction();
   const data = { invitationId: invite.id };
+  if (invite.deSocio)
+    return (
+      <AceiteSocio
+        id={invite.id}
+        t={invite.t}
+        empresa={invite.organizationName}
+        organizationId={invite.organizationId}
+        papel={invite.role as RoleName}
+        socio={invite.socio}
+      />
+    );
   return (
     <Center title={invite.organizationName}>
       <p>

@@ -18,7 +18,8 @@ import { mask } from "../company/company";
 import { CompanyIcon } from "../company/icons";
 import { Arrow, Back } from "./comum";
 import { arrive, reduced } from "./motion";
-import { type DadosEmpresa, semDados } from "./rascunho";
+import { type DadosEmpresa, type SocioRascunho, semDados } from "./rascunho";
+import { Cadastro, type Escolha, QualSocio } from "./socios";
 import { faixaSugerida } from "./sugestao";
 
 type Modo =
@@ -86,6 +87,9 @@ function deConsulta(
 export function EtapaEmpresa({
   cnpj,
   dados,
+  socios,
+  escolha,
+  escolher,
   mudar,
   confirmar,
   voltar,
@@ -94,7 +98,14 @@ export function EtapaEmpresa({
 }: {
   cnpj: string;
   dados: DadosEmpresa | null;
-  mudar: (cnpj: string, dados: DadosEmpresa | null) => void;
+  socios: SocioRascunho[];
+  escolha: Escolha;
+  escolher: (e: Escolha) => void;
+  mudar: (
+    cnpj: string,
+    dados: DadosEmpresa | null,
+    socios?: SocioRascunho[],
+  ) => void;
   confirmar: () => void;
   voltar: () => void;
   busy: boolean;
@@ -141,7 +152,15 @@ export function EtapaEmpresa({
     }
     setFase(movimento ? "chegando" : "");
     if ("d" in r) {
-      mudar(cnpj, deConsulta(r.d));
+      mudar(
+        cnpj,
+        deConsulta(r.d),
+        r.d.socios.map(({ nome, qualificacao, tipo }) => ({
+          nome,
+          qualificacao: qualificacao ?? "",
+          tipo,
+        })),
+      );
       setModo("conferir");
       return;
     }
@@ -271,18 +290,12 @@ export function EtapaEmpresa({
       ["Abertura", dataBR(d.abertura), 4],
       ["Situação cadastral", d.situacao, 4],
     ];
-    corpo = (
+    // The question only for a company with partners to be: not a MEI, not
+    // without CNPJ, not without a QSA.
+    const pergunta =
+      !!cnpj && d.regime !== "mei" && socios.some((x) => x.tipo !== "pj");
+    const cadastro = (
       <>
-        <h1>
-          Confira <em>os dados.</em>
-        </h1>
-        <p className="note">{cnpj ? mask(cnpj) : "Cadastro sem CNPJ"}</p>
-        {inativa(d) && (
-          <p role="alert" className="warn note">
-            A situação cadastral exige atenção. Confira o CNPJ. Você pode
-            continuar a simulação.
-          </p>
-        )}
         <dl id="details">
           {linhas
             .filter(([, v]) => v)
@@ -302,6 +315,30 @@ export function EtapaEmpresa({
             Em Contas, vamos sugerir uma faixa de faturamento pelo porte e pelo
             CNAE. Você pode alterá-la.
           </p>
+        )}
+      </>
+    );
+    corpo = (
+      <>
+        <h1>
+          Confira <em>os dados.</em>
+        </h1>
+        <p className="note">{cnpj ? mask(cnpj) : "Cadastro sem CNPJ"}</p>
+        {inativa(d) && (
+          <p role="alert" className="warn note">
+            A situação cadastral exige atenção. Confira o CNPJ. Você pode
+            continuar a simulação.
+          </p>
+        )}
+        {pergunta ? (
+          <>
+            <Cadastro titulo={d.razaoSocial || d.nomeFantasia}>
+              {cadastro}
+            </Cadastro>
+            <QualSocio socios={socios} escolha={escolha} escolher={escolher} />
+          </>
+        ) : (
+          cadastro
         )}
         {feedback}
         <div className="actions">
@@ -477,10 +514,14 @@ export function EtapaEmpresa({
             ]),
           ) as DadosEmpresa;
           if (modo === "editar") lido.cep = lido.cep.replace(/\D/g, "");
-          mudar(modo === "solo" ? "" : cnpj, {
-            ...(modo === "solo" ? semDados() : lido),
-            razaoSocial: lido.razaoSocial,
-          });
+          mudar(
+            modo === "solo" ? "" : cnpj,
+            {
+              ...(modo === "solo" ? semDados() : lido),
+              razaoSocial: lido.razaoSocial,
+            },
+            modo === "solo" ? [] : socios,
+          );
           return ir("conferir");
         }
         if (modo === "conferir") return confirmar();

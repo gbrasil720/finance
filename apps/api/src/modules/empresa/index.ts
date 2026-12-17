@@ -4,8 +4,10 @@ import {
   normalizeCnpj,
   ufs,
 } from "@gestor-financeiro/auth/cnpj";
+import { db } from "@gestor-financeiro/db";
 import { auditLog } from "@gestor-financeiro/db/schema/audit";
 import { user } from "@gestor-financeiro/db/schema/auth";
+import { consultaCnpj } from "@gestor-financeiro/db/schema/socios";
 import { env } from "@gestor-financeiro/env/server";
 import { ORPCError } from "@orpc/server";
 import { desc, eq, lt } from "drizzle-orm";
@@ -38,6 +40,16 @@ const texto = (max: number) =>
     .transform((v) => v || null);
 const numero = z.coerce.number().int().nullish().catch(null);
 
+/** One QSA entry; a malformed one reads as missing and drops out. */
+const socioBrasilApi = z
+  .object({
+    identificador_de_socio: numero,
+    nome_socio: texto(150),
+    qualificacao_socio: texto(80),
+  })
+  .nullable()
+  .catch(null);
+
 /** The BrasilAPI fields we read; anything malformed reads as missing. */
 const respostaBrasilApi = z.object({
   razao_social: texto(150),
@@ -57,6 +69,7 @@ const respostaBrasilApi = z.object({
   codigo_municipio_ibge: numero,
   data_inicio_atividade: texto(10),
   descricao_situacao_cadastral: texto(20),
+  qsa: z.array(socioBrasilApi).max(200).nullish().catch(null),
 });
 
 /** "4712100" → "4712-1/00", the way the CNAE is written. */
@@ -140,8 +153,30 @@ export function dadosCnpj(cnpj: string, bruto: unknown) {
       ? d.data_inicio_atividade
       : null,
     situacao: titulo(d.descricao_situacao_cadastral),
+    socios: (d.qsa ?? [])
+      .filter((q) => q?.nome_socio)
+      .slice(0, 50)
+      .map((q) => {
+        // 1 a company, 3 a foreigner, 2 (or unknown) a person.
+        const tipo =
+          q?.identificador_de_socio === 1
+            ? ("pj" as const)
+            : q?.identificador_de_socio === 3
+              ? ("estrangeiro" as const)
+              : ("pf" as const);
+        // No CPF, not even the masked digits: they prove nothing.
+        return {
+          nome: nomeEmpresa(q?.nome_socio ?? null),
+          qualificacao: q?.qualificacao_socio ?? null,
+          tipo,
+        };
+      }),
   };
 }
+
+export type SocioConsulta = NonNullable<
+  ReturnType<typeof dadosCnpj>
+>["socios"][number];
 
 const consultarCnpj = protectedProcedure
   .input(z.object({ cnpj: z.string().max(32) }))
@@ -173,6 +208,15 @@ const consultarCnpj = protectedProcedure
         message: "A BrasilAPI não respondeu à consulta do CNPJ.",
       });
     }
+    // The company created from this lookup keeps its partners (see the
+    // afterCreateOrganization hook): public Receita data, never a whole CPF.
+    await db
+      .insert(consultaCnpj)
+      .values({ cnpj, socios: dados.socios })
+      .onConflictDoUpdate({
+        target: consultaCnpj.cnpj,
+        set: { socios: dados.socios, consultadoEm: new Date() },
+      });
     return dados;
   });
 

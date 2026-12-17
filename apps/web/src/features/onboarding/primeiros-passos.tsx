@@ -1,3 +1,4 @@
+import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import {
   type Categoria,
   categoria,
@@ -54,6 +55,7 @@ import {
   telas,
 } from "./rascunho";
 import { Scene } from "./scene";
+import type { Escolha } from "./socios";
 import { faixaSugerida } from "./sugestao";
 import "./onboarding.css";
 
@@ -82,7 +84,7 @@ const daUrl = (search: { etapa?: unknown }) =>
 const diaValido = (d: number) => Number.isInteger(d) && d >= 1 && d <= 31;
 
 export function PrimeirosPassos() {
-  const { active, user } = workspace.useRouteContext();
+  const { active, user, role } = workspace.useRouteContext();
   const orgId = active?.id ?? "";
   const empresa = active?.name ?? "sua empresa";
   // Until the company step creates the company, the draft is the person's.
@@ -93,6 +95,8 @@ export function PrimeirosPassos() {
   const [s, setS] = useState(() => carregar(chave));
   const set = (patch: Partial<Rascunho>) => setS((r) => ({ ...r, ...patch }));
   const [erro, setErro] = useState("");
+  /** Level 1: the partner who creates the company declares to be. */
+  const [escolha, escolher] = useState<Escolha>(null);
   const [editando, setEditando] = useState<number | null>(null);
   const [hoje] = useState(hojeBR);
   const action = useAction();
@@ -306,7 +310,14 @@ export function PrimeirosPassos() {
           return;
         }
       }
-      await navigate({ to: "/dashboard" });
+      // Partners left to invite: the optional last step, else the panel.
+      const convidar =
+        hasPermission(role, { invitation: ["create"] }) &&
+        (await client.socios.convidaveis().then(
+          (r) => r.pessoas.length > 0,
+          () => false,
+        ));
+      await navigate({ to: convidar ? "/convidar-socios" : "/dashboard" });
     }, "Não foi possível salvar. Tente de novo.");
   }
 
@@ -337,6 +348,13 @@ export function PrimeirosPassos() {
       ).id;
       const nova = { id: criada.current };
       unwrap(await org.setActive({ organizationId: nova.id }));
+      // The answer to "Qual destes sócios é você?", a declaration against
+      // the QSA the company kept. Never blocks the step.
+      if (escolha !== null)
+        await client.socios
+          .declarar({ ordem: escolha === "nao" ? null : escolha })
+          .catch(() => {});
+      escolher(null);
       // Size and CNAE pre-select the band, unless bills were set already.
       const j = faixaSugerida(d);
       const semear = j !== null && !s.semeado;
@@ -553,7 +571,13 @@ export function PrimeirosPassos() {
               <EtapaEmpresa
                 cnpj={s.cnpj}
                 dados={s.dados}
-                mudar={(cnpj, dados) => set({ cnpj, dados })}
+                socios={s.socios}
+                escolha={escolha}
+                escolher={escolher}
+                mudar={(cnpj, dados, socios = []) => {
+                  set({ cnpj, dados, socios });
+                  if (cnpj !== s.cnpj || !socios.length) escolher(null);
+                }}
                 confirmar={criarEmpresa}
                 voltar={() => go("boas-vindas")}
                 busy={action.busy}
