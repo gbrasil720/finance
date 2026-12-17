@@ -97,6 +97,7 @@ export function PrimeirosPassos() {
   const [erro, setErro] = useState("");
   /** Level 1: the partner who creates the company declares to be. */
   const [escolha, escolher] = useState<Escolha>(null);
+  const [exigeCertificado, exigirCertificado] = useState(false);
   const [editando, setEditando] = useState<number | null>(null);
   const [hoje] = useState(hojeBR);
   const action = useAction();
@@ -337,15 +338,20 @@ export function PrimeirosPassos() {
         codigoMunicipio: d.codigoMunicipio,
       };
       // A retry after a failure past this point reuses the same company.
-      criada.current ??= unwrap(
-        await org.create({
+      if (!criada.current) {
+        const r = await org.create({
           name: nome,
           slug: `${slugify(nome) || "empresa"}-${crypto.randomUUID().slice(0, 6)}`,
           ...(s.cnpj ? { cnpj: s.cnpj } : {}),
           ...(d.regime ? { regimeTributario: d.regime } : {}),
           ...Object.fromEntries(Object.entries(fiscal).filter(([, v]) => v)),
-        }),
-      ).id;
+        });
+        // Another account has this CNPJ: the certificate's path.
+        if (r.error?.code === "CNPJ_EXIGE_CERTIFICADO")
+          return exigirCertificado(true);
+        criada.current = unwrap(r).id;
+        exigirCertificado(false);
+      }
       const nova = { id: criada.current };
       unwrap(await org.setActive({ organizationId: nova.id }));
       // The answer to "Qual destes sócios é você?", a declaration against
@@ -570,8 +576,10 @@ export function PrimeirosPassos() {
                 mudar={(cnpj, dados, socios = []) => {
                   set({ cnpj, dados, socios });
                   if (cnpj !== s.cnpj || !socios.length) escolher(null);
+                  if (cnpj !== s.cnpj) exigirCertificado(false);
                 }}
                 confirmar={criarEmpresa}
+                exigeCertificado={exigeCertificado}
                 voltar={() => go("boas-vindas")}
                 busy={action.busy}
                 feedback={action.feedback}

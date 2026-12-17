@@ -13,9 +13,10 @@ import {
   useState,
 } from "react";
 import { client } from "@/utils/orpc";
-import { friendlyError } from "../company/common";
+import { friendlyError, MSG_CNPJ_CERTIFICADO } from "../company/common";
 import { mask } from "../company/company";
-import { CompanyIcon } from "../company/icons";
+import { PainelConfirmacao } from "../company/confirmacao";
+import { CompanyIcon, Statement } from "../company/icons";
 import { Arrow, Back } from "./comum";
 import { arrive, reduced } from "./motion";
 import { type DadosEmpresa, type SocioRascunho, semDados } from "./rascunho";
@@ -95,6 +96,7 @@ export function EtapaEmpresa({
   voltar,
   busy,
   feedback,
+  exigeCertificado = false,
 }: {
   cnpj: string;
   dados: DadosEmpresa | null;
@@ -110,7 +112,13 @@ export function EtapaEmpresa({
   voltar: () => void;
   busy: boolean;
   feedback: ReactNode;
+  /**
+   * Creating the company asked for the certificate: another account has
+   * this CNPJ. Said neutrally, never that it is a customer.
+   */
+  exigeCertificado?: boolean;
 }) {
+  const [painel, setPainel] = useState(false);
   const [modo, setModo] = useState<Modo>(dados ? "conferir" : "vazio");
   const [aviso, setAviso] = useState("");
   /** "saindo": the search fades out; "chegando": the answer comes in. */
@@ -236,7 +244,72 @@ export function EtapaEmpresa({
   );
 
   let corpo: ReactNode;
-  if (modo === "buscando") {
+  if (exigeCertificado && modo === "conferir") {
+    corpo = (
+      <>
+        <h1>
+          Qual é o CNPJ <em>da sua empresa?</em>
+        </h1>
+        <label>
+          CNPJ
+          <input readOnly value={mask(cnpj)} />
+        </label>
+        <div className="empresa-linha">
+          <span className="tile">
+            <CompanyIcon />
+          </span>
+          <span>
+            <b>{d.razaoSocial || d.nomeFantasia}</b>
+            <small>{mask(cnpj)}</small>
+          </span>
+        </div>
+        <hr />
+        <p className="note">{MSG_CNPJ_CERTIFICADO}</p>
+        {feedback}
+        <button
+          type="button"
+          className="metodo"
+          onClick={() => setPainel(true)}
+        >
+          <span className="tile">
+            <Statement />
+          </span>
+          <span className="grow">
+            Certificado digital (e-CNPJ)
+            <small>Arquivo .pfx ou .p12</small>
+          </span>
+          <Arrow />
+        </button>
+        <div className="actions">
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              mudar("", null);
+              ir("vazio");
+            }}
+          >
+            Informar outro CNPJ
+          </button>
+        </div>
+        <PainelConfirmacao
+          aberto={painel}
+          fechar={() => setPainel(false)}
+          comecarNoArquivo
+          pedir={() => client.confirmacao.desafioCadastro({ cnpj })}
+          enviar={(a) => client.confirmacao.certificadoCadastro(a)}
+          sucesso={{
+            texto: `O certificado digital corresponde ao CNPJ da ${d.razaoSocial || d.nomeFantasia}.`,
+            botao: "Criar minha empresa",
+          }}
+          concluir={() => {
+            setPainel(false);
+            confirmar();
+          }}
+        />
+      </>
+    );
+  } else if (modo === "buscando") {
     corpo = (
       <>
         <div role="status">
