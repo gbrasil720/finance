@@ -50,7 +50,7 @@ export async function loadApp(url: string) {
   }) => {
     await provar(args.headers, args.body.cnpj);
     return auth.api.createOrganization(args as never);
-  }) as typeof auth.api.createOrganization;
+  }) as unknown as typeof auth.api.createOrganization;
 
   const { conviteSocio } = await import("@gestor-financeiro/db/schema/socios");
   const { invitation } = await import("@gestor-financeiro/db/schema/auth");
@@ -81,7 +81,7 @@ export async function loadApp(url: string) {
           set: { aceiteEm: new Date() },
         });
     return auth.api.acceptInvitation(args as never);
-  }) as typeof auth.api.acceptInvitation;
+  }) as unknown as typeof auth.api.acceptInvitation;
 
   const mod = {
     aceitarConvite,
