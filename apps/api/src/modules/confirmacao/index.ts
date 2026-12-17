@@ -24,7 +24,7 @@ import { withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { produtos } from "@gestor-financeiro/payments/lib/abacatepay";
 import { ORPCError } from "@orpc/server";
-import { and, eq, gt, lt, ne } from "drizzle-orm";
+import { and, eq, gt, lt } from "drizzle-orm";
 import { z } from "zod";
 import {
   orgProcedure,
@@ -172,7 +172,7 @@ export const confirmacaoModule = {
             and(
               eq(erpConexao.organizationId, context.organizationId),
               eq(erpConexao.erp, "bling"),
-              ne(erpConexao.status, "pendente"),
+              eq(erpConexao.status, "conectada"),
             ),
           ))
         ? ("conectado" as const)

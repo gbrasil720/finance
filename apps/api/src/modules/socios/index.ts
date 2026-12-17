@@ -170,10 +170,14 @@ async function criarComLink(
     );
   } catch (e) {
     // Never leave a Better Auth invitation without its secret behind.
-    await auth.api.cancelInvitation({
-      headers: new Headers(context.headers),
-      body: { invitationId: convite.id },
-    });
+    await auth.api
+      .cancelInvitation({
+        headers: new Headers(context.headers),
+        body: { invitationId: convite.id },
+      })
+      .catch((c) =>
+        console.error(`[convite] ${convite.id} sem segredo, não cancelado`, c),
+      );
     throw e;
   }
   return { id: convite.id, link: linkConvite(convite.id, token) };

@@ -330,8 +330,13 @@ export function ConfirmacaoEmpresa({ empresa }: { empresa: string }) {
     queryFn: () => client.confirmacao.status(),
   });
   const fechar = () => definir(null);
-  // Shown while it loads, so the options do not move under the pointer.
-  const erp = status.data ? status.data.erp : "conectar";
+  // Shown while it loads, so the options do not move under the pointer;
+  // not when the status fails (the plan may not have it).
+  const erp = status.data
+    ? status.data.erp
+    : status.isError
+      ? null
+      : "conectar";
   return (
     <PainelConfirmacao
       aberto={motivo !== null}
