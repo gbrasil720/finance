@@ -20,7 +20,7 @@ describe.skipIf(!url)("multi-tenancy", () => {
     mod = await loadApp(url!);
     a = await signUp(`a${run}@teste.dev`);
     b = await signUp(`b${run}@teste.dev`);
-    orgA = (await mod.auth.api.createOrganization({
+    orgA = (await mod.criarEmpresa({
       headers: a,
       body: {
         name: "Empresa A",
@@ -29,7 +29,7 @@ describe.skipIf(!url)("multi-tenancy", () => {
         regimeTributario: "simples",
       },
     }))!.id;
-    orgB = (await mod.auth.api.createOrganization({
+    orgB = (await mod.criarEmpresa({
       headers: b,
       body: {
         name: "Empresa B",
@@ -42,7 +42,7 @@ describe.skipIf(!url)("multi-tenancy", () => {
 
   test("rejects invalid CNPJ and regime", async () => {
     await expect(
-      mod.auth.api.createOrganization({
+      mod.criarEmpresa({
         headers: a,
         body: {
           name: "X",
@@ -53,7 +53,7 @@ describe.skipIf(!url)("multi-tenancy", () => {
       }),
     ).rejects.toThrow(/CNPJ/);
     await expect(
-      mod.auth.api.createOrganization({
+      mod.criarEmpresa({
         headers: a,
         body: {
           name: "X",
@@ -73,7 +73,7 @@ describe.skipIf(!url)("multi-tenancy", () => {
     );
     expect(rowsA.length).toBeGreaterThan(0);
     expect(rowsA.every((r) => r.organizationId === orgA)).toBe(true);
-    expect(rowsA[0]?.action).toBe("criar");
+    expect(rowsA.map((r) => r.action)).toContain("criar");
   });
 
   test("RLS blocks cross-tenant reads and writes", async () => {
@@ -100,7 +100,7 @@ describe.skipIf(!url)("multi-tenancy", () => {
   });
 
   test("leitor cannot see audit; role change is audited with actor", async () => {
-    const inv = await mod.auth.api.createInvitation({
+    const inv = await mod.convidar({
       headers: a,
       body: {
         email: `b${run}@teste.dev`,
@@ -108,7 +108,7 @@ describe.skipIf(!url)("multi-tenancy", () => {
         organizationId: orgA,
       },
     });
-    await mod.auth.api.acceptInvitation({
+    await mod.aceitarConvite({
       headers: b,
       body: { invitationId: inv.id },
     });

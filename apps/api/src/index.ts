@@ -1,3 +1,4 @@
+import { MSG_NAO_CONFIRMADA } from "@gestor-financeiro/auth/confirmacao";
 import {
   hasPermission,
   type Permissions,
@@ -176,5 +177,26 @@ export const exige = (recurso: Recurso) =>
         message: `Recurso fora do plano ${context.plano.nome}`,
       });
     }
+    return next();
+  });
+
+/**
+ * Sensitive actions (inviting, the tax files, API keys and webhooks) wait
+ * until someone confirms the company. `data.confirmar` tells the web app to
+ * open the confirmation panel.
+ */
+export function exigirConfirmada(empresa: { confirmacao: unknown }) {
+  if (!empresa.confirmacao) {
+    throw new ORPCError("FORBIDDEN", {
+      message: MSG_NAO_CONFIRMADA,
+      data: { confirmar: true },
+    });
+  }
+}
+
+export const confirmada = os
+  .$context<{ empresa: { confirmacao: unknown } }>()
+  .middleware(({ context, next }) => {
+    exigirConfirmada(context.empresa);
     return next();
   });

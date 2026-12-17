@@ -7,6 +7,7 @@ import { type ReactNode, useState } from "react";
 import { authClient } from "@/features/auth/lib/auth-client";
 import { mensagemTransitoria, sessaoExpirada } from "@/utils/erros";
 import "../landing/landing.css";
+import { exigiuConfirmacao } from "./pedido-confirmacao";
 import "./workspace.css";
 export const org = authClient.organization;
 const messages: Record<string, string> = {
@@ -66,6 +67,10 @@ const GENERIC = "Não foi possível concluir a solicitação.";
 /** Error with a message that is safe and useful to show the user. */
 export class UserError extends Error {}
 
+/** Creating a company whose CNPJ another account has: the certificate's path. */
+export const MSG_CNPJ_CERTIFICADO =
+  "Para continuar com este CNPJ, confirme que você representa a empresa com o certificado digital.";
+
 export function friendlyError(error: unknown): string | undefined {
   if (error instanceof UserError) return error.message;
   const transitoria = mensagemTransitoria(error);
@@ -115,6 +120,8 @@ export function useAction() {
       await fn();
     } catch (error) {
       if (sessaoExpirada(error)) entrarDeNovo();
+      // The confirmation panel opens and says why: no alert besides it.
+      if (exigiuConfirmacao(error)) return;
       // Specific reason when we know it; the caller's message otherwise.
       const known = friendlyError(error);
       fail(known && known !== GENERIC ? known : message);

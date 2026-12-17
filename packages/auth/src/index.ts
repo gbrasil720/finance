@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getCurrentAuthContext } from "@better-auth/core/context";
 import { db } from "@gestor-financeiro/db";
 import * as schema from "@gestor-financeiro/db/schema/auth";
@@ -21,6 +22,17 @@ import {
   normalizeCnpj,
   regimesTributarios,
 } from "./cnpj";
+import {
+  cnpjDeOutraConta,
+  confirmacaoDaEmpresa,
+  confirmarEmpresa,
+  consumirProva,
+  desfazerConfirmacao,
+  MSG_CNPJ_CERTIFICADO,
+  MSG_NAO_CONFIRMADA,
+  provaValida,
+} from "./confirmacao";
+import { MSG_MUITAS_TENTATIVAS, permitirTentativa } from "./limite";
 import { ac, podeConceder, roles } from "./permissions";
 import { planoDaEmpresa } from "./plano-empresa";
 
@@ -48,6 +60,71 @@ async function conferirConcessao(
       message: "Você só pode conceder um perfil igual ou menor que o seu.",
     });
   }
+}
+
+/**
+ * Set only by our own server code (criarComLink in the API), around
+ * auth.api.createInvitation: an invitation is born with its link's secret.
+ * Never reachable from a request, so a client cannot set it.
+ */
+export const conviteComLink = new AsyncLocalStorage<true>();
+
+function exigirConviteComLink() {
+  if (!conviteComLink.getStore())
+    throw new APIError("FORBIDDEN", {
+      message: "Convide pela página Usuários.",
+      code: "CONVITE_SO_COM_LINK",
+    });
+}
+
+/** Inviting anyone waits until someone confirms the company. */
+async function exigirConfirmada(organizationId: string) {
+  if (!(await confirmacaoDaEmpresa(organizationId)))
+    throw new APIError("FORBIDDEN", {
+      message: MSG_NAO_CONFIRMADA,
+      code: "EMPRESA_NAO_CONFIRMADA",
+    });
+}
+
+/**
+ * A CNPJ another account confirmed takes a certificate check first
+ * (confirmacao.certificado without a company): the company is then this
+ * person's own, born confirmed. Never says whether the other one exists.
+ */
+async function conferirCnpjLivre(
+  cnpj: string | null | undefined,
+  userId: string,
+  exceto?: string,
+) {
+  if (!cnpj) return;
+  // Bounds probing which CNPJs are taken (and the work behind it).
+  if (!permitirTentativa(`cnpj:${userId}`, 20))
+    throw new APIError("TOO_MANY_REQUESTS", { message: MSG_MUITAS_TENTATIVAS });
+  if (!(await cnpjDeOutraConta(cnpj, userId, exceto))) return;
+  if (await provaValida(userId, cnpj)) return;
+  throw new APIError("FORBIDDEN", {
+    message: MSG_CNPJ_CERTIFICADO,
+    code: "CNPJ_EXIGE_CERTIFICADO",
+  });
+}
+
+/** The certificate check made before creating: the company is confirmed. */
+async function aplicarProva(
+  organizationId: string,
+  cnpj: string,
+  userId: string,
+) {
+  const prova = await consumirProva(userId, cnpj);
+  if (!prova) return;
+  await confirmarEmpresa(organizationId, cnpj, "certificado", userId);
+  await audit({
+    organizationId,
+    userId,
+    action: "confirmar",
+    entity: "empresa",
+    entityId: organizationId,
+    data: { metodo: "certificado", cnpj, certificado: prova.certificado },
+  });
 }
 
 /** User who triggered the current better-auth endpoint (hooks only get the target). */
@@ -124,6 +201,11 @@ async function deliver(input: {
   await sendEmail(email);
 }
 
+/**
+ * Better Auth's invitation e-mail: never used. Every invitation carries a
+ * secret in its link (convites.criar, socios.convidar), which this hook
+ * does not know.
+ */
 async function sendInvitationEmail(data: {
   id: string;
   email: string;
@@ -132,17 +214,31 @@ async function sendInvitationEmail(data: {
   inviter: { user: { name: string } };
   invitation: { id: string };
 }) {
-  // A partner invitation is never e-mailed: its link carries a secret only
-  // the admin who generated it has (socios.convidar).
-  if ((data.invitation as { socio?: boolean }).socio) return;
-  const link = `${env.CORS_ORIGIN}/convite/${encodeURIComponent(data.id)}`;
+  void data;
+}
+
+/**
+ * The invitation e-mail with its secret link (convites.criar, after the
+ * secret exists; Better Auth's own e-mail would go out without it). Without
+ * RESEND_API_KEY in production nothing is sent: the admin copies the link.
+ */
+export async function enviarConvite(input: {
+  id: string;
+  email: string;
+  papel: string;
+  empresa: string;
+  quem: string;
+  link: string;
+}) {
+  if (!env.RESEND_API_KEY && env.NODE_ENV === "production") return false;
   await deliver({
-    to: data.email,
-    subject: `Convite para ${data.organization.name}`,
-    html: `<p>${escapeHtml(data.inviter.user.name)} convidou você para a empresa <strong>${escapeHtml(data.organization.name)}</strong> como ${escapeHtml(data.role)}.</p><p><a href="${escapeHtml(link)}">Aceitar convite</a></p>`,
-    link,
-    idempotencyKey: `invite-${data.id}`,
+    to: input.email,
+    subject: `Convite para ${input.empresa}`,
+    html: `<p>${escapeHtml(input.quem)} convidou você para a empresa <strong>${escapeHtml(input.empresa)}</strong> como ${escapeHtml(input.papel)}.</p><p><a href="${escapeHtml(input.link)}">Aceitar convite</a></p>`,
+    link: input.link,
+    idempotencyKey: `invite-${input.id}-${input.link.slice(-8)}`,
   });
+  return true;
 }
 
 export function createAuth() {
@@ -157,6 +253,9 @@ export function createAuth() {
       // Covers resend too: Better Auth resends before beforeCreateInvitation.
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/organization/invite-member") return;
+        // Only through convite.criar / socios.convidar: an invitation
+        // without its secret could never be accepted, and holds a seat.
+        exigirConviteComLink();
         const session = await getSessionFromCtx(ctx);
         const org =
           ctx.body?.organizationId ?? session?.session.activeOrganizationId;
@@ -173,6 +272,7 @@ export function createAuth() {
             message: "Assinatura inativa: assine um plano para convidar",
           });
         }
+        if (membro) await exigirConfirmada(org);
       }),
     },
     emailAndPassword: {
@@ -272,6 +372,15 @@ export function createAuth() {
               contadorCodigoMunicipio: { type: "string", required: false },
               contaContabilReceita: { type: "string", required: false },
               contaContabilCompras: { type: "string", required: false },
+              // Written by the server only (confirmacao.ts): read here so the
+              // company switcher can show how and when it was confirmed.
+              confirmacaoMetodo: {
+                type: "string",
+                required: false,
+                input: false,
+              },
+              confirmadaEm: { type: "date", required: false, input: false },
+              confirmadaCnpj: { type: "string", required: false, input: false },
             },
           },
           invitation: {
@@ -290,6 +399,8 @@ export function createAuth() {
           // ponytail: check-then-insert outside a lock; two parallel invites can
           // reserve one seat too many, and membershipLimit still caps members.
           beforeCreateInvitation: async ({ invitation, inviter }) => {
+            exigirConviteComLink();
+            await exigirConfirmada(invitation.organizationId);
             await conferirConcessao(
               invitation.organizationId,
               inviter.id,
@@ -316,21 +427,32 @@ export function createAuth() {
               });
             }
           },
-          beforeCreateOrganization: async ({ organization }) => ({
-            data: { ...organization, ...checkEmpresa(organization) },
-          }),
-          beforeUpdateOrganization: async ({ organization, member }) => {
+          beforeCreateOrganization: async ({ organization, user }) => {
             const data = checkEmpresa(organization);
+            await conferirCnpjLivre(data.cnpj, user.id);
+            return { data: { ...organization, ...data } };
+          },
+          beforeUpdateOrganization: async ({ organization, member, user }) => {
+            const data = checkEmpresa(organization);
+            const [atual] = await db
+              .select({
+                cnpj: schema.organization.cnpj,
+                regime: schema.organization.regimeTributario,
+              })
+              .from(schema.organization)
+              .where(eq(schema.organization.id, member.organizationId));
+            // A new CNPJ follows the creation rule (and undoes a confirmation
+            // of the old one: confirmacaoDe compares them).
+            const novoCnpj = !!data.cnpj && data.cnpj !== atual?.cnpj;
+            if (data.cnpj && novoCnpj)
+              await conferirCnpjLivre(
+                data.cnpj,
+                user.id,
+                member.organizationId,
+              );
             // Blank only fills in later: a CNPJ or regime once set stays
             // (the ERP import and the tax files depend on them).
             if (data.cnpj === null || data.regimeTributario === null) {
-              const [atual] = await db
-                .select({
-                  cnpj: schema.organization.cnpj,
-                  regime: schema.organization.regimeTributario,
-                })
-                .from(schema.organization)
-                .where(eq(schema.organization.id, member.organizationId));
               if (data.cnpj === null && atual?.cnpj)
                 throw new APIError("BAD_REQUEST", {
                   message:
@@ -342,6 +464,9 @@ export function createAuth() {
                     "Escolha o regime tributário: ele não pode ficar em branco.",
                 });
             }
+            // After the checks, so a refused change keeps the confirmation.
+            // A, then B, then A again does not bring it back without proof.
+            if (novoCnpj) await desfazerConfirmacao(member.organizationId);
             return { data: { ...organization, ...data } };
           },
           beforeUpdateMemberRole: async ({ member, newRole }) => {
@@ -390,9 +515,13 @@ export function createAuth() {
               entityId: organization.id,
               data: { name: organization.name, cnpj: organization.cnpj },
             });
+            if (organization.cnpj)
+              await aplicarProva(organization.id, organization.cnpj, user.id);
           },
           afterUpdateOrganization: async ({ organization, user }) => {
             if (!organization) return;
+            if (organization.cnpj)
+              await aplicarProva(organization.id, organization.cnpj, user.id);
             await audit({
               organizationId: organization.id,
               userId: user.id,
@@ -462,10 +591,11 @@ export function createAuth() {
               data: { email: invitation.email, role: invitation.role },
             });
           },
-          // A partner invitation is accepted only through convite.aceitar,
-          // which needs the secret of the link the admin copied: whoever
-          // signs up with the invited e-mail without it is refused. The
-          // profile is the one the admin gave (podeConceder on creation).
+          // Every invitation is accepted only through convite.aceitar,
+          // which needs the secret of its link (e-mailed, or copied by the
+          // admin): whoever signs up with the invited e-mail without it is
+          // refused. The profile is the one the admin gave (podeConceder on
+          // creation).
           beforeAcceptInvitation: async ({ invitation }) => {
             const [c] = await withTenant(invitation.organizationId, (tx) =>
               tx
@@ -473,10 +603,7 @@ export function createAuth() {
                 .from(conviteSocio)
                 .where(eq(conviteSocio.invitationId, invitation.id)),
             );
-            // Marked on creation: refused even before convite_socio exists.
-            const socio =
-              (invitation as { socio?: boolean }).socio === true || !!c;
-            if (socio && !c?.aceiteEm)
+            if (!c?.aceiteEm)
               throw new APIError("FORBIDDEN", {
                 message: "Abra o link do convite para aceitá-lo.",
               });

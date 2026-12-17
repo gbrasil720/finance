@@ -208,7 +208,8 @@ export const guiasErp: GuiaErp[] = [
         texto: [
           "Em Escopos, marque Clientes e Fornecedores, Contas a Pagar e Contas a Receber.",
           "Marque Categorias Receitas e Despesas para trazer a categoria de cada conta.",
-          "Se você tem o add-on Fiscal, marque também Notas Fiscais e Notas de Entrada para importar NF-e emitidas e de entrada.",
+          "Marque Notas Fiscais: uma NF-e emitida pelo Bling com o CNPJ da empresa confirma a empresa no Konto.",
+          "Se você tem o add-on Fiscal, marque também Notas de Entrada para importar NF-e emitidas e de entrada.",
           "Abra Contas a Pagar e Contas a Receber e marque também Baixar Contas a Pagar e Baixar Contas a Receber: é assim que o Konto devolve as baixas.",
           "Marque Borderôs e, dentro dele, Exclusão de Borderô: assim o Konto desfaz no Bling uma baixa estornada aqui. Sem ela, o Konto avisa e você estorna no Bling.",
           "Clique em Adicionar e salve o aplicativo. Se mudar as permissões depois, o Bling cancela a autorização: volte aqui e clique em Autorizar de novo.",

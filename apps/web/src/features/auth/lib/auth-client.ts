@@ -59,6 +59,13 @@ export const authClient = createAuthClient({
             contadorCodigoMunicipio: { type: "string", required: false },
             contaContabilReceita: { type: "string", required: false },
             contaContabilCompras: { type: "string", required: false },
+            confirmacaoMetodo: {
+              type: "string",
+              required: false,
+              input: false,
+            },
+            confirmadaEm: { type: "date", required: false, input: false },
+            confirmadaCnpj: { type: "string", required: false, input: false },
           },
         },
       },

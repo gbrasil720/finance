@@ -1669,23 +1669,49 @@
   margin: 28px 0 12px;
 }
 .onb .socios {
-  gap: 0;
-  border-top: 1px solid var(--rule);
+  gap: 12px;
 }
 .onb .socios label {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--rule);
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: white;
   cursor: pointer;
   font-size: 16px;
+  font-weight: 550;
 }
-.onb .socios small {
+.onb .socios label:has([data-checked]) {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.onb .socios .grow {
+  flex: 1;
+  min-width: 0;
+}
+.onb :is(.socios, .socio-card) .avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  background: #e5ebe9;
+  font-size: 14px;
+  font-weight: 600;
+}
+.onb :is(.socios, .socio-card) .avatar svg {
+  width: 20px;
+  height: 20px;
+}
+.onb :is(.socios, .socio-card) small {
   display: block;
   margin-top: 2px;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 400;
+  color: #526572;
 }
 .onb [data-slot="radio-group-item"] {
   width: 18px;
@@ -1783,4 +1809,69 @@
   .onb #socios .grade {
     grid-template-columns: 1fr;
   }
+}
+
+/* The partner an accepted invitation was made for. */
+.onb .socio-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: white;
+  font-size: 16px;
+  font-weight: 550;
+}
+.onb .socio-card .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A CNPJ that takes the certificate: the company line and the method. */
+.onb #company .empresa-linha {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.onb #company :is(.empresa-linha, .metodo) small {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 400;
+  color: #526572;
+}
+.onb #company .tile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 9px;
+  background: #f1f2ec;
+}
+.onb #company hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 20px 0 8px;
+}
+.onb #company .metodo {
+  justify-content: flex-start;
+  gap: 14px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 14px;
+  text-align: left;
+}
+.onb #company .metodo .grow {
+  flex: 1;
+  min-width: 0;
+}
+.onb #content .actions.escolha {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.onb #content .actions.escolha button {
+  padding-inline: 10px;
 }

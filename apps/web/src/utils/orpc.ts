@@ -6,6 +6,7 @@ import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { entrarDeNovo, friendlyError } from "@/features/company/common";
+import { exigiuConfirmacao } from "@/features/company/pedido-confirmacao";
 import {
   ErroHttp,
   esperaConsulta,
@@ -43,6 +44,7 @@ export function createQueryClient() {
     mutationCache: new MutationCache({
       onError: (error) => {
         if (sessaoExpirada(error)) entrarDeNovo();
+        exigiuConfirmacao(error);
       },
     }),
   });

@@ -10,7 +10,7 @@
 // E2E_SHOTS=dir also saves a screenshot of every screen.
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { brasilApiMock } from "./brasilapi-mock";
+import { brasilApiMock, mascara, novoCnpj } from "./brasilapi-mock";
 
 const app = process.env.E2E_APP_URL;
 const log = process.env.E2E_SERVER_LOG;
@@ -31,7 +31,7 @@ async function shot(page: Page, width: number, name: string, settle = 900) {
 }
 
 async function verificationLink(email: string) {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     const line = readFileSync(log as string, "utf8")
       .split("\n")
       .findLast((l) => l.includes(`[email] ${email}:`));
@@ -123,7 +123,8 @@ for (const [width, height] of [
 
     // Without a QSA: the registry shows whole, no partner question
     // (socios.spec.ts covers those).
-    await cnpj.fill("12.345.678/0004-38");
+    // A fresh base: every account registers its own CNPJ.
+    await cnpj.fill(mascara(novoCnpj("0004")));
     const inicio = Date.now();
     await page.getByRole("button", { name: "Buscar empresa" }).click();
     if (!calmo) {

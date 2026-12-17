@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { auth } from "@gestor-financeiro/auth";
+import { auth, conviteComLink, enviarConvite } from "@gestor-financeiro/auth";
 import {
   hasPermission,
   podeConceder,
@@ -17,12 +17,13 @@ import {
   membroSocio,
   socio,
 } from "@gestor-financeiro/db/schema/socios";
-import { type Tx, withTenant } from "@gestor-financeiro/db/tenant";
+import { recordAudit, type Tx, withTenant } from "@gestor-financeiro/db/tenant";
 import { env } from "@gestor-financeiro/env/server";
 import { ORPCError } from "@orpc/server";
 import { and, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import {
+  confirmada,
   orgProcedure,
   orgSemTransacao,
   permitir,
@@ -123,17 +124,80 @@ async function conviteValido(id: string, email: string) {
 }
 
 /**
- * A partner invitation needs the secret of its link: whoever signs up with
- * the invited e-mail without the link gets the same answer as for no
- * invitation. Undefined: not a partner invitation.
+ * Every invitation needs the secret of its link: whoever signs up with the
+ * invited e-mail without the link gets the same answer as for no invitation.
  */
 async function doLink(tx: Tx, id: string, t: string | undefined) {
   const [cs] = await tx
     .select()
     .from(conviteSocio)
     .where(eq(conviteSocio.invitationId, id));
-  if (cs && (!t || hash(t) !== cs.tokenHash)) throw naoExiste();
+  if (!cs || !t || hash(t) !== cs.tokenHash) throw naoExiste();
   return cs;
+}
+
+type CtxConvite = {
+  headers: Record<string, string>;
+  organizationId: string;
+};
+
+/**
+ * A Better Auth invitation plus the secret of its link (convite_socio keeps
+ * its hash; `socioId` null for an invitation that is not a partner's).
+ * Better Auth's hooks check the profile, the plan and the confirmation.
+ */
+async function criarComLink(
+  context: CtxConvite,
+  body: { email: string; role: RoleName; socio?: boolean },
+  socioId: string | null,
+) {
+  // The hooks refuse any invitation made outside this marker.
+  const convite = await conviteComLink.run(true, () =>
+    auth.api.createInvitation({
+      headers: new Headers(context.headers),
+      body,
+    }),
+  );
+  const token = randomBytes(24).toString("base64url");
+  try {
+    await withTenant(context.organizationId, (tx) =>
+      tx.insert(conviteSocio).values({
+        invitationId: convite.id,
+        organizationId: context.organizationId,
+        socioId,
+        tokenHash: hash(token),
+      }),
+    );
+  } catch (e) {
+    // Never leave a Better Auth invitation without its secret behind.
+    await auth.api
+      .cancelInvitation({
+        headers: new Headers(context.headers),
+        body: { invitationId: convite.id },
+      })
+      .catch((c) =>
+        console.error(`[convite] ${convite.id} sem segredo, não cancelado`, c),
+      );
+    throw e;
+  }
+  return { id: convite.id, link: linkConvite(convite.id, token) };
+}
+
+/** A pending invitation of the active company. */
+async function pendente(organizationId: string, id: string) {
+  const [c] = await db
+    .select()
+    .from(invitation)
+    .where(
+      and(
+        eq(invitation.id, id),
+        eq(invitation.organizationId, organizationId),
+        eq(invitation.status, "pending"),
+        gt(invitation.expiresAt, new Date()),
+      ),
+    );
+  if (!c) throw naoExiste();
+  return c;
 }
 
 export const sociosModule = {
@@ -207,6 +271,7 @@ export const sociosModule = {
    */
   convidar: orgSemTransacao
     .use(permitir({ invitation: ["create"] }))
+    .use(confirmada)
     .input(
       z.object({
         convites: z
@@ -253,35 +318,13 @@ export const sociosModule = {
       for (const c of input.convites) {
         // Again: a parallel call may have invited them meanwhile.
         if (!(await livre(c.socioId))) throw ocupado();
-        const convite = await auth.api.createInvitation({
-          headers: new Headers(context.headers),
-          // Marked from the start: never e-mailed, never accepted without
-          // the link, whatever happens to the row below.
-          body: { email: c.email, role: c.papel, socio: true },
-        });
-        const token = randomBytes(24).toString("base64url");
-        try {
-          await withTenant(context.organizationId, (tx) =>
-            tx.insert(conviteSocio).values({
-              invitationId: convite.id,
-              organizationId: context.organizationId,
-              socioId: c.socioId,
-              tokenHash: hash(token),
-            }),
-          );
-        } catch (e) {
-          // Never leave a Better Auth invitation without its secret behind.
-          await auth.api.cancelInvitation({
-            headers: new Headers(context.headers),
-            body: { invitationId: convite.id },
-          });
-          throw e;
-        }
-        links.push({
-          ...c,
-          id: convite.id,
-          link: linkConvite(convite.id, token),
-        });
+        // Marked as a partner's: never e-mailed (the admin copies it).
+        const convite = await criarComLink(
+          context,
+          { email: c.email, role: c.papel, socio: true },
+          c.socioId,
+        );
+        links.push({ ...c, ...convite });
       }
       return links;
     }),
@@ -331,6 +374,79 @@ export const sociosModule = {
 
 export const conviteModule = {
   /**
+   * An invitation with a secret link. E-mailed when e-mail is set up; the
+   * admin can always copy the link (no e-mail in production without
+   * RESEND_API_KEY: then nothing is sent, and no error).
+   */
+  criar: orgSemTransacao
+    .use(permitir({ invitation: ["create"] }))
+    .use(confirmada)
+    .input(z.object({ email: z.email("Confira o e-mail.").max(254), papel }))
+    .handler(async ({ context, input }) => {
+      if (!podeConceder(context.member.role, input.papel)) {
+        throw new ORPCError("FORBIDDEN", {
+          message: "Você só pode conceder um perfil igual ou menor que o seu.",
+        });
+      }
+      const c = await criarComLink(
+        context,
+        { email: input.email, role: input.papel },
+        null,
+      );
+      const [org] = await db
+        .select({ name: organization.name })
+        .from(organization)
+        .where(eq(organization.id, context.organizationId));
+      const enviado = await enviarConvite({
+        id: c.id,
+        email: input.email,
+        papel: input.papel,
+        empresa: org?.name ?? "",
+        quem: context.session.user.name,
+        link: c.link,
+      }).catch((e) => {
+        // The invitation stands: the admin copies the link instead.
+        console.error(
+          `[convite] ${c.id}: e-mail não enviado: ${e instanceof Error ? e.message : e}`,
+        );
+        return false;
+      });
+      return { ...c, enviado };
+    }),
+
+  /**
+   * A new secret link for a pending invitation, to copy: only its hash was
+   * kept, so the old link stops working. A partner invitation keeps its
+   * partner.
+   */
+  novoLink: orgSemTransacao
+    .use(permitir({ invitation: ["create"] }))
+    .use(confirmada)
+    .input(z.object({ id: z.string().max(64) }))
+    .handler(async ({ context, input }) => {
+      const c = await pendente(context.organizationId, input.id);
+      const token = randomBytes(24).toString("base64url");
+      await withTenant(context.organizationId, async (tx) => {
+        // Invitations made before every link had a secret get one now.
+        await tx
+          .insert(conviteSocio)
+          .values({
+            invitationId: c.id,
+            organizationId: context.organizationId,
+            tokenHash: hash(token),
+          })
+          .onConflictDoUpdate({
+            target: conviteSocio.invitationId,
+            set: { tokenHash: hash(token), aceiteEm: null },
+          });
+        await log({ ...context, tx }, "novo-link", "convite", c.id, {
+          email: c.email,
+        });
+      });
+      return { link: linkConvite(c.id, token) };
+    }),
+
+  /**
    * The invitation as its recipient sees it before accepting: the company,
    * the profile and, for a partner invitation, the partner it was made for.
    * Only to the invited account, only while valid, and for a partner
@@ -355,31 +471,55 @@ export const conviteModule = {
           organizacao: org?.name ?? "",
           organizationId: c.organizationId,
           papel: c.role ?? "leitor",
-          deSocio: !!cs,
+          deSocio: c.socio || !!cs.socioId,
           socio: s ?? null,
         };
       });
     }),
 
   /**
-   * Accepts a partner invitation with its link's secret, through Better
-   * Auth: its hook refuses a partner invitation not marked here, and
-   * records the declaration of the invitation's partner.
+   * Accepts an invitation with its link's secret, through Better Auth: its
+   * hook refuses an invitation not marked here, and records the declaration
+   * of a partner invitation's partner, unless the person says they are not
+   * that partner (`souEu` false: accepted, nothing declared).
    */
   aceitar: protectedProcedure
-    .input(z.object({ id: z.string().max(64), t: z.string().max(64) }))
+    .input(
+      z.object({
+        id: z.string().max(64),
+        t: z.string().max(64),
+        souEu: z.boolean().default(true),
+      }),
+    )
     .handler(async ({ context, input }) => {
       const c = await conviteValido(input.id, context.session.user.email);
-      // Opens the accept hook's gate for this invitation, or closes it.
+      let socioId: string | null = null;
+      // Opens the accept hook's gate for this invitation, or closes it
+      // (giving the partner back when the acceptance fails).
       const marcar = (aceiteEm: Date | null) =>
         withTenant(c.organizationId, async (tx) => {
-          if (!(await doLink(tx, c.id, input.t))) throw naoExiste();
+          const cs = await doLink(tx, c.id, input.t);
+          if (aceiteEm) socioId = cs.socioId;
           await tx
             .update(conviteSocio)
-            .set({ aceiteEm })
+            .set({
+              aceiteEm,
+              socioId: aceiteEm && !input.souEu ? null : socioId,
+            })
             .where(eq(conviteSocio.invitationId, c.id));
         });
       await marcar(new Date());
+      if (!input.souEu && socioId)
+        await withTenant(c.organizationId, (tx) =>
+          recordAudit(tx, {
+            organizationId: c.organizationId,
+            userId: context.session.user.id,
+            action: "nao-socio",
+            entity: "convite",
+            entityId: c.id,
+            data: { socio: socioId },
+          }),
+        );
       const aceito = await auth.api
         .acceptInvitation({
           headers: new Headers(context.headers),

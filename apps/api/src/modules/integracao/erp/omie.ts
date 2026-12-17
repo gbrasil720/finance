@@ -273,6 +273,12 @@ export function omie(c: CredOmie, http: Http): Adaptador {
       return "Conectado ao Omie";
     },
 
+    // No emitiuNota: the API cannot tell a NF-e Omie sent from one whose XML
+    // was imported on the screen. ListarNFe ("Lista as NFes importadas") and
+    // info.cImpAPI only document imports by API, and compl/ide carry no
+    // origin or protocol (https://app.omie.com.br/api/v1/produtos/nfe/,
+    // https://app.omie.com.br/api/v1/produtos/nfconsultar/).
+
     async importar(pedido?: Pedido) {
       const truncados: string[] = [];
       const avisos: string[] = [];

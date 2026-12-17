@@ -11,6 +11,23 @@ import { centavosDe } from "./ofx";
  */
 export const CHAVE = /^[0-9A-Z]{44}$/;
 
+/**
+ * The issuer's CNPJ inside a NF-e (modelo 55) access key; null when the key
+ * is malformed or its check digit (modulo 11, letters as ASCII - 48) is
+ * wrong. Layout: cUF 2, AAMM 4, CNPJ 14, mod 2, série 3, nNF 9, tpEmis 1,
+ * cNF 8, cDV 1.
+ */
+export function emitenteDaChave(chave: string) {
+  if (!CHAVE.test(chave) || chave.slice(20, 22) !== "55") return null;
+  let soma = 0;
+  for (let i = 42, peso = 2; i >= 0; i--, peso = peso === 9 ? 2 : peso + 1)
+    soma += (chave.charCodeAt(i) - 48) * peso;
+  const resto = soma % 11;
+  return chave[43] === String(resto < 2 ? 0 : 11 - resto)
+    ? chave.slice(6, 20)
+    : null;
+}
+
 export type ItemNfe = {
   n: number;
   descricao: string;
@@ -404,4 +421,29 @@ export function ladoDaEmpresa(nfe: Nfe, cnpj: string) {
   if (nfe.emitente.documento === cnpj) return nfe.saida ? "saida" : "entrada";
   if (nfe.destinatario.documento === cnpj) return "entrada";
   return null;
+}
+
+/**
+ * The file is a NF-e this CNPJ issued: saída, production (tpAmb 1), with
+ * SEFAZ's authorization for this very key. Says nothing about who holds the
+ * file (every customer has a copy): the caller must know where it came from.
+ */
+export function nfeEmitidaPor(xml: string, chave: string, cnpj: string) {
+  if (emitenteDaChave(chave) !== cnpj) return false;
+  let lido: LeituraNfe;
+  try {
+    lido = lerNfe(xml);
+  } catch {
+    return false;
+  }
+  const prot = bloco(xml, "protNFe");
+  return (
+    lido.tipo === "nfe" &&
+    lido.nfe.chave === chave &&
+    lido.nfe.saida &&
+    lido.nfe.emitente.documento === cnpj &&
+    tag(bloco(xml, "ide"), "tpAmb") === "1" &&
+    tag(prot, "tpAmb") === "1" &&
+    tag(prot, "chNFe") === chave
+  );
 }

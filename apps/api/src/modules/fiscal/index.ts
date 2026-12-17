@@ -73,7 +73,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
-import { can, exige, orgProcedure } from "../../index";
+import { can, exige, exigirConfirmada, orgProcedure } from "../../index";
 import { achou, log, referencia } from "../helpers";
 import { limiteAprovacao } from "../pagar";
 import { brutoSql } from "../pagar/retencoes";
@@ -669,6 +669,8 @@ export const fiscalModule = {
           },
         });
       }
+      // After the missing data: a company without CNPJ cannot confirm yet.
+      exigirConfirmada(context.empresa);
       const texto =
         input.arquivo === "icms-ipi"
           ? efdIcmsIpi(
@@ -728,6 +730,7 @@ export const fiscalModule = {
         message: r.pendencias.join("; "),
         data: { pendencias: r.pendencias },
       });
+    exigirConfirmada(context.empresa);
     if (!r.eventos.length)
       throw new ORPCError("BAD_REQUEST", {
         message: "Nenhuma retenção na competência: não há o que enviar",

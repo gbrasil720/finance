@@ -17,12 +17,15 @@ export function Select({
   "aria-label": label,
   onValueChange,
   icon,
+  trailing,
   popupClassName,
   ...props
 }: Omit<Primitive.Root.Props<string>, "onValueChange" | "items"> & {
   placeholder?: string;
   /** Leading glyph, kept when the trigger is too narrow for the value. */
   icon?: ReactNode;
+  /** After the value, before the chevron (a status mark). */
+  trailing?: ReactNode;
   popupClassName?: string;
   "aria-label"?: string;
   onValueChange?: (value: string) => void;
@@ -46,6 +49,7 @@ export function Select({
       >
         {icon}
         <Primitive.Value placeholder={placeholder} />
+        {trailing}
         <Primitive.Icon render={<ChevronDown className="size-4 shrink-0" />} />
       </Primitive.Trigger>
       <Primitive.Portal

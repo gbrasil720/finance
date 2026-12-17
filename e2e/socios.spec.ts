@@ -3,11 +3,14 @@
 //   E2E_APP_URL=http://localhost:3202 E2E_SERVER_URL=http://localhost:3201 \
 //   E2E_SERVER_LOG=/path/server.log E2E_BRASILAPI_PORT=3203 E2E_SHOTS=dir \
 //   pnpm exec playwright test e2e/socios.spec.ts --config e2e/live.config.ts
-// The lookup comes from brasilapi-mock.ts: Alfa (12.345.678/0001-95) lists
-// Ana Martins, Bruno Lima and Beta Participações, a company.
+// The lookup comes from brasilapi-mock.ts: Alfa (branch 0001, a fresh base
+// each run) lists Ana Martins, Bruno Lima and Beta Participações, a company.
+// Inviting takes a confirmed company: the server trusts the test CA of
+// icp-teste.ts (ICP_TESTE=1 and ICP_TESTE_PEM), and E2E_ICP points the specs at it.
 import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { brasilApiMock } from "./brasilapi-mock";
+import { brasilApiMock, mascara, novoCnpj } from "./brasilapi-mock";
+import { confirmar, icp } from "./certificado";
 
 const app = process.env.E2E_APP_URL;
 const server = process.env.E2E_SERVER_URL;
@@ -29,7 +32,7 @@ async function shot(page: Page, name: string, settle = 700) {
 }
 
 async function verificationLink(email: string) {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     const line = readFileSync(log as string, "utf8")
       .split("\n")
       .findLast((l) => l.includes(`[email] ${email}: Confirme`));
@@ -70,8 +73,8 @@ async function buscar(page: Page, cnpj: string) {
 
 const skip = () =>
   test.skip(
-    !app || !server || !log || !mockPort,
-    "needs E2E_APP_URL, E2E_SERVER_URL, E2E_SERVER_LOG and E2E_BRASILAPI_PORT",
+    !app || !server || !log || !mockPort || !icp,
+    "needs E2E_APP_URL, E2E_SERVER_URL, E2E_SERVER_LOG, E2E_BRASILAPI_PORT and E2E_ICP",
   );
 
 for (const [width, height] of [
@@ -88,11 +91,12 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     const run = `${width}-${Date.now()}`;
     await conta(page, "Ana Martins", `ana-${run}@teste.dev`);
-    await buscar(page, "12.345.678/0001-95");
+    const cnpj = novoCnpj("0001");
+    await buscar(page, mascara(cnpj));
 
     // The registry folds under its name; the question takes the screen.
     await expect(
-      page.getByRole("heading", { name: "Qual destes sócios é você?" }),
+      page.getByRole("heading", { name: "Quem é você nesta empresa?" }),
     ).toBeVisible();
     await expect(page.getByText("Pequeno porte")).toBeHidden();
     await expect(
@@ -108,7 +112,11 @@ for (const [width, height] of [
 
     // A declaration, not a check.
     await page.getByRole("radio", { name: /Ana Martins/ }).click();
-    await expect(page.getByText(/É uma declaração/)).toBeVisible();
+    await expect(
+      page.getByText(
+        "Essa declaração não confirma a empresa nem altera suas permissões.",
+      ),
+    ).toBeVisible();
     await shot(page, "declaracao");
     await page.getByRole("button", { name: "Confirmar" }).click();
     await expect(
@@ -139,6 +147,10 @@ for (const [width, height] of [
     await page.getByPlaceholder("nome@empresa.com").fill(brunoEmail);
     await page.getByLabel("Acesso de Bruno Lima").click();
     await page.getByRole("option", { name: "Administrador" }).click();
+    // A company not confirmed yet invites nobody: the panel asks first.
+    await page.getByRole("button", { name: "Gerar convites" }).click();
+    await shot(page, "pedido-convite");
+    await confirmar(page, cnpj);
     await page.getByRole("button", { name: "Gerar convites" }).click();
     await expect(
       page.getByRole("heading", { name: "Compartilhe os convites." }),
@@ -188,13 +200,14 @@ for (const [width, height] of [
     ).toBeVisible();
     // The secret leaves the address once read.
     expect(bruno.url()).not.toContain("#t=");
-    // The invitation's partner, chosen, the only option.
-    await expect(bruno.getByRole("radio")).toHaveCount(1);
+    // The invitation's partner: Bruno says it is him (or not).
+    await expect(bruno.getByRole("radio")).toHaveCount(0);
+    await expect(bruno.locator(".socio-card")).toContainText("Bruno Lima");
     await expect(
-      bruno.getByRole("radio", { name: /Bruno Lima/ }),
-    ).toBeChecked();
+      bruno.getByRole("button", { name: "Não sou este sócio" }),
+    ).toBeVisible();
     await shot(bruno, "aceite");
-    await bruno.getByRole("button", { name: "Aceitar convite" }).click();
+    await bruno.getByRole("button", { name: "Sou eu" }).click();
     // The first steps are the creator's: an invited admin goes to the panel.
     await expect(
       bruno.getByRole("heading", { name: "Visão geral" }),
@@ -240,7 +253,8 @@ test("not a partner: invitations after the plans, a leitor gives nothing above",
     await page.setViewportSize({ width, height });
     const run = `${width}-${Date.now()}`;
     await conta(page, "Carla Souza", `carla-${run}@teste.dev`);
-    await buscar(page, "12.345.678/0001-95");
+    const cnpj = novoCnpj("0001");
+    await buscar(page, mascara(cnpj));
     await page.getByRole("radio", { name: /Não sou sócio/ }).click();
     await shot(page, "operador");
     await page.getByRole("button", { name: "Confirmar" }).click();
@@ -261,6 +275,8 @@ test("not a partner: invitations after the plans, a leitor gives nothing above",
     await page.getByLabel("Acesso de Ana Martins").click();
     await page.getByRole("option", { name: "Leitor" }).click();
     await page.getByRole("button", { name: "Gerar convites" }).click();
+    await confirmar(page, cnpj);
+    await page.getByRole("button", { name: "Gerar convites" }).click();
     const link = await page
       .getByLabel("Link do convite de Ana Martins")
       .inputValue();
@@ -277,7 +293,7 @@ test("not a partner: invitations after the plans, a leitor gives nothing above",
         name: "Você foi convidado para Alfa Comercio Ltda como leitor.",
       }),
     ).toBeVisible();
-    await ana.getByRole("button", { name: "Aceitar convite" }).click();
+    await ana.getByRole("button", { name: "Sou eu" }).click();
     await expect(
       ana.getByRole("heading", { name: "Visão geral" }),
     ).toBeVisible();
@@ -325,7 +341,7 @@ test("no question for a MEI, a company without QSA or without CNPJ", async ({
       await expect(
         page.getByRole("heading", { name: "Confira os dados." }),
       ).toBeVisible();
-      await expect(page.getByText("Qual destes sócios é você?")).toHaveCount(0);
+      await expect(page.getByText("Quem é você nesta empresa?")).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Confirmar" }),
       ).toBeVisible();
@@ -336,7 +352,7 @@ test("no question for a MEI, a company without QSA or without CNPJ", async ({
     await page.getByLabel("Seu nome ou o do negócio").fill("Ana Martins");
     await page.getByRole("button", { name: "Continuar", exact: true }).click();
     await expect(page.getByText("Cadastro sem CNPJ")).toBeVisible();
-    await expect(page.getByText("Qual destes sócios é você?")).toHaveCount(0);
+    await expect(page.getByText("Quem é você nesta empresa?")).toHaveCount(0);
     await shot(page, "sem-cnpj");
     await page.context().clearCookies();
   }

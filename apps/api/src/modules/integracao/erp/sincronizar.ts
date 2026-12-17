@@ -1,5 +1,9 @@
 import crypto from "node:crypto";
 import { cifrar, decifrar } from "@gestor-financeiro/auth/cofre";
+import {
+  confirmacaoDaEmpresa,
+  confirmarEmpresa,
+} from "@gestor-financeiro/auth/confirmacao";
 import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import { planoDaEmpresa } from "@gestor-financeiro/auth/plano-empresa";
 import type { Situacao } from "@gestor-financeiro/auth/planos";
@@ -46,6 +50,7 @@ import {
 import { devolverBaixas } from "./baixas";
 import { blingToken, type CredBling } from "./bling";
 import {
+  type Adaptador,
   ErroErp,
   type Http,
   MAX_PAGINAS,
@@ -338,6 +343,16 @@ export async function sincronizarConexao(
     const dados = await a.importar({
       notas,
       ...(await jaTemos(org, row.erp, notas)),
+    });
+    // A confirmation hiccup (DB, audit, the ERP's call) never fails the sync.
+    // Without the scope for NF-e it would never confirm: said as a warning.
+    await confirmarPeloErp(row, a).catch((e: unknown) => {
+      if (e instanceof ErroErp && e.codigo === "escopo")
+        dados.avisos = [...new Set([...(dados.avisos ?? []), e.message])];
+      else
+        console.error(
+          `[erp] confirmação da empresa ${row.organizationId} não verificada: ${e instanceof Error ? e.message : e}`,
+        );
     });
     // What the ERP sent lands only if the connection is still this run's:
     // the share lock holds off a reconnect or disconnect until commit.
@@ -872,6 +887,28 @@ async function gravarNotas(
     }
   }
   return { n, outroCnpj };
+}
+
+/**
+ * The ERP account sent SEFAZ a NF-e issued by the company's CNPJ: the
+ * company is confirmed. The caller keeps its errors out of the sync.
+ */
+async function confirmarPeloErp(row: Conexao, a: Adaptador) {
+  const org = row.organizationId;
+  if (!a.emitiuNota || (await confirmacaoDaEmpresa(org))) return;
+  const cnpj = await cnpjDe(org);
+  if (!cnpj || !(await a.emitiuNota(cnpj))) return;
+  if (await confirmarEmpresa(org, cnpj, "erp", row.criadoPor))
+    await withTenant(org, (tx) =>
+      recordAudit(tx, {
+        organizationId: org,
+        userId: row.criadoPor,
+        action: "confirmar",
+        entity: "empresa",
+        entityId: org,
+        data: { metodo: "erp", erp: row.erp, cnpj },
+      }),
+    );
 }
 
 /** The company row is not a tenant table: read with the owner pool. */

@@ -19,7 +19,7 @@ describe.skipIf(!url)("primeiros passos", () => {
     }) as Promise<O>;
   const o = () => mod.appRouter.onboarding;
   async function empresa(headers: Headers, slug: string) {
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers,
       body: {
         name: slug,
@@ -36,7 +36,7 @@ describe.skipIf(!url)("primeiros passos", () => {
     admin = await mod.signUp(`a${run}@teste.dev`);
     leitor = await mod.signUp(`l${run}@teste.dev`);
     const orgId = await empresa(admin, run);
-    const inv = await mod.auth.api.createInvitation({
+    const inv = await mod.convidar({
       headers: admin,
       body: {
         email: `l${run}@teste.dev`,
@@ -44,7 +44,7 @@ describe.skipIf(!url)("primeiros passos", () => {
         organizationId: orgId,
       },
     });
-    await mod.auth.api.acceptInvitation({
+    await mod.aceitarConvite({
       headers: leitor,
       body: { invitationId: inv.id },
     });

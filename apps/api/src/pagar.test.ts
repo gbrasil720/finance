@@ -65,7 +65,7 @@ describe.skipIf(!url)("contas a pagar", () => {
     aprov = await mod.signUp(`v${run}@teste.dev`);
     outra = await mod.signUp(`o${run}@teste.dev`);
     const org = (headers: Headers, slug: string) =>
-      mod.auth.api.createOrganization({
+      mod.criarEmpresa({
         headers,
         body: {
           name: slug,
@@ -80,11 +80,11 @@ describe.skipIf(!url)("contas a pagar", () => {
       [fin, `f${run}@teste.dev`, "financeiro"],
       [aprov, `v${run}@teste.dev`, "aprovador"],
     ] as const) {
-      const inv = await mod.auth.api.createInvitation({
+      const inv = await mod.convidar({
         headers: admin,
         body: { email, role, organizationId: orgId },
       });
-      await mod.auth.api.acceptInvitation({
+      await mod.aceitarConvite({
         headers: h,
         body: { invitationId: inv.id },
       });

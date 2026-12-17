@@ -2,6 +2,7 @@ import type { RouterClient } from "@orpc/server";
 import { assinaturaModule } from "./modules/assinatura";
 import { cadastrosModule } from "./modules/cadastros";
 import { conciliacaoModule } from "./modules/conciliacao";
+import { confirmacaoModule } from "./modules/confirmacao";
 import { empresaModule } from "./modules/empresa";
 import { fiscalModule } from "./modules/fiscal";
 import { fluxoModule } from "./modules/fluxo";
@@ -32,6 +33,7 @@ export const appRouter = {
   onboarding: onboardingModule,
   socios: sociosModule,
   convite: conviteModule,
+  confirmacao: confirmacaoModule,
 };
 export type AppRouter = typeof appRouter;
 

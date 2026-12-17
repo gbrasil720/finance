@@ -4,6 +4,7 @@ import {
   normalizeCnpj,
   ufs,
 } from "@gestor-financeiro/auth/cnpj";
+import { permitirTentativa } from "@gestor-financeiro/auth/limite";
 import { db } from "@gestor-financeiro/db";
 import { auditLog } from "@gestor-financeiro/db/schema/audit";
 import { user } from "@gestor-financeiro/db/schema/auth";
@@ -14,16 +15,8 @@ import { desc, eq, lt } from "drizzle-orm";
 import { z } from "zod";
 import { can, protectedProcedure } from "../../index";
 
-// ponytail: in-memory, per instance; move to Redis/Postgres if we scale out.
-const lookups = new Map<string, number[]>();
-function allowLookup(userId: string, limit = 10, windowMs = 60_000) {
-  const now = Date.now();
-  const recent = (lookups.get(userId) ?? []).filter((t) => now - t < windowMs);
-  if (recent.length >= limit) return false;
-  recent.push(now);
-  lookups.set(userId, recent);
-  return true;
-}
+const allowLookup = (userId: string) =>
+  permitirTentativa(`consulta-cnpj:${userId}`);
 
 /** Text from outside: control characters out, trimmed, capped at `max`. */
 const texto = (max: number) =>

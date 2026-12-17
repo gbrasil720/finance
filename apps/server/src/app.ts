@@ -8,7 +8,9 @@ import { comFalhaDoBanco } from "@gestor-financeiro/db";
 import { env } from "@gestor-financeiro/env/server";
 import {
   aplicarEvento,
+  confirmarPorPix,
   type Evento,
+  type EventoPix,
   webhookAutentico,
 } from "@gestor-financeiro/payments/lib/abacatepay";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
@@ -69,7 +71,7 @@ app.post(
     ) {
       return c.json({ error: "Unauthorized" }, 401);
     }
-    let evento: Evento;
+    let evento: Evento & EventoPix;
     try {
       evento = JSON.parse(rawBody);
     } catch {
@@ -78,6 +80,7 @@ app.post(
     return c.json({
       ok: true,
       resultado: await aplicarEvento(evento, rawBody),
+      confirmacao: await confirmarPorPix(evento),
     });
   },
 );

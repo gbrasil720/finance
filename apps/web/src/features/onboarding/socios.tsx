@@ -8,13 +8,13 @@ import {
   RadioGroupItem,
 } from "@gestor-financeiro/ui/components/radio-group";
 import type { ReactNode } from "react";
-import { CompanyIcon } from "../company/icons";
+import { CompanyIcon, Members } from "../company/icons";
 import { Chevron, Marca } from "./comum";
 import type { SocioRascunho } from "./rascunho";
 import "./onboarding.css";
 
 /**
- * "Qual destes sócios é você?": the partner's place in the QSA, "nao" (not
+ * "Quem é você nesta empresa?": the partner's place in the QSA, "nao" (not
  * a partner) or nothing yet. A declaration: it grants nothing.
  */
 export type Escolha = number | "nao" | null;
@@ -38,6 +38,14 @@ export function Cadastro({
   );
 }
 
+/** Initials for a partner's avatar: first and last names. */
+export function iniciais(nome: string) {
+  const p = nome.trim().split(/\s+/);
+  return (
+    (p[0]?.[0] ?? "") + (p.length > 1 ? (p.at(-1)?.[0] ?? "") : "")
+  ).toUpperCase();
+}
+
 /** Partners to choose from; a company partner is listed apart, as a note. */
 export function ListaSocios({
   socios,
@@ -53,26 +61,32 @@ export function ListaSocios({
   return (
     <RadioGroup
       className="socios"
-      aria-label="Qual destes sócios é você?"
+      aria-label="Vínculo com a empresa"
       value={valor}
       onValueChange={(v) => mudar(String(v))}
     >
       {socios.map((s) => (
         <label key={s.chave}>
-          <RadioGroupItem value={s.chave} />
-          <span>
+          <span className="avatar" aria-hidden="true">
+            {iniciais(s.nome)}
+          </span>
+          <span className="grow">
             {s.nome}
             <small>{s.qualificacao}</small>
           </span>
+          <RadioGroupItem value={s.chave} />
         </label>
       ))}
       {naoSocio && (
         <label>
-          <RadioGroupItem value="nao" />
-          <span>
-            Não sou sócio
-            <small>Contador, funcionário ou procurador</small>
+          <span className="avatar" aria-hidden="true">
+            <Members />
           </span>
+          <span className="grow">
+            Não sou sócio
+            <small>Faço parte da equipe ou presto serviços</small>
+          </span>
+          <RadioGroupItem value="nao" />
         </label>
       )}
     </RadioGroup>
@@ -109,7 +123,8 @@ export function QualSocio({
 }) {
   return (
     <section className="qsa">
-      <h2>Qual destes sócios é você?</h2>
+      <h2>Quem é você nesta empresa?</h2>
+      <p className="note">Selecione seu nome ou indique que não é sócio.</p>
       <ListaSocios
         naoSocio
         socios={socios.flatMap((s, i) =>
@@ -128,7 +143,7 @@ export function QualSocio({
       />
       <SociosEmpresa socios={socios.filter((s) => s.tipo === "pj")} />
       <p className="note">
-        É uma declaração: não muda seu acesso. Um administrador pode desfazê-la.
+        Essa declaração não confirma a empresa nem altera suas permissões.
       </p>
     </section>
   );

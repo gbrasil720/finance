@@ -90,7 +90,7 @@ describe.skipIf(!url)("fiscal", () => {
   beforeAll(async () => {
     mod = await loadApp(url as string);
     admin = await mod.signUp(`a${run}@teste.dev`);
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers: admin,
       body: { name: run, slug: run, cnpj: CNPJ, regimeTributario: "presumido" },
     });
@@ -216,7 +216,7 @@ describe.skipIf(!url)("fiscal", () => {
   test("CT-e: tomador takes cost and ICMS credit, transportadora revenue and debit; CBS/IBS informative", async () => {
     // Own company, so December stays clean for the other tests.
     const h = await mod.signUp(`t${run}@teste.dev`);
-    await mod.auth.api.createOrganization({
+    await mod.criarEmpresa({
       headers: h,
       body: {
         name: `Frete ${run}`,
@@ -692,7 +692,7 @@ describe.skipIf(!url)("fiscal", () => {
 
   test("SPED files: company data required, structure and totals", async () => {
     const h = await mod.signUp(`s${run}@teste.dev`);
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers: h,
       body: {
         name: `Pão ${run}`,
@@ -906,7 +906,7 @@ describe.skipIf(!url)("fiscal", () => {
   test("Simples: NFS-e prestadas are service revenue in the DAS and the RBT12", async () => {
     const SIMPLES = "11444777000161";
     const dono = await mod.signUp(`ns${run}@teste.dev`);
-    await mod.auth.api.createOrganization({
+    await mod.criarEmpresa({
       headers: dono,
       body: {
         name: `ns${run}`,
@@ -965,7 +965,7 @@ describe.skipIf(!url)("fiscal", () => {
   test("Simples and MEI: the DAS of the month, launched once", async () => {
     const SIMPLES = "11444777000161";
     const dono = await mod.signUp(`d${run}@teste.dev`);
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers: dono,
       body: {
         name: `d${run}`,

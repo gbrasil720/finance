@@ -1,13 +1,15 @@
 // A local BrasilAPI stand-in for the E2E: the server reaches it through
-// BRASILAPI_URL=http://127.0.0.1:<port>. Fictitious data, like the prototype:
-//   12.345.678/0001-95  Alfa Comércio, active, small retail; partners Ana
-//                       Martins, Bruno Lima and Beta Participações (a
-//                       company), with the masked CPFs the Receita shows
-//   12.345.678/0002-76  the same, "inapta", without a QSA
-//   12.345.678/0003-57  a MEI
-//   12.345.678/0004-38  Alfa without a QSA
-//   11.222.333/0001-81  lookup down (503)
-//   anything else       not found (404)
+// BRASILAPI_URL=http://127.0.0.1:<port>. Fictitious data, like the prototype,
+// picked by the branch digits, for any base (each account registers its own
+// CNPJ: novoCnpj gives a fresh one):
+//   ........ /0001-..  Alfa Comércio, active, small retail; partners Ana
+//                      Martins, Bruno Lima and Beta Participações (a
+//                      company), with the masked CPFs the Receita shows
+//   ........ /0002-..  the same, "inapta", without a QSA
+//   ........ /0003-..  a MEI
+//   ........ /0004-..  Alfa without a QSA
+//   11.222.333/....-..  lookup down (503)
+//   anything else      not found (404)
 // Run alone: node e2e/brasilapi-mock.ts 3194 [delay ms]
 import { createServer } from "node:http";
 
@@ -53,12 +55,9 @@ const alfa = {
   ],
 };
 const respostas: Record<string, [number, unknown]> = {
-  "12345678000195": [200, alfa],
-  "12345678000276": [
-    200,
-    { ...alfa, descricao_situacao_cadastral: "INAPTA", qsa: [] },
-  ],
-  "12345678000357": [
+  "0001": [200, alfa],
+  "0002": [200, { ...alfa, descricao_situacao_cadastral: "INAPTA", qsa: [] }],
+  "0003": [
     200,
     {
       ...alfa,
@@ -69,14 +68,34 @@ const respostas: Record<string, [number, unknown]> = {
       qsa: [],
     },
   ],
-  "12345678000438": [200, { ...alfa, qsa: [] }],
-  "11222333000181": [503, { message: "indisponível" }],
+  "0004": [200, { ...alfa, qsa: [] }],
 };
+
+const digito = (s: string) => {
+  const r =
+    [...s].reduce(
+      (a, c, i) => a + Number(c) * (((s.length - i - 1) % 8) + 2),
+      0,
+    ) % 11;
+  return r < 2 ? 0 : 11 - r;
+};
+
+/** A valid CNPJ with a random base and the branch that picks the variant. */
+export function novoCnpj(filial: "0001" | "0002" | "0003" | "0004" | "0009") {
+  const n = `${10_000_000 + Math.floor(Math.random() * 89_000_000)}${filial}`;
+  const d1 = digito(n);
+  return `${n}${d1}${digito(`${n}${d1}`)}`;
+}
+
+export const mascara = (c: string) =>
+  c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
 
 export function brasilApiMock(port: number, demora = 400) {
   const server = createServer((req, res) => {
     const cnpj = req.url?.match(/\/cnpj\/v1\/(\w+)/)?.[1] ?? "";
-    const [status, body] = respostas[cnpj] ?? [404, { message: "não achou" }];
+    const [status, body] = cnpj.startsWith("11222333")
+      ? [503, { message: "indisponível" }]
+      : (respostas[cnpj.slice(8, 12)] ?? [404, { message: "não achou" }]);
     setTimeout(() => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));

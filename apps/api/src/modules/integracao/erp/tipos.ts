@@ -119,6 +119,14 @@ export type Adaptador = {
   procurar?: (b: Baixa) => Promise<string | null>;
   /** The ERP refuses a second payment with the same codigo. */
   idempotente?: boolean;
+  /**
+   * Whether this ERP account itself sent SEFAZ a NF-e issued by `cnpj`
+   * (saída, production, authorized, not cancelled): it confirms the company.
+   * Only where the API tells notes the ERP sent from notes whose XML was
+   * imported (any customer holds those). Absent otherwise: fail closed. The
+   * CNPJ typed in the account proves nothing.
+   */
+  emitiuNota?: (cnpj: string) => Promise<boolean>;
 };
 
 /**

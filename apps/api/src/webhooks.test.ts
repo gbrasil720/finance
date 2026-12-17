@@ -35,7 +35,7 @@ describe.skipIf(!url)("webhooks de saída e limite da API", () => {
     wh = await import("./modules/integracao/webhooks");
     await new Promise<void>((r) => servidor.listen(0, "127.0.0.1", r));
     admin = await mod.signUp(`a${run}@teste.dev`);
-    const org = await mod.auth.api.createOrganization({
+    const org = await mod.criarEmpresa({
       headers: admin,
       body: {
         name: run,

@@ -63,7 +63,7 @@ describe.skipIf(!url)("conciliação bancária", () => {
     leitor = await mod.signUp(`l${run}@teste.dev`);
     outra = await mod.signUp(`o${run}@teste.dev`);
     const org = async (h: Headers, slug: string) =>
-      mod.auth.api.createOrganization({
+      mod.criarEmpresa({
         headers: h,
         body: {
           name: slug,
@@ -74,7 +74,7 @@ describe.skipIf(!url)("conciliação bancária", () => {
       });
     const o = await org(admin, `a-${run}`);
     await org(outra, `o-${run}`);
-    const inv = await mod.auth.api.createInvitation({
+    const inv = await mod.convidar({
       headers: admin,
       body: {
         email: `l${run}@teste.dev`,
@@ -82,7 +82,7 @@ describe.skipIf(!url)("conciliação bancária", () => {
         organizationId: o?.id as string,
       },
     });
-    await mod.auth.api.acceptInvitation({
+    await mod.aceitarConvite({
       headers: leitor,
       body: { invitationId: inv.id },
     });
