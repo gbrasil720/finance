@@ -124,6 +124,7 @@ export function PainelConfirmacao({
   comecarNoArquivo = false,
   pedir,
   enviar,
+  antes,
   extras,
   sucesso,
   concluir,
@@ -139,7 +140,9 @@ export function PainelConfirmacao({
     assinatura: string;
     certificados: string[];
   }) => Promise<unknown>;
-  /** ERP, Pix and the exit, under the certificate. */
+  /** The ERP, over the certificate. */
+  antes?: ReactNode;
+  /** Pix and the exit, under the certificate. */
   extras?: ReactNode;
   sucesso: { texto: string; botao: string };
   concluir: () => void;
@@ -192,6 +195,7 @@ export function PainelConfirmacao({
       corpo = (
         <>
           {intro && <p>{intro}</p>}
+          {antes}
           <Metodo
             icone={<Statement />}
             titulo="Certificado digital (e-CNPJ)"
@@ -326,6 +330,8 @@ export function ConfirmacaoEmpresa({ empresa }: { empresa: string }) {
     queryFn: () => client.confirmacao.status(),
   });
   const fechar = () => definir(null);
+  // Shown while it loads, so the options do not move under the pointer.
+  const erp = status.data ? status.data.erp : "conectar";
   return (
     <PainelConfirmacao
       aberto={motivo !== null}
@@ -342,15 +348,23 @@ export function ConfirmacaoEmpresa({ empresa }: { empresa: string }) {
           queryClient.invalidateQueries({ queryKey: ["confirmacao"] }),
         ]);
       }}
-      extras={
-        <>
+      antes={
+        erp && (
           <Metodo
             icone={<Integration />}
-            titulo="Conectar ERP"
-            dica="A confirmação é automática se o CNPJ coincidir."
+            titulo={erp === "conectado" ? "Bling conectado" : "Conectar ERP"}
+            dica={
+              erp === "conectado"
+                ? "A confirmação acontece quando encontrarmos uma nota fiscal emitida por este CNPJ no ERP."
+                : "Pelo Bling, com uma nota fiscal emitida por este CNPJ."
+            }
             render={<Link to="/configuracoes/integracoes" onClick={fechar} />}
             nativeButton={false}
           />
+        )
+      }
+      extras={
+        <>
           {status.data?.pix && (
             <Metodo
               icone={<Subscription />}
