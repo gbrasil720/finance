@@ -128,10 +128,29 @@ for (const [width, height] of [
     await expect(
       painel(page).getByText(/Para convidar pessoas para a empresa/),
     ).toBeVisible();
-    await expect(
-      painel(page).getByRole("button", { name: /Conectar ERP/ }),
-    ).toBeVisible();
+    // The ERP first, then the certificate.
+    const opcoes = painel(page).locator(".metodo");
+    await expect(opcoes.first()).toContainText("Conectar ERP");
+    await expect(opcoes.first()).toContainText(/Pelo Bling, com uma nota/);
+    await expect(opcoes.nth(1)).toContainText("Certificado digital (e-CNPJ)");
     await shot(page, "pedido");
+
+    // Bling connected, no proof yet (the server's answer, changed here).
+    await page.route("**/rpc/confirmacao/status*", async (rota) => {
+      const r = await rota.fetch();
+      const corpo = await r.json();
+      corpo.json.erp = "conectado";
+      await rota.fulfill({ response: r, json: corpo });
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Convidar" }).click();
+    await expect(opcoes.first()).toContainText("Bling conectado");
+    await expect(opcoes.first()).toContainText(
+      "A confirmação acontece quando encontrarmos uma nota fiscal emitida por este CNPJ no ERP.",
+    );
+    await expect(opcoes.nth(1)).toBeVisible();
+    await shot(page, "erp-conectado");
+    await page.unroute("**/rpc/confirmacao/status*");
     await painel(page)
       .getByRole("button", { name: /Certificado digital \(e-CNPJ\)/ })
       .click();
@@ -289,7 +308,8 @@ for (const [width, height] of [
       .click();
     await assinar(carla, certificado(cnpj));
     await carla.getByRole("button", { name: "Criar minha empresa" }).click();
-    await expect(carla).toHaveURL(/\/dashboard/);
+    // The panel sends a new company on to its first steps.
+    await expect(carla).toHaveURL(/\/dashboard|\/primeiros-passos/);
     await carla.goto(`${app}/configuracoes/empresa`);
     await expect(
       carla.getByText(/Confirmada pelo certificado digital em/).last(),
