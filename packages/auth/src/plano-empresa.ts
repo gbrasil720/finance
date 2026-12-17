@@ -3,6 +3,7 @@ import { assinatura } from "@gestor-financeiro/db/schema/abacatepay";
 import { organization } from "@gestor-financeiro/db/schema/auth";
 import { eq } from "drizzle-orm";
 import type { RegimeTributario } from "./cnpj";
+import { confirmacaoDe } from "./confirmacao";
 import { situacao } from "./planos";
 
 /** The company's plan right now plus its tax identity. Server only. */
@@ -12,6 +13,9 @@ export async function empresaEPlano(organizationId: string) {
       criadaEm: organization.createdAt,
       cnpj: organization.cnpj,
       regime: organization.regimeTributario,
+      confirmacaoMetodo: organization.confirmacaoMetodo,
+      confirmadaEm: organization.confirmadaEm,
+      confirmadaCnpj: organization.confirmadaCnpj,
       a: assinatura,
     })
     .from(organization)
@@ -22,6 +26,7 @@ export async function empresaEPlano(organizationId: string) {
     empresa: {
       cnpj: row?.cnpj ?? "",
       regime: (row?.regime ?? "simples") as RegimeTributario,
+      confirmacao: row ? confirmacaoDe(row) : null,
     },
   };
 }
