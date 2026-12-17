@@ -4,7 +4,11 @@ import {
   verificarCertificado,
 } from "@gestor-financeiro/auth/certificado-verificar";
 import { isValidCnpj, normalizeCnpj } from "@gestor-financeiro/auth/cnpj";
-import { confirmarEmpresa } from "@gestor-financeiro/auth/confirmacao";
+import {
+  confirmacaoDaEmpresa,
+  confirmarEmpresa,
+  provaValida,
+} from "@gestor-financeiro/auth/confirmacao";
 import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import { db } from "@gestor-financeiro/db";
 import {
@@ -112,6 +116,12 @@ async function conferir(
   return r.certificado;
 }
 
+const naoConfirmou = () =>
+  new ORPCError("CONFLICT", {
+    message:
+      "Não foi possível confirmar: o CNPJ da empresa mudou. Confira o CNPJ e tente de novo.",
+  });
+
 const admin = orgSemTransacao.use(
   permitir({ organization: ["update"] }, { mesmoBloqueada: true }),
 );
@@ -172,6 +182,10 @@ export const confirmacaoModule = {
           },
         ),
       );
+    // Success only if the company is now confirmed for this CNPJ (its CNPJ
+    // may have changed between the challenge and the signature).
+    const agora = await confirmacaoDaEmpresa(context.organizationId);
+    if (!agora) throw naoConfirmou();
     return { cnpj: cert.cnpj };
   }),
 
@@ -215,6 +229,8 @@ export const confirmacaoModule = {
           target: [confirmacaoProva.userId, confirmacaoProva.cnpj],
           set: valores,
         });
+      if (!(await provaValida(context.session.user.id, cert.cnpj)))
+        throw naoConfirmou();
       return { cnpj: cert.cnpj };
     }),
 };
