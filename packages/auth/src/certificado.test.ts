@@ -18,6 +18,20 @@ beforeAll(() => {
   pki = pkiDeTeste(CNPJ);
 });
 
+// OpenSSL 3+ re-exports our test .pfx with its defaults; skipped where
+// only an older OpenSSL (or LibreSSL) is around.
+const openssl = [
+  "openssl",
+  "/opt/homebrew/bin/openssl",
+  "/usr/local/bin/openssl",
+].find((o) => {
+  try {
+    return /^OpenSSL [3-9]/.test(execFileSync(o, ["version"]).toString());
+  } catch {
+    return false;
+  }
+});
+
 describe("e-CNPJ certificate", () => {
   test("signs in the browser and checks out on the server", () => {
     const r = verificarCertificado(
@@ -98,73 +112,63 @@ describe("e-CNPJ certificate", () => {
     ).toMatchObject({ ok: false, falha: "formato" });
   });
 
-  test("a .pfx in OpenSSL 3's default (PBES2, AES-256, SHA-256 MAC) signs too", () => {
-    // OpenSSL 3+ re-exports our test .pfx with its defaults; skipped where
-    // only an older OpenSSL (or LibreSSL) is around.
-    const openssl = [
-      "openssl",
-      "/opt/homebrew/bin/openssl",
-      "/usr/local/bin/openssl",
-    ].find((o) => {
-      try {
-        return /^OpenSSL [3-9]/.test(execFileSync(o, ["version"]).toString());
-      } catch {
-        return false;
-      }
-    });
-    if (!openssl) return;
-    const dir = mkdtempSync(join(tmpdir(), "pfx-"));
-    const velho = join(dir, "a.pfx");
-    const novo = join(dir, "b.pfx");
-    writeFileSync(velho, pki.pfx);
-    const pem = join(dir, "a.pem");
-    execFileSync(openssl, [
-      "pkcs12",
-      "-in",
-      velho,
-      "-passin",
-      `pass:${pki.senha}`,
-      "-nodes",
-      "-out",
-      pem,
-    ]);
-    execFileSync(openssl, [
-      "pkcs12",
-      "-export",
-      "-in",
-      pem,
-      "-out",
-      novo,
-      "-passout",
-      `pass:${pki.senha}`,
-    ]);
-    // The point of the test: OpenSSL's defaults, not forge's.
-    const info = spawnSync(openssl, [
-      "pkcs12",
-      "-in",
-      novo,
-      "-info",
-      "-noout",
-      "-passin",
-      `pass:${pki.senha}`,
-    ]);
-    // -info writes to stderr.
-    expect(`${info.stdout}${info.stderr}`).toMatch(/PBES2.*AES-256-CBC/);
-    const bytes = readFileSync(novo);
-    const r = verificarCertificado(
-      {
-        desafio,
-        ...assinarDesafio(
-          bytes.buffer.slice(
-            bytes.byteOffset,
-            bytes.byteOffset + bytes.byteLength,
-          ) as ArrayBuffer,
-          pki.senha,
+  test.skipIf(!openssl)(
+    "a .pfx in OpenSSL 3's default (PBES2, AES-256, SHA-256 MAC) signs too",
+    () => {
+      if (!openssl) return;
+      const dir = mkdtempSync(join(tmpdir(), "pfx-"));
+      const velho = join(dir, "a.pfx");
+      const novo = join(dir, "b.pfx");
+      writeFileSync(velho, pki.pfx);
+      const pem = join(dir, "a.pem");
+      execFileSync(openssl, [
+        "pkcs12",
+        "-in",
+        velho,
+        "-passin",
+        `pass:${pki.senha}`,
+        "-nodes",
+        "-out",
+        pem,
+      ]);
+      execFileSync(openssl, [
+        "pkcs12",
+        "-export",
+        "-in",
+        pem,
+        "-out",
+        novo,
+        "-passout",
+        `pass:${pki.senha}`,
+      ]);
+      // The point of the test: OpenSSL's defaults, not forge's.
+      const info = spawnSync(openssl, [
+        "pkcs12",
+        "-in",
+        novo,
+        "-info",
+        "-noout",
+        "-passin",
+        `pass:${pki.senha}`,
+      ]);
+      // -info writes to stderr.
+      expect(`${info.stdout}${info.stderr}`).toMatch(/PBES2.*AES-256-CBC/);
+      const bytes = readFileSync(novo);
+      const r = verificarCertificado(
+        {
           desafio,
-        ),
-      },
-      { extras: [pki.raizPem] },
-    );
-    expect(r).toMatchObject({ ok: true, certificado: { cnpj: CNPJ } });
-  });
+          ...assinarDesafio(
+            bytes.buffer.slice(
+              bytes.byteOffset,
+              bytes.byteOffset + bytes.byteLength,
+            ) as ArrayBuffer,
+            pki.senha,
+            desafio,
+          ),
+        },
+        { extras: [pki.raizPem] },
+      );
+      expect(r).toMatchObject({ ok: true, certificado: { cnpj: CNPJ } });
+    },
+  );
 });
