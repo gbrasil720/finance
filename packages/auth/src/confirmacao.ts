@@ -6,7 +6,17 @@
 import { db } from "@gestor-financeiro/db";
 import { member, organization } from "@gestor-financeiro/db/schema/auth";
 import { confirmacaoProva } from "@gestor-financeiro/db/schema/confirmacao";
-import { and, eq, gt, isNull, ne, notExists, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 
 export const metodosConfirmacao = ["certificado", "erp", "pix"] as const;
 export type MetodoConfirmacao = (typeof metodosConfirmacao)[number];
@@ -88,8 +98,9 @@ export async function desfazerConfirmacao(organizationId: string) {
 }
 
 /**
- * Another account has a company with this CNPJ (one this person is not a
- * member of). `exceto`: the company being edited.
+ * Another account has a CONFIRMED company with this CNPJ (one this person is
+ * not a member of). An unconfirmed one proves nothing and blocks nobody: any
+ * of them may confirm later. `exceto`: the company being edited.
  */
 export async function cnpjDeOutraConta(
   cnpj: string,
@@ -100,6 +111,10 @@ export async function cnpjDeOutraConta(
     organization,
     and(
       eq(organization.cnpj, cnpj),
+      // Same rule as confirmacaoDe.
+      eq(organization.confirmadaCnpj, cnpj),
+      isNotNull(organization.confirmacaoMetodo),
+      isNotNull(organization.confirmadaEm),
       exceto ? ne(organization.id, exceto) : undefined,
       notExists(
         db

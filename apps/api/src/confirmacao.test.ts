@@ -330,6 +330,69 @@ describe.skipIf(!url)("confirmação da empresa", () => {
     ).rejects.toMatchObject({ data: { confirmar: true } });
   });
 
+  test("an unconfirmed company blocks nobody; once confirmed, it does", async () => {
+    const c = cnpjNovo();
+    const p = pkiDeTeste(c);
+    const antes = process.env.ICP_TESTE_PEM;
+    const criar = (h: Headers, slug: string, doCnpj = c) =>
+      mod.auth.api.createOrganization({
+        headers: h,
+        body: { name: slug, slug, cnpj: doCnpj },
+      });
+    const metodo = async (id?: string) =>
+      (
+        await mod.db
+          .select({ m: organization.confirmacaoMetodo })
+          .from(organization)
+          .where(mod.eq(organization.id, id as string))
+      )[0]?.m;
+    const confirmar = async (h: Headers) => {
+      process.env.ICP_TESTE_PEM = p.raizPem;
+      const { desafio } = await call<{ desafio: string }>(
+        r().confirmacao.desafio,
+        {},
+        h,
+      );
+      await call(
+        r().confirmacao.certificado,
+        { desafio, ...assinar(desafio, p) },
+        h,
+      );
+    };
+    const [h1, h2, h3] = (await Promise.all(
+      [1, 2, 3].map((n) => mod.signUp(`${run}-u${n}@teste.dev`)),
+    )) as [Headers, Headers, Headers];
+    try {
+      // Both register it, unconfirmed.
+      const o1 = await criar(h1, `${run}-u1`);
+      const o2 = await criar(h2, `${run}-u2`);
+      expect([await metodo(o1?.id), await metodo(o2?.id)]).toEqual([
+        null,
+        null,
+      ]);
+      // One confirms: a third account now needs the certificate, on
+      // creating and on changing a company's CNPJ.
+      await confirmar(h1);
+      const exige = { body: { code: "CNPJ_EXIGE_CERTIFICADO" } };
+      await expect(criar(h3, `${run}-u3`)).rejects.toMatchObject(exige);
+      const o3 = await criar(h3, `${run}-u3`, cnpjNovo());
+      const mudar = () =>
+        mod.auth.api.updateOrganization({
+          headers: h3,
+          body: { organizationId: o3?.id as string, data: { cnpj: c } },
+        });
+      await expect(mudar()).rejects.toMatchObject(exige);
+      // The other holder still confirms, with its own proof.
+      await confirmar(h2);
+      expect([await metodo(o1?.id), await metodo(o2?.id)]).toEqual([
+        "certificado",
+        "certificado",
+      ]);
+    } finally {
+      process.env.ICP_TESTE_PEM = antes;
+    }
+  });
+
   test("a partner invitation accepted as 'não sou este sócio' declares nothing", async () => {
     // A confirmed company with a QSA, through the test helper.
     const dono = await mod.signUp(`${run}-dono@teste.dev`);

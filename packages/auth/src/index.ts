@@ -87,7 +87,7 @@ async function exigirConfirmada(organizationId: string) {
 }
 
 /**
- * A CNPJ another account registered takes a certificate check first
+ * A CNPJ another account confirmed takes a certificate check first
  * (confirmacao.certificado without a company): the company is then this
  * person's own, born confirmed. Never says whether the other one exists.
  */
