@@ -9,6 +9,10 @@ import {
   confirmarEmpresa,
   provaValida,
 } from "@gestor-financeiro/auth/confirmacao";
+import {
+  MSG_MUITAS_TENTATIVAS,
+  permitirTentativa,
+} from "@gestor-financeiro/auth/limite";
 import { hasPermission } from "@gestor-financeiro/auth/permissions";
 import { db } from "@gestor-financeiro/db";
 import {
@@ -56,6 +60,14 @@ export function extras(e: Record<string, string | undefined> = process.env) {
   return e.ICP_TESTE_PEM.split(/(?<=-----END CERTIFICATE-----)/).filter((p) =>
     p.includes("BEGIN CERTIFICATE"),
   );
+}
+
+/** Per person: bounds certificate checks (CPU) and CNPJ probing. */
+function limitar(userId: string) {
+  if (!permitirTentativa(`confirmacao:${userId}`, 20))
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message: MSG_MUITAS_TENTATIVAS,
+    });
 }
 
 const mensagens: Record<FalhaCertificado, string> = {
@@ -160,6 +172,7 @@ export const confirmacaoModule = {
 
   /** A challenge for the browser to sign with the company's certificate. */
   desafio: admin.handler(({ context }) => {
+    limitar(context.session.user.id);
     if (!context.empresa.cnpj) throw semCnpj();
     return novoDesafio(
       context.session.user.id,
@@ -170,6 +183,7 @@ export const confirmacaoModule = {
 
   /** Confirms the active company with its signed challenge. */
   certificado: admin.input(assinado).handler(async ({ context, input }) => {
+    limitar(context.session.user.id);
     if (!context.empresa.cnpj) throw semCnpj();
     const cert = await conferir(
       context.session.user.id,
@@ -210,6 +224,7 @@ export const confirmacaoModule = {
   desafioCadastro: protectedProcedure
     .input(z.object({ cnpj: z.string().max(32) }))
     .handler(({ context, input }) => {
+      limitar(context.session.user.id);
       if (!isValidCnpj(input.cnpj))
         throw new ORPCError("BAD_REQUEST", { message: "CNPJ inválido" });
       return novoDesafio(
@@ -227,6 +242,7 @@ export const confirmacaoModule = {
   certificadoCadastro: protectedProcedure
     .input(assinado)
     .handler(async ({ context, input }) => {
+      limitar(context.session.user.id);
       const cert = await conferir(context.session.user.id, input, null);
       const valores = {
         certificado: cert,

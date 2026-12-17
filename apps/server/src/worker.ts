@@ -14,8 +14,11 @@ type Bindings = {
 
 // Better Auth's limiter keeps counts in memory, which is per isolate here:
 // password and code guessing are limited per client IP at the edge instead.
+// So are certificate checks (CPU) and the company create/update that may
+// answer "this CNPJ takes a certificate" (probing which CNPJs are taken);
+// the API also limits those per person (packages/auth/src/limite.ts).
 const tentativas =
-  /^\/api\/auth\/(sign-in|sign-up|two-factor|forget-password|reset-password|request-password-reset|send-verification-email)/;
+  /^\/(api\/auth\/(sign-in|sign-up|two-factor|forget-password|reset-password|request-password-reset|send-verification-email|organization\/create$|organization\/update$)|rpc\/confirmacao\/)/;
 
 export default {
   async fetch(

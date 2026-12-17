@@ -32,6 +32,7 @@ import {
   MSG_NAO_CONFIRMADA,
   provaValida,
 } from "./confirmacao";
+import { MSG_MUITAS_TENTATIVAS, permitirTentativa } from "./limite";
 import { ac, podeConceder, roles } from "./permissions";
 import { planoDaEmpresa } from "./plano-empresa";
 
@@ -95,7 +96,11 @@ async function conferirCnpjLivre(
   userId: string,
   exceto?: string,
 ) {
-  if (!cnpj || !(await cnpjDeOutraConta(cnpj, userId, exceto))) return;
+  if (!cnpj) return;
+  // Bounds probing which CNPJs are taken (and the work behind it).
+  if (!permitirTentativa(`cnpj:${userId}`, 20))
+    throw new APIError("TOO_MANY_REQUESTS", { message: MSG_MUITAS_TENTATIVAS });
+  if (!(await cnpjDeOutraConta(cnpj, userId, exceto))) return;
   if (await provaValida(userId, cnpj)) return;
   throw new APIError("FORBIDDEN", {
     message: MSG_CNPJ_CERTIFICADO,
