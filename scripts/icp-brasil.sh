@@ -17,10 +17,15 @@ out=packages/auth/src/icp-brasil.ts
   echo "// ICP-Brasil certification authorities (generated: sh scripts/icp-brasil.sh)."
   echo "// Source: $url"
   echo "// Downloaded $(date -u +%Y-%m-%d), zip SHA-256 $sha."
-  echo "// $(ls "$tmp/x" | wc -l | tr -d ' ') certificates; the self-signed ones are the roots."
-  echo "export const acsIcpBrasil: string[] = ["
+  echo "// $(ls "$tmp/x" | wc -l | tr -d ' ') certificates. cn: the subject's CN, to find an issuer without"
+  echo "// parsing the whole bundle; raiz: self-signed."
+  echo "export const acsIcpBrasil: { cn: string; raiz: boolean; pem: string }[] = ["
   for f in $(ls "$tmp/x" | sort); do
-    printf '  // %s\n  `%s`,\n' "$f" "$(openssl x509 -in "$tmp/x/$f" 2>/dev/null || openssl x509 -inform DER -in "$tmp/x/$f")"
+    pem=$(openssl x509 -in "$tmp/x/$f" 2>/dev/null || openssl x509 -inform DER -in "$tmp/x/$f")
+    cn=$(printf '%s\n' "$pem" | openssl x509 -noout -subject -nameopt multiline,utf8,-esc_msb | sed -n 's/^ *commonName *= *//p' | sed 's/["\\]/\\&/g')
+    raiz=false
+    [ "$(printf '%s\n' "$pem" | openssl x509 -noout -subject_hash)" = "$(printf '%s\n' "$pem" | openssl x509 -noout -issuer_hash)" ] && raiz=true
+    printf '  // %s\n  { cn: "%s", raiz: %s, pem: `%s` },\n' "$f" "$cn" "$raiz" "$pem"
   done
   echo "];"
 } > "$out"

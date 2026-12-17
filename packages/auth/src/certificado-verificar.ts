@@ -26,29 +26,39 @@ export type CertificadoConferido = {
 const nome = (n: forge.pki.Certificate["subject"]) =>
   String(n.getField("CN")?.value ?? "");
 
-type Acs = { raizes: forge.pki.Certificate[]; todas: forge.pki.Certificate[] };
-let cache: Acs | undefined;
-const icpBrasil = () => {
-  cache ??= acsDe(acsIcpBrasil);
-  return cache;
-};
-
-/** The bundle as certificates. Roots with non-RSA keys are left out. */
-function acsDe(pems: string[]): Acs {
-  const todas: forge.pki.Certificate[] = [];
-  for (const pem of pems) {
+/** A PEM parsed once; null when forge cannot (Ed448, post-quantum). */
+const lidos = new Map<string, forge.pki.Certificate | null>();
+function ler(pem: string) {
+  if (!lidos.has(pem)) {
     try {
-      todas.push(forge.pki.certificateFromPem(pem));
+      lidos.set(pem, forge.pki.certificateFromPem(pem));
     } catch {
       // Ed448 and post-quantum roots (v6, v7): no e-CNPJ A1 under them.
+      lidos.set(pem, null);
     }
   }
-  return { todas, raizes: todas.filter((c) => c.isIssuer(c)) };
+  return lidos.get(pem) ?? null;
+}
+
+/**
+ * The bundle's authorities named `cn`, parsed on demand: a check parses
+ * only the few on its chain, not the ~190 of the bundle (cold start).
+ */
+function doBundle(cn: string) {
+  return acsIcpBrasil
+    .filter((a) => a.cn === cn)
+    .flatMap((a) => {
+      const c = ler(a.pem);
+      return c ? [{ cert: c, raiz: a.raiz }] : [];
+    });
 }
 
 /** The bundle's usable roots, by name. */
 export const raizesIcpBrasil = () =>
-  icpBrasil().raizes.map((r) => nome(r.subject));
+  acsIcpBrasil.flatMap((a) => {
+    const c = a.raiz ? ler(a.pem) : null;
+    return c ? [nome(c.subject)] : [];
+  });
 
 /**
  * Verifies a signed challenge. `extras`: authorities trusted besides the
@@ -61,11 +71,18 @@ export function verificarCertificado(
 ):
   | { ok: true; certificado: CertificadoConferido }
   | { ok: false; falha: FalhaCertificado; cnpj?: string } {
-  const icp = icpBrasil();
-  const outras = acsDe(extras);
-  const banco = {
-    todas: [...icp.todas, ...outras.todas],
-    raizes: [...icp.raizes, ...outras.raizes],
+  const outras = extras.flatMap((pem) => ler(pem) ?? []);
+  // Possible issuers of `c`: what the browser sent, the extras, and the
+  // bundle's authorities with the issuer's name. Roots: self-signed ones of
+  // the bundle or the extras, never one the browser sent.
+  const raizes: forge.pki.Certificate[] = [];
+  const emissores = (c: forge.pki.Certificate) => {
+    const doIcp = doBundle(nome(c.issuer));
+    for (const a of doIcp)
+      if (a.raiz && !raizes.includes(a.cert)) raizes.push(a.cert);
+    for (const o of outras)
+      if (o.isIssuer(o) && !raizes.includes(o)) raizes.push(o);
+    return [...enviados.slice(1), ...outras, ...doIcp.map((a) => a.cert)];
   };
   let enviados: forge.pki.Certificate[];
   try {
@@ -95,11 +112,10 @@ export function verificarCertificado(
 
   // Up from the holder, each issuer taken from what the browser sent or the
   // bundle, its signature checked; a root of the bundle ends it.
-  const candidatos = [...enviados.slice(1), ...banco.todas];
   const cadeia = [titular];
   for (let atual = titular; ; ) {
-    if (banco.raizes.some((r) => atual.isIssuer(r) && verifica(r, atual)))
-      break;
+    const candidatos = emissores(atual);
+    if (raizes.some((r) => atual.isIssuer(r) && verifica(r, atual))) break;
     const pai = candidatos.find(
       (c) => !cadeia.includes(c) && atual.isIssuer(c) && verifica(c, atual),
     );
@@ -109,11 +125,9 @@ export function verificarCertificado(
   }
   // Dates, CA flags and path lengths, as RFC 5280 asks.
   try {
-    forge.pki.verifyCertificateChain(
-      forge.pki.createCaStore(banco.raizes),
-      cadeia,
-      { validityCheckDate: agora },
-    );
+    forge.pki.verifyCertificateChain(forge.pki.createCaStore(raizes), cadeia, {
+      validityCheckDate: agora,
+    });
   } catch (e) {
     // pki.certificateError.certificate_expired (missing from the types).
     const expirado =
