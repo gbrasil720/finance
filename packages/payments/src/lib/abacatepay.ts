@@ -76,20 +76,34 @@ export async function checkoutAssinatura(
   produto: string,
   cliente?: { email: string; nome: string; cnpj: string | null },
 ) {
-  const customerId = cliente?.cnpj
-    ? await abacatepay<{ id: string }>("/customers/create", {
+  // The company's own customer: its taxId is the company's CNPJ. AbacatePay
+  // may hand back a customer it already had (an e-mail used before, by
+  // another company): used only if its document is this CNPJ.
+  const cnpj = cliente?.cnpj;
+  const customerId = cnpj
+    ? await abacatepay<{
+        id: string;
+        taxId?: string;
+        metadata?: { taxId?: string };
+      }>("/customers/create", {
         email: cliente.email,
         name: cliente.nome,
-        taxId: cliente.cnpj,
+        taxId: cnpj,
       }).then(
-        (c) => c.id,
+        (c) =>
+          (c.taxId ?? c.metadata?.taxId ?? "").replace(/\D/g, "") === cnpj
+            ? c.id
+            : undefined,
         // The payment matters more than the confirmation it may bring.
         () => undefined,
       )
     : undefined;
+  // Our reference, built here and only here: company, plan, nonce, and for
+  // a customer of the company, its CNPJ and customer id (the Pix check
+  // reads them back from the signed webhook).
   const checkout = await abacatepay<{ url: string }>("/subscriptions/create", {
     items: [{ id: produto, quantity: 1 }],
-    externalId: `${organizationId}.${plano}.${crypto.randomUUID()}${customerId ? `.${cliente?.cnpj}` : ""}`,
+    externalId: `${organizationId}.${plano}.${crypto.randomUUID()}${customerId ? `.${cnpj}.${customerId}` : ""}`,
     returnUrl: env.ABACATEPAY_RETURN_URL,
     completionUrl: env.ABACATEPAY_COMPLETION_URL,
     ...(customerId ? { customerId, methods: ["CARD", "PIX"] } : {}),
@@ -99,9 +113,17 @@ export async function checkoutAssinatura(
 
 /**
  * A paid Pix whose payer is the customer itself (AbacatePay's
- * payerInformation.PIX.isSameAsCustomer) confirms the company, when the
- * customer was the company's CNPJ (the externalId's 4th part) and that is
- * still its CNPJ. Called after the webhook's signature check.
+ * payerInformation.PIX.isSameAsCustomer) confirms the company. Called after
+ * the webhook's signature check. What it trusts:
+ * - the company, the CNPJ and the customer only from our own externalId
+ *   (built in checkoutAssinatura, echoed back in the signed event);
+ * - the CNPJ only while it is still the company's (confirmarEmpresa);
+ * - when the event names its customer (id or taxId), it must be that one.
+ * Assumed of the payload (AbacatePay v2): `checkout.completed` /
+ * `transparent.completed`, the externalId under data.checkout,
+ * data.transparent or data, data.customer {id, taxId} when present, and
+ * data.payerInformation.PIX.isSameAsCustomer, true only when the payer's
+ * document is the customer's. Nothing is matched by e-mail.
  */
 export async function confirmarPorPix(e: EventoPix) {
   if (
@@ -115,11 +137,14 @@ export async function confirmarPorPix(e: EventoPix) {
     e.data.transparent?.externalId ??
     e.data.externalId ??
     "";
-  const [organizationId, , , cnpj] = externalId.split(".");
+  const [organizationId, , , cnpj, customerId] = externalId.split(".");
   const taxId = e.data.customer?.taxId?.replace(/\D/g, "");
-  if (!organizationId || !cnpj || !/^\d{14}$/.test(cnpj)) return "ignorado";
-  // When the event shows the customer's document, it must be that CNPJ.
-  if (taxId && taxId.length === 14 && taxId !== cnpj) return "ignorado";
+  if (!organizationId || !cnpj || !/^\d{14}$/.test(cnpj) || !customerId)
+    return "ignorado";
+  // When the event names its customer, it must be the company's.
+  if (e.data.customer?.id && e.data.customer.id !== customerId)
+    return "ignorado";
+  if (taxId && taxId !== cnpj) return "ignorado";
   if (!(await confirmarEmpresa(organizationId, cnpj, "pix", null)))
     return "ignorado";
   await audit({
@@ -140,7 +165,7 @@ export type EventoPix = {
     externalId?: string;
     checkout?: { externalId?: string };
     transparent?: { externalId?: string };
-    customer?: { taxId?: string };
+    customer?: { id?: string; taxId?: string };
     payerInformation?: { PIX?: { isSameAsCustomer?: boolean } };
   };
 };
