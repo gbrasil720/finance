@@ -100,7 +100,7 @@ describe.skipIf(!url)("multi-tenancy", () => {
   });
 
   test("leitor cannot see audit; role change is audited with actor", async () => {
-    const inv = await mod.auth.api.createInvitation({
+    const inv = await mod.convidar({
       headers: a,
       body: {
         email: `b${run}@teste.dev`,

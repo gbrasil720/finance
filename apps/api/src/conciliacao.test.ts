@@ -74,7 +74,7 @@ describe.skipIf(!url)("conciliação bancária", () => {
       });
     const o = await org(admin, `a-${run}`);
     await org(outra, `o-${run}`);
-    const inv = await mod.auth.api.createInvitation({
+    const inv = await mod.convidar({
       headers: admin,
       body: {
         email: `l${run}@teste.dev`,

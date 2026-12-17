@@ -164,7 +164,7 @@ describe.skipIf(!url)("conectores de ERP", () => {
       )?.id as string;
     orgA = await criar(admin, run);
     orgB = await criar(outro, `${run}b`);
-    const inv = await mod.auth.api.createInvitation({
+    const inv = await mod.convidar({
       headers: admin,
       body: {
         email: `l${run}@teste.dev`,

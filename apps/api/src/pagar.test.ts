@@ -80,7 +80,7 @@ describe.skipIf(!url)("contas a pagar", () => {
       [fin, `f${run}@teste.dev`, "financeiro"],
       [aprov, `v${run}@teste.dev`, "aprovador"],
     ] as const) {
-      const inv = await mod.auth.api.createInvitation({
+      const inv = await mod.convidar({
         headers: admin,
         body: { email, role, organizationId: orgId },
       });

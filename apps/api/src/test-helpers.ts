@@ -9,7 +9,7 @@ export async function loadApp(url: string) {
     BETTER_AUTH_URL: "http://localhost:3000",
     CORS_ORIGIN: "http://localhost:3001",
   });
-  const { auth } = await import("@gestor-financeiro/auth");
+  const { auth, conviteComLink } = await import("@gestor-financeiro/auth");
   const { withTenant } = await import("@gestor-financeiro/db/tenant");
   const { auditLog } = await import("@gestor-financeiro/db/schema/audit");
   const { call } = await import("@orpc/server");
@@ -83,8 +83,18 @@ export async function loadApp(url: string) {
     return auth.api.acceptInvitation(args as never);
   }) as unknown as typeof auth.api.acceptInvitation;
 
+  /**
+   * auth.api.createInvitation as criarComLink makes it (the only path the
+   * hooks allow); the link's secret is the test's business.
+   */
+  const convidar = ((args: Parameters<typeof auth.api.createInvitation>[0]) =>
+    conviteComLink.run(true, () =>
+      auth.api.createInvitation(args),
+    )) as typeof auth.api.createInvitation;
+
   const mod = {
     aceitarConvite,
+    convidar,
     auth,
     withTenant,
     auditLog,

@@ -35,7 +35,7 @@ describe.skipIf(!url)("cadastros", () => {
       });
     const orgA = (await org(a, `a-${run}`))!.id;
     await org(b, `b-${run}`);
-    const inv = await mod.auth.api.createInvitation({
+    const inv = await mod.convidar({
       headers: a,
       body: {
         email: `l${run}@teste.dev`,

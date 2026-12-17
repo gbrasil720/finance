@@ -48,7 +48,7 @@ describe.skipIf(!url)("contas a receber", () => {
         regimeTributario: "simples",
       },
     });
-    const inv = await mod.auth.api.createInvitation({
+    const inv = await mod.convidar({
       headers: admin,
       body: {
         email: `l${run}@teste.dev`,

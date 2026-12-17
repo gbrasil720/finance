@@ -94,7 +94,7 @@ describe.skipIf(!url)("assinatura", () => {
     });
     await expect(conta("Caixa")).rejects.toThrow(/Assinatura inativa/);
     await expect(
-      mod.auth.api.createInvitation({
+      mod.convidar({
         headers: admin,
         body: {
           email: `b${run}@teste.dev`,
@@ -242,7 +242,7 @@ describe.skipIf(!url)("assinatura", () => {
       return Response.json({
         success: true,
         data: String(u).endsWith("/customers/create")
-          ? { id: "cust_9" }
+          ? { id: "cust_9", taxId: "11222333000181" }
           : { url: "https://pay.example/c" },
       });
     });
@@ -252,6 +252,26 @@ describe.skipIf(!url)("assinatura", () => {
       cnpj: "11222333000181",
     });
     f.mockRestore();
+    // A customer AbacatePay already had, with another document: not used.
+    const g = vi.spyOn(globalThis, "fetch").mockImplementation(async (u, i) => {
+      corpos.push([String(u), JSON.parse(String(i?.body))]);
+      return Response.json({
+        success: true,
+        data: String(u).endsWith("/customers/create")
+          ? { id: "cust_x", taxId: "11444777000161" }
+          : { url: "https://pay.example/c" },
+      });
+    });
+    await pay.checkoutAssinatura(orgId, "essencial", "prod_1", {
+      email: "ana@teste.dev",
+      nome: "Alfa",
+      cnpj: "11222333000181",
+    });
+    g.mockRestore();
+    const outra = corpos.pop()?.[1] as { externalId: string };
+    corpos.pop();
+    expect(outra).not.toHaveProperty("customerId");
+    expect(outra.externalId.split(".")).toHaveLength(3);
     expect(corpos[0]).toEqual([
       "https://api.abacatepay.com/v2/customers/create",
       { email: "ana@teste.dev", name: "Alfa", taxId: "11222333000181" },
@@ -263,7 +283,7 @@ describe.skipIf(!url)("assinatura", () => {
     });
     expect(sub).not.toHaveProperty("ensureSameTaxId");
     expect(sub.externalId).toMatch(
-      new RegExp(`^${orgId}\\.essencial\\..+\\.11222333000181$`),
+      new RegExp(`^${orgId}\\.essencial\\..+\\.11222333000181\\.cust_9$`),
     );
 
     // Unconfirmed again, to see the Pix confirm it.
@@ -287,7 +307,26 @@ describe.skipIf(!url)("assinatura", () => {
     expect(await pix(true, { customer: { taxId: "11.444.777/0001-61" } })).toBe(
       "ignorado",
     );
-    expect(await pix(true)).toBe("confirmada");
+    // Another customer (another company's, same e-mail): nothing.
+    expect(await pix(true, { customer: { id: "cust_other" } })).toBe(
+      "ignorado",
+    );
+    // A reference we did not build with a customer: nothing.
+    const semCliente = sub.externalId.replace(/\.cust_9$/, "");
+    expect(
+      await pay.confirmarPorPix({
+        event: "checkout.completed",
+        data: {
+          checkout: { externalId: semCliente },
+          payerInformation: { PIX: { isSameAsCustomer: true } },
+        },
+      }),
+    ).toBe("ignorado");
+    expect(
+      await pix(true, {
+        customer: { id: "cust_9", taxId: "11.222.333/0001-81" },
+      }),
+    ).toBe("confirmada");
     const [o] = await mod.db
       .select({ metodo: organization.confirmacaoMetodo })
       .from(organization)

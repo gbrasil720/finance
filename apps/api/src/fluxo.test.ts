@@ -37,7 +37,7 @@ describe.skipIf(!url)("fluxo de caixa", () => {
         regimeTributario: "simples",
       },
     });
-    const inv = await mod.auth.api.createInvitation({
+    const inv = await mod.convidar({
       headers: admin,
       body: {
         email: `l${run}@teste.dev`,

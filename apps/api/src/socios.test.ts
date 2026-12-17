@@ -269,7 +269,7 @@ describe.skipIf(!url)("sócios", () => {
 
     // A partner invitation is refused without its link even before its
     // convite_socio row exists; Better Auth e-mails none of them.
-    const solta = await mod.auth.api.createInvitation({
+    const solta = await mod.convidar({
       headers: ana,
       body: { email: `${run}-solta@teste.dev`, role: "leitor", socio: true },
     });
@@ -280,7 +280,7 @@ describe.skipIf(!url)("sócios", () => {
         body: { invitationId: solta.id },
       }),
     ).rejects.toThrow("Abra o link do convite para aceitá-lo.");
-    await mod.auth.api.createInvitation({
+    await mod.convidar({
       headers: ana,
       body: { email: `${run}-comum@teste.dev`, role: "leitor" },
     });
@@ -307,7 +307,7 @@ describe.skipIf(!url)("sócios", () => {
       call(r().socios.desfazer, { userId: johnId }, john),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
-      mod.auth.api.createInvitation({
+      mod.convidar({
         headers: john,
         body: { email: `${run}-z@teste.dev`, role: "admin" },
       }),

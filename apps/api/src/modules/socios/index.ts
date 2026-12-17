@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { auth, enviarConvite } from "@gestor-financeiro/auth";
+import { auth, conviteComLink, enviarConvite } from "@gestor-financeiro/auth";
 import {
   hasPermission,
   podeConceder,
@@ -151,10 +151,13 @@ async function criarComLink(
   body: { email: string; role: RoleName; socio?: boolean },
   socioId: string | null,
 ) {
-  const convite = await auth.api.createInvitation({
-    headers: new Headers(context.headers),
-    body,
-  });
+  // The hooks refuse any invitation made outside this marker.
+  const convite = await conviteComLink.run(true, () =>
+    auth.api.createInvitation({
+      headers: new Headers(context.headers),
+      body,
+    }),
+  );
   const token = randomBytes(24).toString("base64url");
   try {
     await withTenant(context.organizationId, (tx) =>

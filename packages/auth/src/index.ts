@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getCurrentAuthContext } from "@better-auth/core/context";
 import { db } from "@gestor-financeiro/db";
 import * as schema from "@gestor-financeiro/db/schema/auth";
@@ -57,6 +58,21 @@ async function conferirConcessao(
       message: "Você só pode conceder um perfil igual ou menor que o seu.",
     });
   }
+}
+
+/**
+ * Set only by our own server code (criarComLink in the API), around
+ * auth.api.createInvitation: an invitation is born with its link's secret.
+ * Never reachable from a request, so a client cannot set it.
+ */
+export const conviteComLink = new AsyncLocalStorage<true>();
+
+function exigirConviteComLink() {
+  if (!conviteComLink.getStore())
+    throw new APIError("FORBIDDEN", {
+      message: "Convide pela página Usuários.",
+      code: "CONVITE_SO_COM_LINK",
+    });
 }
 
 /** Inviting anyone waits until someone confirms the company. */
@@ -231,6 +247,9 @@ export function createAuth() {
       // Covers resend too: Better Auth resends before beforeCreateInvitation.
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/organization/invite-member") return;
+        // Only through convite.criar / socios.convidar: an invitation
+        // without its secret could never be accepted, and holds a seat.
+        exigirConviteComLink();
         const session = await getSessionFromCtx(ctx);
         const org =
           ctx.body?.organizationId ?? session?.session.activeOrganizationId;
@@ -374,6 +393,7 @@ export function createAuth() {
           // ponytail: check-then-insert outside a lock; two parallel invites can
           // reserve one seat too many, and membershipLimit still caps members.
           beforeCreateInvitation: async ({ invitation, inviter }) => {
+            exigirConviteComLink();
             await exigirConfirmada(invitation.organizationId);
             await conferirConcessao(
               invitation.organizationId,
