@@ -38,7 +38,11 @@ export const produtos: Record<PlanoId, string | undefined> = {
 };
 export const produtoFiscal = env.ABACATEPAY_PRODUTO_FISCAL;
 
-async function abacatepay<T>(path: string, body: unknown): Promise<T> {
+async function abacatepay<T>(
+  path: string,
+  body: unknown,
+  limite = 15_000,
+): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method: "POST",
     headers: {
@@ -47,7 +51,7 @@ async function abacatepay<T>(path: string, body: unknown): Promise<T> {
     },
     body: JSON.stringify(body),
     // Runs inside the request's transaction: never hold it for long.
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(limite),
   });
   const json = (await res.json().catch(() => ({}))) as {
     data?: T;
@@ -85,11 +89,11 @@ export async function checkoutAssinatura(
         id: string;
         taxId?: string;
         metadata?: { taxId?: string };
-      }>("/customers/create", {
-        email: cliente.email,
-        name: cliente.nome,
-        taxId: cnpj,
-      }).then(
+      }>(
+        "/customers/create",
+        { email: cliente.email, name: cliente.nome, taxId: cnpj },
+        5_000,
+      ).then(
         (c) =>
           (c.taxId ?? c.metadata?.taxId ?? "").replace(/\D/g, "") === cnpj
             ? c.id
@@ -118,10 +122,11 @@ export async function checkoutAssinatura(
  * - the company, the CNPJ and the customer only from our own externalId
  *   (built in checkoutAssinatura, echoed back in the signed event);
  * - the CNPJ only while it is still the company's (confirmarEmpresa);
- * - when the event names its customer (id or taxId), it must be that one.
+ * - the event must name its customer, and it must be that one; a full taxId,
+ *   when present, must be the CNPJ too (it may come masked).
  * Assumed of the payload (AbacatePay v2): `checkout.completed` /
  * `transparent.completed`, the externalId under data.checkout,
- * data.transparent or data, data.customer {id, taxId} when present, and
+ * data.transparent or data, data.customer.id (without it, nothing is confirmed), and
  * data.payerInformation.PIX.isSameAsCustomer, true only when the payer's
  * document is the customer's. Nothing is matched by e-mail.
  */
@@ -141,10 +146,9 @@ export async function confirmarPorPix(e: EventoPix) {
   const taxId = e.data.customer?.taxId?.replace(/\D/g, "");
   if (!organizationId || !cnpj || !/^\d{14}$/.test(cnpj) || !customerId)
     return "ignorado";
-  // When the event names its customer, it must be the company's.
-  if (e.data.customer?.id && e.data.customer.id !== customerId)
-    return "ignorado";
-  if (taxId && taxId !== cnpj) return "ignorado";
+  // Fails closed: no customer in the event, no confirmation.
+  if (e.data.customer?.id !== customerId) return "ignorado";
+  if (taxId?.length === 14 && taxId !== cnpj) return "ignorado";
   if (!(await confirmarEmpresa(organizationId, cnpj, "pix", null)))
     return "ignorado";
   await audit({

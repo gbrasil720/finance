@@ -304,9 +304,13 @@ describe.skipIf(!url)("assinatura", () => {
     // Paid from another account (a MEI owner's own CPF): nothing confirmed.
     expect(await pix(false)).toBe("ignorado");
     expect(await pix("true")).toBe("ignorado");
-    expect(await pix(true, { customer: { taxId: "11.444.777/0001-61" } })).toBe(
-      "ignorado",
-    );
+    // An event that does not say whose the payment is: nothing.
+    expect(await pix(true)).toBe("ignorado");
+    expect(
+      await pix(true, {
+        customer: { id: "cust_9", taxId: "11.444.777/0001-61" },
+      }),
+    ).toBe("ignorado");
     // Another customer (another company's, same e-mail): nothing.
     expect(await pix(true, { customer: { id: "cust_other" } })).toBe(
       "ignorado",
