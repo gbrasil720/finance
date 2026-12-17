@@ -27,6 +27,7 @@ import {
   confirmacaoDaEmpresa,
   confirmarEmpresa,
   consumirProva,
+  desfazerConfirmacao,
   MSG_CNPJ_CERTIFICADO,
   MSG_NAO_CONFIRMADA,
   provaValida,
@@ -437,12 +438,16 @@ export function createAuth() {
               .where(eq(schema.organization.id, member.organizationId));
             // A new CNPJ follows the creation rule (and undoes a confirmation
             // of the old one: confirmacaoDe compares them).
-            if (data.cnpj && data.cnpj !== atual?.cnpj)
+            if (data.cnpj && data.cnpj !== atual?.cnpj) {
               await conferirCnpjLivre(
                 data.cnpj,
                 user.id,
                 member.organizationId,
               );
+              // So that A, then B, then A again does not bring back the
+              // first confirmation without new proof.
+              await desfazerConfirmacao(member.organizationId);
+            }
             // Blank only fills in later: a CNPJ or regime once set stays
             // (the ERP import and the tax files depend on them).
             if (data.cnpj === null || data.regimeTributario === null) {

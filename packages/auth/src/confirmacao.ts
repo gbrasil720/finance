@@ -74,6 +74,19 @@ export async function confirmarEmpresa(
   return linhas.length > 0;
 }
 
+/** A new CNPJ undoes the confirmation: going back needs new proof. */
+export async function desfazerConfirmacao(organizationId: string) {
+  await db
+    .update(organization)
+    .set({
+      confirmacaoMetodo: null,
+      confirmadaEm: null,
+      confirmadaCnpj: null,
+      confirmadaPor: null,
+    })
+    .where(eq(organization.id, organizationId));
+}
+
 /**
  * Another account has a company with this CNPJ (one this person is not a
  * member of). `exceto`: the company being edited.
