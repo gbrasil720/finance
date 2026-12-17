@@ -387,7 +387,11 @@ export const conviteModule = {
         })
         .catch(async (e) => {
           // Refused (member limit…): the gate closes again.
-          await marcar(null);
+          await marcar(null).catch((r) =>
+            console.error(
+              `[socios] convite ${c.id}: portão não fechado após recusa: ${r instanceof Error ? r.message : r}`,
+            ),
+          );
           throw e;
         });
       return {
