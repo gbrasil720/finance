@@ -283,7 +283,7 @@ function Users() {
                         })
                       }
                     >
-                      Copiar novo link
+                      Gerar novo link
                     </Button>
                     <Button
                       variant="outline"

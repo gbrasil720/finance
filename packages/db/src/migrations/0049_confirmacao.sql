@@ -24,3 +24,8 @@ ALTER TABLE "organization" ADD COLUMN "confirmada_por" text;--> statement-breakp
 ALTER TABLE "confirmacao_desafio" ADD CONSTRAINT "confirmacao_desafio_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "confirmacao_desafio" ADD CONSTRAINT "confirmacao_desafio_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "confirmacao_prova" ADD CONSTRAINT "confirmacao_prova_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
+--> statement-breakpoint
+-- Every invitation now needs its link's secret (convite_socio) to be
+-- accepted: pending ones made before that could never be, and hold a seat.
+-- No real customers yet: cancel them (the admin invites again).
+UPDATE "invitation" SET "status" = 'canceled' WHERE "status" = 'pending' AND NOT EXISTS (SELECT 1 FROM "convite_socio" WHERE "convite_socio"."invitation_id" = "invitation"."id");
