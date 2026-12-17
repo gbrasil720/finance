@@ -23,6 +23,8 @@ import {
   unwrap,
   useAction,
 } from "./common";
+import { textoConfirmada } from "./confirmacao";
+import { pedirConfirmacao } from "./pedido-confirmacao";
 import { workspace } from "./shell";
 
 /** 00.000.000/0000-00, as typed. */
@@ -267,6 +269,32 @@ export function Company({ create = false }: { create?: boolean }) {
           </fieldset>
         </form>
       </Card>
+      {!create && active?.cnpj && (
+        <Card className="panel">
+          <h2>Confirmação da empresa</h2>
+          <div className="line">
+            <p>
+              {active.confirmadaEm && active.confirmadaCnpj === active.cnpj
+                ? textoConfirmada({
+                    metodo: active.confirmacaoMetodo ?? null,
+                    em: active.confirmadaEm,
+                  })
+                : "Ainda não confirmada. A confirmação permite convidar pessoas, gerar o SPED e a EFD-Reinf e criar chaves de API e webhooks."}
+            </p>
+            {edit &&
+              !(
+                active.confirmadaEm && active.confirmadaCnpj === active.cnpj
+              ) && (
+                <Button
+                  variant="outline"
+                  onClick={() => pedirConfirmacao("empresa")}
+                >
+                  Confirmar
+                </Button>
+              )}
+          </div>
+        </Card>
+      )}
     </>
   );
 }
